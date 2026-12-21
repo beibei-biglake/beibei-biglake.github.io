@@ -10,7 +10,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = path.join(ROOT, 'public');
-const ITEMS = ['index.html', 'assets', 'data'];
+const ITEMS = ['index.html', 'assets', 'data', 'sim'];
 
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
@@ -33,4 +33,4 @@ writeFileSync(
   'utf8'
 );
 
-console.log('✓ 已生成 public/（index.html、assets/、data/、404.html）');
+console.log('✓ 已生成 public/（index.html、assets/、data/、sim/、404.html）');

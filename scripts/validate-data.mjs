@@ -244,6 +244,35 @@ if (tripsData) {
   }
 }
 
+/* ---------- 4. sim/beidahu 3D 数据轻校验 ---------- */
+
+const simManifestPath = path.join(ROOT, 'data', 'sim', 'beidahu', 'manifest.json');
+if (existsSync(simManifestPath)) {
+  const simManifest = readJson('sim/beidahu/manifest.json');
+  const simTrails = readJson('sim/beidahu/trails.json');
+  const simLifts = readJson('sim/beidahu/lifts.json');
+  if (simManifest) {
+    if (!isPositiveNumber(simManifest.worldSizeM)) fail('sim/beidahu/manifest.json', 'worldSizeM', '必须是正数');
+    if (!isNonEmptyString(simManifest.heroTrailId)) fail('sim/beidahu/manifest.json', 'heroTrailId', '不能为空');
+  }
+  if (simTrails) {
+    if (!Array.isArray(simTrails.trails) || simTrails.trails.length === 0) {
+      fail('sim/beidahu/trails.json', 'trails', '必须是非空数组');
+    }
+    if (!Array.isArray(simTrails.d14Junctions) || simTrails.d14Junctions.length === 0) {
+      fail('sim/beidahu/trails.json', 'd14Junctions', '必须是非空数组');
+    }
+  }
+  if (simLifts && (!Array.isArray(simLifts.lifts) || simLifts.lifts.length === 0)) {
+    fail('sim/beidahu/lifts.json', 'lifts', '必须是非空数组');
+  }
+  for (const binFile of ['heightmap.png', 'splatmap.png', 'trees.bin']) {
+    if (!existsSync(path.join(ROOT, 'data', 'sim', 'beidahu', binFile))) {
+      fail(`sim/beidahu/${binFile}`, '(文件)', '缺少 3D 模拟所需静态资源');
+    }
+  }
+}
+
 /* ---------- 输出结果 ---------- */
 
 console.log('北北的大湖 · 数据校验');

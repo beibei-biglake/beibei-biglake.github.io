@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>北北的大湖 · 北大湖全山 3D 模拟滑雪开发计划</title>
+  <style>
+    :root {
+      --bg: #f4f8fc;
+      --surface: #ffffff;
+      --surface-soft: #edf4fb;
+      --ink: #0f2138;
+      --ink-muted: #4b617a;
+      --line: #d6e3f0;
+      --primary: #1463c6;
+      --primary-deep: #0b3c7c;
+      --accent: #f26430;
+      --green: #1f9d63;
+      --blue: #1c7ed6;
+      --black-run: #1e293b;
+      --purple: #6d4aff;
+      --shadow: 0 12px 32px rgba(15, 33, 56, 0.08);
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.65;
+    }
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    /* Top Nav */
+    .nav {
+      position: sticky; top: 0; z-index: 50;
+      background: rgba(255, 255, 255, 0.9);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-inner {
+      max-width: 1180px; margin: 0 auto; padding: 12px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { font-weight: 800; font-size: 16px; color: var(--primary-deep); display: flex; align-items: center; gap: 8px; }
+    .brand-badge { background: var(--primary); color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+    .nav-links { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; font-weight: 600; }
+    .nav-links a { color: var(--ink-muted); }
+    .nav-links a:hover { color: var(--primary); text-decoration: none; }
+
+    /* Hero */
+    .hero {
+      background: linear-gradient(135deg, #0b2447 0%, #154c8c 55%, #2b7bc4 100%);
+      color: #fff;
+      padding: 56px 24px 64px;
+      position: relative;
+      overflow: hidden;
+    }
+    .hero::after {
+      content: "";
+      position: absolute; inset: auto 0 0 0; height: 64px;
+      background: linear-gradient(to top, var(--bg), transparent);
+      pointer-events: none;
+    }
+    .hero-inner { max-width: 1180px; margin: 0 auto; position: relative; z-index: 2; }
+    .eyebrow {
+      display: inline-block; font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
+      background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.24);
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 14px;
+    }
+    .hero h1 { margin: 0 0 12px; font-size: clamp(28px, 4vw, 42px); line-height: 1.2; letter-spacing: -0.02em; }
+    .hero p { margin: 0 0 28px; max-width: 780px; font-size: 16px; color: rgba(255,255,255,0.88); }
+
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px;
+    }
+    .kpi {
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.2);
+      backdrop-filter: blur(8px);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .kpi-val { font-size: 24px; font-weight: 800; line-height: 1.2; }
+    .kpi-lbl { font-size: 12px; color: rgba(255,255,255,0.8); margin-top: 4px; }
+
+    /* Main Container */
+    .container { max-width: 1180px; margin: 0 auto; padding: 24px 24px 72px; }
+    section { margin-top: 44px; }
+    .sec-head { margin-bottom: 20px; }
+    .sec-tag { font-size: 12px; font-weight: 700; color: var(--primary); letter-spacing: 0.08em; text-transform: uppercase; }
+    .sec-head h2 { margin: 4px 0 6px; font-size: 24px; color: var(--ink); }
+    .sec-head p { margin: 0; color: var(--ink-muted); font-size: 15px; }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 22px;
+      box-shadow: var(--shadow);
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 18px; }
+
+    /* Concept Art Gallery */
+    .concept-main {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      overflow: hidden; box-shadow: var(--shadow); margin-bottom: 20px;
+    }
+    .concept-main img, .concept-card img {
+      width: 100%; display: block; cursor: zoom-in; transition: transform 0.25s ease;
+    }
+    .concept-main img:hover, .concept-card img:hover { transform: scale(1.015); }
+    .img-wrap { overflow: hidden; background: #0c1f38; }
+    .caption { padding: 14px 18px; }
+    .caption-title { font-weight: 700; font-size: 15px; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .caption-desc { font-size: 13.5px; color: var(--ink-muted); margin: 0; }
+    .pill {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: #e6f0fc; color: var(--primary-deep);
+    }
+    .pill-rec { background: #fff1eb; color: #c2410c; }
+    .pill-green { background: #e6f7ef; color: #166534; }
+    .pill-blue { background: #e7f3ff; color: #1d4ed8; }
+    .pill-black { background: #e2e8f0; color: #0f172a; }
+
+    /* Interactive SVG Topology */
+    .topo-wrap {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 18px; box-shadow: var(--shadow);
+    }
+    .topo-svg { width: 100%; height: auto; display: block; border-radius: 12px; background: linear-gradient(180deg, #dff0ff 0%, #f4f9ff 58%, #e9f2f9 100%); }
+    .trail-node { cursor: pointer; transition: opacity 0.2s; }
+    .trail-node:hover { opacity: 0.85; }
+    .topo-info {
+      margin-top: 14px; padding: 14px 16px; border-radius: 12px;
+      background: var(--surface-soft); border: 1px solid var(--line);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      font-size: 14px;
+    }
+    .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-muted); margin-top: 10px; }
+    .legend-item { display: flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    /* Tables */
+    .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 13px 15px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #f0f6fc; font-weight: 700; color: var(--primary-deep); white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+
+    /* Milestones */
+    .stage-tabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+    .stage-btn {
+      border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+      padding: 10px 16px; border-radius: 12px; font-weight: 700; font-size: 14px; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .stage-btn:hover { border-color: var(--primary); color: var(--primary); }
+    .stage-btn.active { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 6px 16px rgba(20,99,198,0.25); }
+    .stage-panel { display: none; }
+    .stage-panel.active { display: block; }
+    .stage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 16px; }
+    .sub-box { background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+    .sub-box h4 { margin: 0 0 8px; font-size: 14px; color: var(--primary-deep); }
+    .sub-box ul { margin: 0; padding-left: 18px; font-size: 13.5px; color: var(--ink); }
+    .sub-box li { margin-bottom: 5px; }
+    .nobox { background: #fff7f5; border-color: #f9d5cc; }
+    .nobox h4 { color: #b42318; }
+
+    /* Decisions */
+    .decision-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 18px 20px; box-shadow: var(--shadow);
+    }
+    .decision-card h3 { margin: 0 0 10px; font-size: 16px; color: var(--primary-deep); }
+    .opt-list { display: flex; flex-direction: column; gap: 8px; }
+    .opt {
+      padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: #fafcff; font-size: 13.5px;
+    }
+    .opt.rec { border-color: #f59e0b; background: #fffbeb; }
+    .opt.locked { border-color: #16a34a; background: #ecfdf5; box-shadow: 0 0 0 1px rgba(22, 163, 74, 0.12); }
+    .opt.muted { opacity: 0.58; background: #f8fafc; }
+    .lock-badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: #16a34a; color: #fff; margin-left: 6px; vertical-align: middle; }
+    .mission-banner {
+      margin-top: 20px; padding: 14px 18px; border-radius: 14px;
+      background: rgba(255, 255, 255, 0.16); border: 1px solid rgba(255, 255, 255, 0.34);
+      backdrop-filter: blur(8px); font-size: 14.5px; color: #fff;
+    }
+    .mission-banner strong { color: #fde68a; }
+    .opt strong { display: block; margin-bottom: 2px; }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed; inset: 0; z-index: 100; background: rgba(9, 18, 33, 0.88);
+      display: none; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 95vw; max-height: 90vh; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+
+    .note-box {
+      margin-top: 16px; padding: 14px 18px; border-left: 4px solid var(--primary);
+      background: #eef5fd; border-radius: 0 12px 12px 0; font-size: 13.5px; color: var(--ink);
+    }
+    footer {
+      text-align: center; padding: 28px 24px 48px; color: var(--ink-muted); font-size: 13px;
+      border-top: 1px solid var(--line); margin-top: 40px;
+    }
+  </style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-inner">
+      <div class="brand">❄ 北北的大湖 <span class="brand-badge">北大湖 3D 模拟滑雪 · 开发计划 v1.1（已拍板开工）</span></div>
+      <div class="nav-links">
+        <a href="#concepts">视觉参考图</a>
+        <a href="#beidahu">北大湖调研 & 拓扑图</a>
+        <a href="#milestones">做到什么程度</a>
+        <a href="#architecture">全山模型 & 物理示意</a>
+        <a href="#benchmarks">竞品参考</a>
+        <a href="#decisions">已锁定方案</a>
+      </div>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="hero-inner">
+      <span class="eyebrow">BEIDAHU 3D SKI SIMULATOR · MASTER PLAN · V0.1 IN PROGRESS</span>
+      <h1>在网页里真能滑、更能认路的「北大湖全山模拟器」</h1>
+      <p>基于真实高程（Copernicus 30m DEM）与开源雪道骨架（OpenStreetMap / OpenSkiMap），在现有纯静态站点 <code>beibei-biglake.github.io/sim/</code> 上打造一款「摸清北大湖复杂雪道网、走刃压弯爽、滑完能晒能挑战幽灵车」的轻量 3D 滑雪与认路导览沙盒。</p>
+      <div class="mission-banner">
+        🧭 <strong>核心初心（第一设计原则）：</strong>北大湖雪道纵横交错、引线与岔口密集，一拐错弯就容易滑进黑道或落到另一个山脚广场。本作严格对标北大湖官方全山雪道图，从 V0.1 起即把<strong>真实分岔路口、3D 方向路牌、引线连通与索道换乘导览</strong>做进实景滑行里，让雪友先云滑摸透路线，真上山再也不迷路。
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-val">1,404.8 m</div><div class="kpi-lbl">主峰南楼山海拔 · 最大落差 ~870 m</div></div>
+        <div class="kpi"><div class="kpi-val">74+ 雪道 / 13+ 索道</div><div class="kpi-lbl">按「单道 → 核心道群 → 全山沙盘」推进</div></div>
+        <div class="kpi"><div class="kpi-val">&lt; 3.5 MB</div><div class="kpi-lbl">全山静态总包预算（V0.1 &lt; 1 MB）</div></div>
+        <div class="kpi"><div class="kpi-val">PC 60 / 手机 30 fps</div><div class="kpi-lbl">Three.js + 定制 60Hz 滑雪物理内核</div></div>
+        <div class="kpi"><div class="kpi-val">7–10 周（4 阶段）</div><div class="kpi-lbl">V0.1 首版 1–2 周即可进山试滑</div></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- 1. 概念参考图 -->
+    <section id="concepts">
+      <div class="sec-head">
+        <div class="sec-tag">01 · Visual Concepts &amp; Camera Reference</div>
+        <h2>视觉参考图与核心视角对比（点击查看大图）</h2>
+        <p>定位「清新风格化低多边形 + 吉林蓝天雾凇光影」：Web 端加载快、手机不发烫、极易做出北大湖辨识度。</p>
+      </div>
+
+      <div class="concept-main">
+        <div class="img-wrap">
+          <img src="assets/concept-mountain-overview.jpg" alt="北大湖全山 3D 沙盘概念参考图" onclick="openLightbox(this.src)" />
+        </div>
+        <div class="caption">
+          <div class="caption-title">概念图 A · 全山 3D 缩微沙盘选点模式（V0.3 目标效果） <span class="pill">对标 Grand Mountain + PeakVisor</span></div>
+          <p class="caption-desc">打开即为北大湖立体雪山：绿/蓝/黑主干雪道、高速索道缆车、地形公园与山脚度假区一览无余，点击任意缆车上站或雪道即可「空降起滑」。</p>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card concept-card" style="padding:0; overflow:hidden;">
+          <div class="img-wrap">
+            <img src="assets/concept-gameplay-chase.jpg" alt="第三人称追尾视角实机概念图" onclick="openLightbox(this.src)" />
+          </div>
+          <div class="caption">
+            <div class="caption-title">视角方案 1 · 动态追尾第三人称 <span class="pill pill-rec">首推默认主视角</span></div>
+            <p class="caption-desc">贴地速度感与压刃倾角代入感最强；抬头能看见北大湖山脊、雾凇林与缆车塔架，最有「真在北大湖滑」的沉浸感。配极简 HUD（速度、落差、小地图）。</p>
+          </div>
+        </div>
+        <div class="card concept-card" style="padding:0; overflow:hidden;">
+          <div class="img-wrap">
+            <img src="assets/concept-gameplay-overhead.jpg" alt="高位斜俯视视角实机概念图" onclick="openLightbox(this.src)" />
+          </div>
+          <div class="caption">
+            <div class="caption-title">视角方案 2 · 高位斜俯视（沙盘追随） <span class="pill">支持键位一键切换</span></div>
+            <p class="caption-desc">对标 <em>Grand Mountain Adventure</em>：前方分岔口、跳台、树林走线一目了然，手机端双区触控极友好，适合刷树林野雪与休闲观光。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 北大湖实景调研与交互拓扑图 -->
+    <section id="beidahu">
+      <div class="sec-head">
+        <div class="sec-tag">02 · Beidahu Resort Research &amp; Interactive Topology</div>
+        <h2>北大湖真实全山格局与核心雪道示意图</h2>
+        <p>依托主峰南楼山（1404.8 m）与大顶子山，三面环山、静风干粉雪、高频雾凇。点击或悬停下方雪道查看实景特征与游戏定位。</p>
+      </div>
+
+      <div class="topo-wrap">
+        <svg class="topo-svg" viewBox="0 0 1000 480" role="img" aria-label="北大湖全山雪道与索道拓扑示意图">
+          <defs>
+            <linearGradient id="mtn1" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#ffffff"/>
+              <stop offset="65%" stop-color="#e3effb"/>
+              <stop offset="100%" stop-color="#cde1f4"/>
+            </linearGradient>
+            <linearGradient id="mtn2" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#f7fbff"/>
+              <stop offset="100%" stop-color="#d6e6f5"/>
+            </linearGradient>
+          </defs>
+
+          <!-- Mountain Silhouette -->
+          <path d="M 30 430 L 180 150 L 310 62 L 480 185 L 650 96 L 830 195 L 970 430 Z" fill="url(#mtn1)" stroke="#b8d1ea" stroke-width="2"/>
+          <path d="M 110 430 L 310 62 L 420 245 L 250 430 Z" fill="#dbeafb" opacity="0.5"/>
+          <path d="M 520 430 L 650 96 L 780 280 L 920 430 Z" fill="url(#mtn2)" opacity="0.65"/>
+
+          <!-- Peak Labels -->
+          <g font-size="13" font-weight="700" fill="#0b3c7c">
+            <circle cx="310" cy="62" r="6" fill="#0b3c7c"/>
+            <text x="322" y="58">南楼山主峰 1,404.8 m</text>
+            <text x="322" y="75" font-size="11" font-weight="500" fill="#4b617a">观景台 · 高山雾凇云海</text>
+
+            <circle cx="650" cy="96" r="6" fill="#0b3c7c"/>
+            <text x="662" y="92">大顶子山 · 顶门小木屋</text>
+            <text x="662" y="109" font-size="11" font-weight="500" fill="#4b617a">G 索上站 · 树林粉雪入口</text>
+
+            <circle cx="475" cy="215" r="5" fill="#1463c6"/>
+            <text x="486" y="213" font-size="12">半山 D 索换乘枢纽</text>
+          </g>
+
+          <!-- Tree/Park Zones -->
+          <g class="trail-node" data-info="【大顶子山顶树林粉雪区】G 索顶门小木屋后侧自然白桦/松林区，干粉雪厚、树距适中。游戏定位：V0.3 躲树走线挑战 + 粉雪扬雪物理。">
+            <rect x="720" y="135" width="122" height="44" rx="10" fill="#e6f7ef" stroke="#1f9d63" stroke-dasharray="4 3"/>
+            <text x="781" y="154" text-anchor="middle" font-size="12" font-weight="700" fill="#166534">🌲 树林野雪区</text>
+            <text x="781" y="170" text-anchor="middle" font-size="10.5" fill="#166534">干粉雪 · 穿林走线</text>
+          </g>
+
+          <g class="trail-node" data-info="【北大湖地形公园】包含多级跳台、箱子/铁杆等自由式道具。游戏定位：V0.3 起跳抓板/360°转体得分玩法。">
+            <rect x="200" y="328" width="114" height="42" rx="10" fill="#fff1eb" stroke="#f26430" stroke-dasharray="4 3"/>
+            <text x="257" y="347" text-anchor="middle" font-size="12" font-weight="700" fill="#c2410c">⚡ 地形公园</text>
+            <text x="257" y="363" text-anchor="middle" font-size="10.5" fill="#c2410c">跳台 · 箱子道具</text>
+          </g>
+
+          <!-- Lifts (Dashed Red/Orange) -->
+          <g stroke="#d9480f" stroke-width="2" stroke-dasharray="5 4" fill="none" opacity="0.82">
+            <line x1="360" y1="418" x2="310" y2="62"/> <!-- A/B索直达南楼 -->
+            <line x1="400" y1="418" x2="475" y2="215"/> <!-- C/E索至半山 -->
+            <line x1="475" y1="215" x2="310" y2="62"/> <!-- D->B接力 -->
+            <line x1="510" y1="418" x2="650" y2="96"/> <!-- G索主力 -->
+            <line x1="765" y1="418" x2="650" y2="96"/> <!-- H索北美时光 -->
+            <line x1="870" y1="418" x2="780" y2="185"/> <!-- M/O索右侧 -->
+          </g>
+          <g font-size="11" font-weight="700" fill="#b42318">
+            <text x="318" y="250">A / B 索</text>
+            <text x="415" y="325">C / E 索</text>
+            <text x="562" y="278">G 索(9号)</text>
+            <text x="720" y="290">H 索</text>
+            <text x="842" y="310">M / O 索</text>
+          </g>
+
+          <!-- Ski Trails -->
+          <!-- H18 南楼大道 (Green) -->
+          <path class="trail-node" d="M 308 66 C 170 120, 120 220, 165 305 C 210 380, 310 398, 378 416"
+            fill="none" stroke="#1f9d63" stroke-width="6" stroke-linecap="round"
+            data-info="【H18 南楼大道 · 初级观光】长约 4.26 km，从 1404.8 m 主峰蜿蜒而下。游戏定位：V0.3 全山超长耐力观光线，新手也能看山顶雾凇。"/>
+          <text x="115" y="218" font-size="11.5" font-weight="700" fill="#166534">H18 南楼大道 (4.3km)</text>
+
+          <!-- 星光大道 (Green) -->
+          <path class="trail-node" d="M 465 220 C 375 268, 330 330, 392 414"
+            fill="none" stroke="#22c55e" stroke-width="6" stroke-linecap="round"
+            data-info="【星光大道 · E 索初级】长约 2.28 km，平均坡度约 14%，坡缓绵长、夜场王牌。游戏定位：V0.2 新手教学道 + V1.0 夜场灯光氛围代表。"/>
+          <text x="328" y="316" font-size="11.5" font-weight="700" fill="#166534">星光大道 (2.3km)</text>
+
+          <!-- H6 岗梁道 (Blue Ridge) -->
+          <path class="trail-node" d="M 314 68 C 365 112, 415 162, 472 214"
+            fill="none" stroke="#1c7ed6" stroke-width="7" stroke-linecap="round"
+            data-info="【H6 岗梁道 · 观景中级】长约 2.27 km，南楼山脊线、西向顺光赏雾凇云海。游戏定位：V0.2 颜值地标打卡道，支持中段无缝切入青云大道。"/>
+          <text x="394" y="138" font-size="12" font-weight="700" fill="#1d4ed8">H6 岗梁道 (雾凇山脊)</text>
+
+          <!-- 阳光大道 (Blue Wide) -->
+          <path class="trail-node" d="M 476 222 C 460 292, 452 356, 444 414"
+            fill="none" stroke="#38bdf8" stroke-width="10" stroke-linecap="round"
+            data-info="【阳光大道 · 120m 超宽道】长约 1.0 km、最宽 120 m、均坡 17%，日夜场刻滑圣地。游戏定位：V0.2 极佳走刃压弯与极限倾角练习道。"/>
+          <text x="466" y="362" font-size="12" font-weight="700" fill="#0369a1">阳光大道 (宽120m)</text>
+
+          <!-- D9 九号道 (Black Steep) -->
+          <path class="trail-node" d="M 642 102 C 598 176, 548 275, 505 412"
+            fill="none" stroke="#1e293b" stroke-width="7" stroke-linecap="round"
+            data-info="【D9 九号道 · 高级陡道】落差近 600 m 级，「陡-缓-陡」经典节奏，北大湖硬核名道。游戏定位：V0.2 高速控速挑战与竞速刷榜核心道。"/>
+          <text x="536" y="218" font-size="12" font-weight="700" fill="#0f172a">D9 九号道 (高级陡坡)</text>
+
+          <!-- D14 青云大道 (Blue Star - V0.1 Recommended) -->
+          <path class="trail-node" d="M 652 102 C 675 185, 650 286, 718 412"
+            fill="none" stroke="#1463c6" stroke-width="9" stroke-linecap="round"
+            data-info="【D14 青云大道 · V0.1 首推示范道】长 2.8–3.4 km，国内最长最宽中高级道之一，坡度起伏连贯。游戏定位：一口气验证走刃/搓雪/压弯/跳坡全部手感。"/>
+          <rect x="652" y="232" width="144" height="24" rx="12" fill="#f26430"/>
+          <text x="724" y="248" text-anchor="middle" font-size="11.5" font-weight="700" fill="#ffffff">★ D14 青云大道 (首推)</text>
+
+          <!-- D15 逍遥大道 (Green) -->
+          <path class="trail-node" d="M 658 106 C 722 200, 775 300, 795 412"
+            fill="none" stroke="#1f9d63" stroke-width="5.5" stroke-linecap="round"
+            data-info="【D15 逍遥大道 · 休闲初级】长约 1.65 km，林间弯道柔和，直通北美时光酒店区。游戏定位：V0.3 轻松林间观光与酒店滑进滑出体验。"/>
+          <text x="772" y="362" font-size="11.5" font-weight="700" fill="#166534">D15 逍遥大道</text>
+
+          <!-- Base Villages -->
+          <g>
+            <rect x="342" y="410" width="210" height="44" rx="10" fill="#0b3c7c"/>
+            <text x="447" y="429" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">奥体中心 · 雪具大厅 (~535 m)</text>
+            <text x="447" y="445" text-anchor="middle" font-size="11" fill="#bfdbfe">C / E / G 索起滑广场 · 魔毯区</text>
+
+            <rect x="688" y="410" width="186" height="44" rx="10" fill="#1e3a5f"/>
+            <text x="781" y="429" text-anchor="middle" font-size="13" font-weight="700" fill="#ffffff">北美时光 · 度假小镇</text>
+            <text x="781" y="445" text-anchor="middle" font-size="11" fill="#bfdbfe">H 索滑进滑出 · M/O 索衔接</text>
+          </g>
+        </svg>
+
+        <div class="topo-info" id="topo-info">
+          <span>💡 <strong>交互提示：</strong>鼠标悬停或点击上方任意雪道 / 区域，查看真实特征与游戏定位。当前高亮推荐：<strong>D14 青云大道（V0.1 首条示范道）</strong>。</span>
+        </div>
+        <div class="legend">
+          <span class="legend-item"><span class="dot" style="background:#1f9d63;"></span> 初级道（星光/南楼/逍遥）</span>
+          <span class="legend-item"><span class="dot" style="background:#1463c6;"></span> 中级/中高级主力（青云/岗梁/阳光）</span>
+          <span class="legend-item"><span class="dot" style="background:#1e293b;"></span> 高级陡道（D9 九号道）</span>
+          <span class="legend-item"><span class="dot" style="background:#d9480f;"></span> 虚线 = 核心高速索道</span>
+        </div>
+      </div>
+
+      <div class="note-box">
+        <strong>建模前数据校对红线与认路拓扑规范：</strong>公开攻略常混用坡度百分比（%）与角度（°），且现有 <code>data/resorts.json</code> 中 704 m 落差为首版占位数据。正式 V0.1 建模一律以 <strong>Copernicus DEM 真实高程剖面重算坡度</strong> + <strong>OpenSkiMap/OSM 矢量严格对标官方全山雪道图</strong> 为准；三大山体分区（南楼山 1404.8m / 中部 1211m / 大顶子山 1200m）、10 条主干索道换乘、四大山脚落点及 D14 青云大道 5 大真实岔口路牌清单已完整沉淀至 <a href="beidahu_topology_spec.md"><code>docs/beidahu_topology_spec.md</code></a>。
+      </div>
+    </section>
+
+    <!-- 3. 分阶段里程碑与做到什么程度 -->
+    <section id="milestones">
+      <div class="sec-head">
+        <div class="sec-tag">03 · Phased Roadmap &amp; Acceptance Criteria</div>
+        <h2>分阶段开发计划：每一步「做到什么程度」</h2>
+        <p>遵循「先跑通 1 条道的好玩 → 再做像北大湖 → 再做全山自由滑+手机端 → 最后做可晒可联动」，已拉齐产品与工程口径。</p>
+      </div>
+
+      <div class="stage-tabs" role="tablist">
+        <button class="stage-btn active" onclick="showStage('v01', this)">V0.1 · 单道跑通原型（1–2周）</button>
+        <button class="stage-btn" onclick="showStage('v02', this)">V0.2 · 北大湖核心道群（2–3周）</button>
+        <button class="stage-btn" onclick="showStage('v03', this)">V0.3 · 全山沙盘 + 手机端（2–3周）</button>
+        <button class="stage-btn" onclick="showStage('v10', this)">V1.0 · 完整可玩可晒（1–2周）</button>
+      </div>
+
+      <div class="card">
+        <!-- V0.1 -->
+        <div id="stage-v01" class="stage-panel active">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h3 style="margin:0; font-size:19px;">V0.1 · 单道可滑 + 岔口认路原型 —— 验证「真实地形 + 滑雪手感 + 看牌认路」</h3>
+            <span class="pill pill-rec">已锁定全 A 开工 · 目标挂载：beibei-biglake.github.io/sim/</span>
+          </div>
+          <div class="stage-grid">
+            <div class="sub-box">
+              <h4>🎮 玩家能玩到什么</h4>
+              <ul>
+                <li>打开 <code>/sim/</code> 落在 <strong>D14 青云大道</strong>顶门起点，PC 键盘完整滑通 + 追尾/斜俯视一键切换</li>
+                <li>沿线还原 <strong>5 大真实岔口</strong>（D9/D13/D12/D15/H索枢纽/D16/D26）+ 3D 方向路牌 + 拐错道去向提醒</li>
+                <li>极简 HUD：实时速度、海拔、下一岔口预告条、左下实时拓扑小地图，按 <code>R</code> 秒退回上个岔口重选</li>
+              </ul>
+            </div>
+            <div class="sub-box">
+              <h4>🏔 地形与画面做到什么程度</h4>
+              <ul>
+                <li>跑通离线管线：Copernicus 30m DEM + OSM 矢量 → 样条平滑 + 横断面削平</li>
+                <li>RG16 无损高度图（精度 ~1.45 cm）+ 岔口 80–150m 开口引导段 + 风格化低多边形雪松与路牌</li>
+                <li>单滑手模型 + 追尾动态镜头（默认主视角）+ 一键切高位斜俯视</li>
+              </ul>
+            </div>
+            <div class="sub-box">
+              <h4>✅ 量化验收标准</h4>
+              <ul>
+                <li>首屏总传输体积 <strong>&lt; 1.0 MB</strong>，加载 ≤ 5 秒，PC 稳 <strong>≥ 60 fps</strong></li>
+                <li>全程无穿模/横坡甩飞，走刃不掉速 vs 搓雪 2 秒明显减速，手感差异肉眼可见</li>
+                <li>5 大岔口左右方向与 3D 路牌文案严格对标官方全山雪道图，拐入支道即触发落点提示</li>
+              </ul>
+            </div>
+            <div class="sub-box nobox">
+              <h4>⛔ 本阶段明确不做</h4>
+              <ul>
+                <li>不做全山 3D 自由沙盘与缆车动态动画</li>
+                <li>不做单/双板双模型切换</li>
+                <li>不做手机端深度触控与联机榜单</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- V0.2 -->
+        <div id="stage-v02" class="stage-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h3 style="margin:0; font-size:19px;">V0.2 · 北大湖核心道群 + 岔口互通 ——「一眼认出北大湖，真能拐进相邻道」</h3>
+            <span class="pill pill-blue">工程引入 Vite 独立打包 · 零外链 CDN</span>
+          </div>
+          <div class="stage-grid">
+            <div class="sub-box">
+              <h4>🎮 玩家能玩到什么</h4>
+              <ul>
+                <li>自由切换 <strong>4–6 条北大湖标志道</strong>（星光、阳光、青云、岗梁、九号道等）并打通 D14↔D15/D16/D9 核心岔口实滑互通</li>
+                <li><strong>单板 / 双板</strong>一键切换，手感与动作姿态明显区分</li>
+                <li>滑完生成 2D/3D 路线与「认路路径链」复盘回放 + 挑战自己历史最佳幽灵车</li>
+              </ul>
+            </div>
+            <div class="sub-box">
+              <h4>🏔 地形与画面做到什么程度</h4>
+              <ul>
+                <li>吉林特色<strong>雾凇松林</strong>（<code>InstancedMesh</code> 万棵批量）+ 白桦林</li>
+                <li>标志性地标简模：<strong>顶门小木屋、雪具大厅、雪道编号牌</strong></li>
+                <li>滑行雪痕（单板宽带/双板双轨）+ 搓雪扬雪粒子 + Web Audio 切雪风声（0 KB）</li>
+              </ul>
+            </div>
+            <div class="sub-box">
+              <h4>✅ 量化验收标准</h4>
+              <ul>
+                <li>≥ 4 条真实代表雪道与互通岔口完整可滑，宽度、坡度与落点辨识度准确</li>
+                <li>开启雪痕与粒子后 PC <strong>≥ 50–60 fps</strong></li>
+                <li>非开发雪友不看说明书，30 秒内顺利滑完并能靠路牌准确滑到目标山脚广场</li>
+              </ul>
+            </div>
+            <div class="sub-box nobox">
+              <h4>⛔ 本阶段明确不做</h4>
+              <ul>
+                <li>不做实时多人同屏联机大厅</li>
+                <li>不做复杂人物换装商城</li>
+                <li>不做 U 池复杂特技连招系统</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- V0.3 -->
+        <div id="stage-v03" class="stage-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h3 style="margin:0; font-size:19px;">V0.3 · 全山 3D 沙盘 + 跨区换乘导览 + 手机可玩 ——「彻底摸透整座北大湖」</h3>
+            <span class="pill pill-green">8km × 8km 全山 LOD + 移动端上线</span>
+          </div>
+          <div class="stage-grid">
+            <div class="sub-box">
+              <h4>🎮 玩家能玩到什么</h4>
+              <ul>
+                <li>开屏即为<strong>北大湖全山 3D 可旋转缩微沙盘</strong>（三大山体分区 + 四大山脚落点），点任意索道/雪道空降开滑</li>
+                <li>完整支持<strong>跨区连滑与索道换乘导览任务</strong>（如 C→D→B 登南楼、E→F 翻大顶子山、坐 G 索切 D15 回奥体）</li>
+                <li>新增 <strong>1 处大顶子山树林粉雪区</strong> + <strong>1 处地形公园</strong>（跳台/箱子）</li>
+                <li>手机端「左右双区压刃 + 双指搓雪」上线，支持短链分享路线与幽灵车挑战</li>
+              </ul>
+            </div>
+            <div class="sub-box">
+              <h4>🏔 地形与画面做到什么程度</h4>
+              <ul>
+                <li>全山 <code>8×8</code> 分块地形 + 3 级 LOD（带裙边无缝衔接）+ 远景云海天际线</li>
+                <li>B/C/D/E/F/G/H/J/K/M 主干索道线、橙色雪道引线与动态运行的吊箱/吊椅缆车</li>
+                <li>多雪质视觉与物理差异（压雪面条雪 / 林间深粉雪 / 陡坡硬雪）</li>
+              </ul>
+            </div>
+            <div class="sub-box">
+              <h4>✅ 量化验收标准</h4>
+              <ul>
+                <li>覆盖 ≥ 10 条主干雪道 + ≥ 8 条核心索道连通，支持 ≥ 3 条经典跨区换乘路线导览</li>
+                <li>全山静态总包 <strong>&lt; 3.5 MB</strong>，主流手机浏览器稳 <strong>≥ 30 fps</strong></li>
+                <li>帧率不足 25 fps 时自动触发画质降级防发热，无页面下拉回弹误触</li>
+              </ul>
+            </div>
+            <div class="sub-box nobox">
+              <h4>⛔ 本阶段明确不做</h4>
+              <ul>
+                <li>不强求 74+ 条雪道一次性 1:1 逐米建模（保留主干拓扑框架，开放 PR 持续补道）</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <!-- V1.0 -->
+        <div id="stage-v10" class="stage-panel">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h3 style="margin:0; font-size:19px;">V1.0 · 封板上线与主站深度融合 ——「雪友可玩、可认路、可晒、可共建」</h3>
+            <span class="pill">主站攻略 ↔ 3D 试滑与认路闭环</span>
+          </div>
+          <div class="stage-grid">
+            <div class="sub-box">
+              <h4>🎮 玩家能玩到什么</h4>
+              <ul>
+                <li><strong>3 种北大湖氛围时段</strong>：晴天日场 / 雾凇晨光 / 星光大道夜场灯光</li>
+                <li><strong>全山认路打卡护照</strong>（点亮所有核心雪道、地标与高难度岔口解锁徽章）</li>
+                <li>一键隐藏 HUD 拍「北大湖明信片」+ 纯前端生成成绩与滑行路线链海报</li>
+              </ul>
+            </div>
+            <div class="sub-box">
+              <h4>🔗 与现有主站联动</h4>
+              <ul>
+                <li>主站 <code>resorts.json</code> 同步纠偏为真实北大湖底数（1404.8 m / 870 m 落差）</li>
+                <li>雪道图鉴每条道挂「3D 试滑」直达深链（<code>/sim/?trail=...</code>）</li>
+                <li>雪友可通过 GitHub PR 在 <code>trail-overrides.json</code> 贡献新打卡点与微调</li>
+              </ul>
+            </div>
+            <div class="sub-box">
+              <h4>✅ 量化验收标准</h4>
+              <ul>
+                <li>3 种天气氛围切换正常，主站 ↔ 模拟页双端跳转闭环顺畅</li>
+                <li>连续游玩 15 分钟无明显掉帧或内存泄漏</li>
+                <li>全量开源署名合规（Copernicus DEM + OSM ODbL）</li>
+              </ul>
+            </div>
+            <div class="sub-box nobox">
+              <h4>⛔ 长期边界</h4>
+              <ul>
+                <li>不做重型付费后端服务器或商业化内购，坚持纯静态 GitHub Pages 免费共建</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. 全山模型与滑雪物理技术示意图 -->
+    <section id="architecture">
+      <div class="sec-head">
+        <div class="sec-tag">04 · Full-Mountain Pipeline &amp; Physics Schematics</div>
+        <h2>全山 3D 模型管线、地形修形与滑雪物理示意图</h2>
+        <p>所有重型 GIS 运算放离线预处理，浏览器只加载极轻静态包（零后端、零不稳定外链 CDN、零重型刚体 WASM）。</p>
+      </div>
+
+      <!-- Schematic 1: Offline-to-Static Pipeline -->
+      <div class="card" style="margin-bottom:20px;">
+        <h3 style="margin:0 0 12px; font-size:16px;">示意图 A · 全山数据离线烘焙 → GitHub Pages 纯静态运行管线</h3>
+        <svg viewBox="0 0 1000 185" style="width:100%; height:auto; display:block;" role="img" aria-label="离线烘焙与纯静态运行管线">
+          <!-- Box 1 -->
+          <rect x="10" y="20" width="215" height="145" rx="14" fill="#eef5fd" stroke="#90bdf0" stroke-width="1.5"/>
+          <text x="117" y="46" text-anchor="middle" font-size="13.5" font-weight="700" fill="#0b3c7c">1. 免费开源真实底数</text>
+          <text x="26" y="74" font-size="12" fill="#1e293b">• Copernicus GLO-30 (30m DEM)</text>
+          <text x="26" y="98" font-size="12" fill="#1e293b">• OSM / OpenSkiData 矢量</text>
+          <text x="26" y="120" font-size="11.5" fill="#4b617a">  (已收录 ~58km 雪道 / 18 索道)</text>
+          <text x="26" y="144" font-size="12" fill="#1e293b">• trail-overrides.json 人工校对</text>
+
+          <path d="M 232 92 L 266 92" stroke="#1463c6" stroke-width="2.5" marker-end="url(#arr)"/>
+          <defs>
+            <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#1463c6"/>
+            </marker>
+          </defs>
+
+          <!-- Box 2 -->
+          <rect x="272" y="20" width="225" height="145" rx="14" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+          <text x="384" y="46" text-anchor="middle" font-size="13.5" font-weight="700" fill="#9a3412">2. 离线地形修形脚本</text>
+          <text x="288" y="74" font-size="12" fill="#1e293b">• WGS84 → UTM 52N 局部米制</text>
+          <text x="288" y="98" font-size="12" fill="#1e293b">• 8.2km×8.2km 双三次升采样</text>
+          <text x="288" y="122" font-size="12" fill="#1e293b">• 雪道样条平滑 + 横断面削平</text>
+          <text x="288" y="146" font-size="12" fill="#1e293b">• 树冠毛刺去偏 + 自动坡度 QA</text>
+
+          <path d="M 504 92 L 538 92" stroke="#1463c6" stroke-width="2.5" marker-end="url(#arr)"/>
+
+          <!-- Box 3 -->
+          <rect x="544" y="20" width="210" height="145" rx="14" fill="#ecfdf5" stroke="#6ee7b7" stroke-width="1.5"/>
+          <text x="649" y="46" text-anchor="middle" font-size="13.5" font-weight="700" fill="#065f46">3. 极轻静态资产包</text>
+          <text x="560" y="74" font-size="12" fill="#1e293b">• heightmap.png (RG16 1.45cm)</text>
+          <text x="560" y="98" font-size="12" fill="#1e293b">• splatmap.png (雪/林/岩权重)</text>
+          <text x="560" y="122" font-size="12" fill="#1e293b">• trails.json + lifts.json</text>
+          <text x="560" y="146" font-size="12" fill="#065f46" font-weight="700">• trees.bin (~1.5万棵仅45KB)</text>
+
+          <path d="M 761 92 L 795 92" stroke="#1463c6" stroke-width="2.5" marker-end="url(#arr)"/>
+
+          <!-- Box 4 -->
+          <rect x="801" y="20" width="189" height="145" rx="14" fill="#f3f0ff" stroke="#c4b5fd" stroke-width="1.5"/>
+          <text x="895" y="46" text-anchor="middle" font-size="13.5" font-weight="700" fill="#4c1d95">4. 浏览器纯静态运行</text>
+          <text x="816" y="74" font-size="12" fill="#1e293b">• Three.js 8×8 分块 LOD</text>
+          <text x="816" y="98" font-size="12" fill="#1e293b">• 定制 60Hz 滑雪物理</text>
+          <text x="816" y="122" font-size="12" fill="#1e293b">• 环形雪痕 + 雾凇实例</text>
+          <text x="816" y="146" font-size="12" fill="#4c1d95" font-weight="700">• 独立 /sim/ 不影响主站</text>
+        </svg>
+      </div>
+
+      <div class="grid-2">
+        <!-- Schematic 2: DEM Smoothing Cross-Section -->
+        <div class="card">
+          <h3 style="margin:0 0 10px; font-size:16px;">示意图 B · 为什么 30m DEM 必须做「雪道横断面削平」</h3>
+          <svg viewBox="0 0 480 220" style="width:100%; height:auto; display:block;" role="img" aria-label="DEM横断面修形对比">
+            <!-- Top: Raw 30m DEM -->
+            <text x="12" y="20" font-size="12" font-weight="700" fill="#b42318">❌ 原始 30m 开源 DSM（直接滑会侧倾甩飞 + 树冠假阶梯）</text>
+            <path d="M 15 40 L 110 56 L 165 44 L 230 78 L 315 86 L 385 68 L 465 98" fill="none" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="5 3"/>
+            <text x="178" y="39" font-size="10.5" fill="#b42318">树冠凸起毛刺</text>
+            <text x="242" y="96" font-size="10.5" fill="#b42318">严重横坡侧倾 → 角色被甩出雪道</text>
+
+            <!-- Divider -->
+            <line x1="15" y1="112" x2="465" y2="112" stroke="#e2e8f0" stroke-width="1"/>
+
+            <!-- Bottom: Carved Corridor -->
+            <text x="12" y="132" font-size="12" font-weight="700" fill="#166534">✅ 离线修形后（平滑宽道面 + 柔和道边雪埂 Berm + 自然过渡）</text>
+            <path d="M 15 152 C 75 162, 115 178, 145 170 C 158 167, 168 182, 180 183 L 310 185 C 322 185, 330 170, 344 174 C 378 184, 420 198, 465 206" fill="none" stroke="#1463c6" stroke-width="3.5"/>
+            <path d="M 180 183 L 310 185" stroke="#38bdf8" stroke-width="7" opacity="0.45"/>
+            <!-- Labels -->
+            <text x="148" y="160" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0b3c7c">道边雪埂</text>
+            <text x="245" y="174" text-anchor="middle" font-size="11" font-weight="700" fill="#1463c6">削平雪道断面 (保留 0~2.5° 自然起伏)</text>
+            <text x="346" y="163" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0b3c7c">自然缓冲</text>
+            <text x="58" y="182" font-size="10.5" fill="#166534">🌲 雾凇林区</text>
+            <text x="396" y="210" font-size="10.5" fill="#166534">🌲 柔和接回山体</text>
+          </svg>
+        </div>
+
+        <!-- Schematic 3: Carving vs Skidding Physics -->
+        <div class="card">
+          <h3 style="margin:0 0 10px; font-size:16px;">示意图 C · 定制滑雪物理内核（走刃 vs 搓雪）</h3>
+          <svg viewBox="0 0 480 220" style="width:100%; height:auto; display:block;" role="img" aria-label="走刃与搓雪物理受力示意">
+            <!-- Left: Carving -->
+            <rect x="10" y="12" width="222" height="196" rx="12" fill="#eef6ff" stroke="#bfdbfe"/>
+            <text x="121" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#1463c6">走刃切雪（Carving）</text>
+            <!-- Smooth Arc -->
+            <path d="M 70 55 Q 155 110, 82 178" fill="none" stroke="#1463c6" stroke-width="4"/>
+            <path d="M 78 55 Q 163 110, 90 178" fill="none" stroke="#60a5fa" stroke-width="2" stroke-dasharray="3 2"/>
+            <!-- Board aligned with velocity -->
+            <rect x="115" y="102" width="10" height="36" rx="4" fill="#f26430" transform="rotate(14 120 120)"/>
+            <text x="142" y="114" font-size="10.5" font-weight="700" fill="#0b3c7c">立刃深切</text>
+            <text x="142" y="129" font-size="10.5" fill="#4b617a">速度几乎不掉</text>
+            <text x="121" y="198" text-anchor="middle" font-size="11" fill="#1d4ed8">细锐深雪槽 · 出弯蓄力提速</text>
+
+            <!-- Right: Skidding -->
+            <rect x="248" y="12" width="222" height="196" rx="12" fill="#fff7ed" stroke="#fed7aa"/>
+            <text x="359" y="34" text-anchor="middle" font-size="13" font-weight="700" fill="#c2410c">搓雪刹车（Skidding）</text>
+            <!-- Wide spray track -->
+            <path d="M 325 58 C 335 95, 365 128, 392 168" fill="none" stroke="#fb923c" stroke-width="18" opacity="0.28" stroke-linecap="round"/>
+            <!-- Board sideways to velocity -->
+            <rect x="338" y="102" width="12" height="38" rx="4" fill="#f26430" transform="rotate(-55 344 121)"/>
+            <circle cx="378" cy="138" r="5" fill="#fff" stroke="#fb923c"/>
+            <circle cx="392" cy="148" r="7" fill="#fff" stroke="#fb923c"/>
+            <circle cx="384" cy="158" r="4" fill="#fff" stroke="#fb923c"/>
+            <text x="266" y="118" font-size="10.5" font-weight="700" fill="#9a3412">横板推雪</text>
+            <text x="266" y="133" font-size="10.5" fill="#7c2d12">强侧向阻尼</text>
+            <text x="359" y="198" text-anchor="middle" font-size="11" fill="#c2410c">宽阔扬雪粒子 · 2秒可控减速</text>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. 对标参考产品 -->
+    <section id="benchmarks">
+      <div class="sec-head">
+        <div class="sec-tag">05 · Reference Games &amp; 3D Mountain Tools</div>
+        <h2>对标参考清单：学什么 &amp; 坚决不学什么</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>参考作品</th>
+              <th>类型</th>
+              <th>重点借鉴（我们要学的）</th>
+              <th>明确取舍（我们坚决不学的）</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Grand Mountain Adventure</strong></td>
+              <td>开放雪山滑雪游戏</td>
+              <td>①「整座雪山就是大地图」的自由探索；② 坐缆车解锁+自由跨道连滑；③ 手机端极简左右双区压刃触控</td>
+              <td>不学欧美架空虚构雪山（我们要突出北大湖真实地标与吉林雾凇辨识度）</td>
+            </tr>
+            <tr>
+              <td><strong>Lonely Mountains: Snow Riders</strong></td>
+              <td>风格化低多边形滑雪</td>
+              <td>① 高审美低多边形美术（Web 端极轻且高级）；② 1 秒重置检查点的零挫败节奏；③ 树林穿插走线的刺激感</td>
+              <td>不学其「稍碰即死」的硬核严苛惩罚（雪友休闲体验需要更高容错）</td>
+            </tr>
+            <tr>
+              <td><strong>Steep</strong></td>
+              <td>3A 开放雪山运动</td>
+              <td>① 大落差追尾镜头的冲坡张力；② 单/双板一键切换；③ 滑完即看的 3D 轨迹回放与明信片截图</td>
+              <td>不学重型写实 PBR 超大资产与满屏图标式 UI</td>
+            </tr>
+            <tr>
+              <td><strong>PeakVisor</strong></td>
+              <td>3D 山体与户外导航</td>
+              <td>① 全山 3D 沙盘的山峰/索道/雪道空间悬浮标签排版；② 滑行轨迹 3D 俯瞰飞越回放</td>
+              <td>不做成纯工具地图（必须有扎实可操控的滑行手感）</td>
+            </tr>
+            <tr>
+              <td><strong>OpenSkiMap / FATMAP</strong></td>
+              <td>开源雪道拓扑地图</td>
+              <td>① 直接采用 OpenSkiMap / OSM 开源雪道与索道矢量底数；② 借鉴坡度/难度色彩叠加层做全山选道</td>
+              <td>不依赖闭源付费地图瓦片，不做重型专业雪崩气象分析</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6. 已拍板锁定方案 -->
+    <section id="decisions">
+      <div class="sec-head">
+        <div class="sec-tag">06 · Locked Decisions · V0.1 Kickoff Approved</div>
+        <h2>已拍板锁定的 4 项核心方案（全选 A · V0.1 正式开工）</h2>
+        <p>已全部确认锁定，并同步确立「严格对标官方雪道图、帮助雪友摸清复杂雪道与岔口连通」为最高优先级设计主线。</p>
+      </div>
+
+      <div class="grid-2">
+        <div class="decision-card">
+          <h3>1. 视觉美术风格 <span class="lock-badge">✅ 已锁定 A</span></h3>
+          <div class="opt-list">
+            <div class="opt locked"><strong>A. 清新风格化低多边形 + 雾凇光影（已采纳）</strong>体积小、PC 60fps / 手机稳跑，最容易做出「蓝天 + 白雪 + 雾凇」的高级质感（见上方概念图）。</div>
+            <div class="opt muted"><strong>B. 写实卫星贴图 + 拟真材质（未采纳）</strong>远看像航拍，但近地滑行贴图容易发糊，Web 端加载体量与发热压力大。</div>
+          </div>
+        </div>
+
+        <div class="decision-card">
+          <h3>2. 默认主视角（架构均支持一键切换） <span class="lock-badge">✅ 已锁定 A</span></h3>
+          <div class="opt-list">
+            <div class="opt locked"><strong>A. 动态追尾第三人称为主 + 斜俯视为辅（已采纳）</strong>抬头能看见北大湖山脊、雾凇、缆车与 3D 岔口路牌，冲坡代入感最强，支持一键切斜俯视认路。</div>
+            <div class="opt muted"><strong>B. 高位斜俯视为主（未采纳）</strong>读路与树林走线轻松，但贴地压弯震撼感略弱。</div>
+          </div>
+        </div>
+
+        <div class="decision-card">
+          <h3>3. 首发平台节奏 <span class="lock-badge">✅ 已锁定 A</span></h3>
+          <div class="opt-list">
+            <div class="opt locked"><strong>A. PC 键盘先打磨手感（V0.1–V0.2），V0.3 上手机触控（已采纳）</strong>先最快验证「滑得爽 + 认得清路」，避免首版被移动端兼容性拖慢。</div>
+            <div class="opt muted"><strong>B. V0.1 同步支持手机触控（未采纳）</strong>首版周期会拉长，延后至 V0.3 重点打磨。</div>
+          </div>
+        </div>
+
+        <div class="decision-card">
+          <h3>4. V0.1 第一条示范雪道 <span class="lock-badge">✅ 已锁定 A</span></h3>
+          <div class="opt-list">
+            <div class="opt locked"><strong>A. D14 青云大道（已采纳）</strong>北大湖头号名片（2.8–3.4 km），沿线串联 D9/D13/D12/D15/H索枢纽/D16/D26 五大真实岔口，最能一口气验透核心手感与 3D 认路导览。</div>
+            <div class="opt muted"><strong>B. H6 岗梁道 / C. 阳光大道 / D. 星光大道（排入 V0.2 核心道群）</strong>V0.2 陆续接入并与 D14 打通岔口互通。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    北北的大湖 · 北大湖全山 3D 模拟滑雪开发计划 v1.1（已拍板开工）｜ 数据开源合规声明：Terrain by Copernicus DEM (ESA) · Trails by © OpenStreetMap / OpenSkiMap (ODbL)
+  </footer>
+
+  <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightbox-img" src="" alt="放大预览" />
+  </div>
+
+  <script>
+    function showStage(key, btn) {
+      document.querySelectorAll('.stage-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.stage-btn').forEach(b => b.classList.remove('active'));
+      document.getElementById('stage-' + key).classList.add('active');
+      btn.classList.add('active');
+    }
+    function openLightbox(src) {
+      document.getElementById('lightbox-img').src = src;
+      document.getElementById('lightbox').classList.add('open');
+    }
+    const infoBox = document.getElementById('topo-info');
+    document.querySelectorAll('.trail-node').forEach(el => {
+      const show = () => {
+        const txt = el.getAttribute('data-info');
+        if (txt) infoBox.innerHTML = '<span>🎿 ' + txt + '</span>';
+      };
+      el.addEventListener('mouseenter', show);
+      el.addEventListener('click', show);
+    });
+  </script>
+</body>
+</html>
