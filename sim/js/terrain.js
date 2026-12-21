@@ -1,12 +1,13 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { buildHighResTrailMeshes, buildSafetyNetting } from './trail-assets.js';
 
 /**
- * 加载北大湖离线烘焙静态数据包，提供：
- * - 精确 CPU 高度场 / 法线 / 雪质查询（物理与渲染 100% 同源）
- * - 8x8 分块风格化低多边形雪山网格（核心区加密、自带压雪条纹与雾凇色调）
- * - 11,000 棵吉林雾凇松树 InstancedMesh + 16m 空间碰撞网格
- * - 19 条真实索道缆车（含动态运行吊箱）
- * - 顶门小木屋、奥体终点拱门、雪道边桩与 J0-J5 高清 3D 方向路牌
+ * V0.1.5 加载北大湖 2049x2049 高精地形与法线阴影包：
+ * - 精确 CPU 高度场 / 法线 / 雪质查询（4.0m 级精度，物理与渲染 100% 同源）
+ * - 16×16 分块高精雪山网格（核心区 8m/格 + 全山 1024×1024 烘焙法线与山脊 AO 贴图）
+ * - 独立 2.5m 细分压雪雪道网格（压雪机面条雪法线 + 道边雪埂）
+ * - 高辨识度橙红防护拦网 B-Net（含 J0–J5 精准开口、V 型分流网与弹性碰撞）
+ * - 12,000 棵吉林雾凇松树 InstancedMesh + 19 条真实索道 + 6 处高清 3D 方向路牌
  */
 
 function loadImage(url) {
@@ -29,20 +30,24 @@ function getImagePixels(img) {
 }
 
 export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
-  onProgress(10, '读取全山元数据与雪道拓扑...');
-  const [manifest, trailsData, liftsData, treeBuf, hmImg, splatImg] = await Promise.all([
+  onProgress(10, '读取全山 2049 高精地形、法线阴影与 70 条雪道拓扑...');
+  const [manifest, trailsData, liftsData, treeBuf, hmImg, normImg, splatImg] = await Promise.all([
     fetch(`${baseUrl}/manifest.json`).then((r) => r.json()),
     fetch(`${baseUrl}/trails.json`).then((r) => r.json()),
     fetch(`${baseUrl}/lifts.json`).then((r) => r.json()),
     fetch(`${baseUrl}/trees.bin`).then((r) => r.arrayBuffer()),
     loadImage(`${baseUrl}/heightmap.png`),
+    loadImage(`${baseUrl}/normalmap.png`),
     loadImage(`${baseUrl}/splatmap.png`),
   ]);
 
-  onProgress(48, '解码 RG16 真实高程场与地表权重...');
+  onProgress(45, '解码 2049×2049 RG16 真实高程场与烘焙山脊 AO...');
   const hmPixels = getImagePixels(hmImg);
+  const normPixels = getImagePixels(normImg);
   const splatPixels = getImagePixels(splatImg);
+
   const hmSize = manifest.heightmapSize;
+  const normSize = normImg.width;
   const splatSize = manifest.splatmapSize;
   const worldSize = manifest.worldSizeM;
   const halfWorld = worldSize * 0.5;
@@ -72,12 +77,18 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
   }
 
   function getNormal(x, z, out = new THREE.Vector3()) {
-    const eps = 3.5;
+    const eps = 2.5;
     const hL = getHeight(x - eps, z);
     const hR = getHeight(x + eps, z);
     const hU = getHeight(x, z - eps);
     const hD = getHeight(x, z + eps);
     return out.set(hL - hR, 2 * eps, hU - hD).normalize();
+  }
+
+  function getBakedAO(x, z) {
+    const gx = Math.max(0, Math.min(normSize - 1, Math.round(((x + halfWorld) / worldSize) * (normSize - 1))));
+    const gz = Math.max(0, Math.min(normSize - 1, Math.round(((z + halfWorld) / worldSize) * (normSize - 1))));
+    return normPixels.data[(gz * normSize + gx) * 4 + 3] / 255;
   }
 
   function getSurfaceInfo(x, z) {
@@ -87,7 +98,7 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
     return {
       piste: splatPixels.data[idx] / 255,
       forest: splatPixels.data[idx + 1] / 255,
-      hero: splatPixels.data[idx + 2] / 255,
+      rock: splatPixels.data[idx + 2] / 255,
       corridor: splatPixels.data[idx + 3] / 255,
     };
   }
@@ -95,7 +106,7 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
   // 解析 trees.bin 并构建 16m 空间哈希碰撞表
   const treeCount = treeBuf.byteLength / 8;
   const view = new DataView(treeBuf);
-  const trees = new Float32Array(treeCount * 5); // x, y, z, scale, rot
+  const trees = new Float32Array(treeCount * 5);
   const CELL = 16;
   const treeGrid = new Map();
   for (let i = 0; i < treeCount; i++) {
@@ -150,50 +161,64 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
     lifts: liftsData.lifts,
     trees,
     treeCount,
+    normImg,
     splatImg,
     getHeight,
     getNormal,
+    getBakedAO,
     getSurfaceInfo,
     queryNearbyTrees,
+    queryNearbyNets: () => [],
+    netSegmentCount: 0,
   };
 }
 
 /**
- * 构建整个北大湖 3D 场景视觉对象（地形分块、雾凇林、缆车、3D 路牌、地标与边桩）
+ * 构建整个北大湖 V0.1.5 高精 3D 场景对象
  */
 export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
-  const { manifest, splatImg, getHeight, getNormal, getSurfaceInfo } = world;
+  const { manifest, normImg, getHeight, getNormal, getBakedAO, getSurfaceInfo } = world;
   const worldSize = manifest.worldSizeM;
   const halfWorld = worldSize * 0.5;
 
-  onProgress(65, '构建 8×8 分块风格化低多边形雪山...');
+  onProgress(60, '构建 16×16 高精雪山分块与烘焙全山法线阴影...');
   const terrainGroup = new THREE.Group();
 
-  // 生成轻柔压雪条纹程序纹理（重复平铺）
-  const cordCanvas = document.createElement('canvas');
-  cordCanvas.width = 128;
-  cordCanvas.height = 128;
-  const cctx = cordCanvas.getContext('2d');
-  cctx.fillStyle = '#f8fbff';
-  cctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 128; i += 8) {
-    cctx.fillStyle = 'rgba(186, 214, 240, 0.35)';
-    cctx.fillRect(0, i, 128, 3);
+  // 全山烘焙法线贴图（让远山脊与陡崖呈现锐利立体光影，告别塑料白块感）
+  const mountainNormTex = new THREE.Texture(normImg);
+  mountainNormTex.needsUpdate = true;
+  mountainNormTex.flipY = false; // UV v = (wz + halfWorld) / worldSize 对应图像顶部 row 0
+  mountainNormTex.anisotropy = 4;
+
+  // 道外野雪细腻雪粒漫反射纹理
+  const snowCanvas = document.createElement('canvas');
+  snowCanvas.width = 128;
+  snowCanvas.height = 128;
+  const sctx = snowCanvas.getContext('2d');
+  sctx.fillStyle = '#f1f7fd';
+  sctx.fillRect(0, 0, 128, 128);
+  let seed = 4242;
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  for (let i = 0; i < 1600; i++) {
+    sctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.38)' : 'rgba(148,184,218,0.22)';
+    sctx.fillRect(rnd() * 128, rnd() * 128, 2, 2);
   }
-  const cordTex = new THREE.CanvasTexture(cordCanvas);
-  cordTex.wrapS = cordTex.wrapT = THREE.RepeatWrapping;
-  cordTex.repeat.set(360, 360);
+  const offPisteTex = new THREE.CanvasTexture(snowCanvas);
+  offPisteTex.wrapS = offPisteTex.wrapT = THREE.RepeatWrapping;
+  offPisteTex.repeat.set(1, 1);
 
   const terrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.78,
+    roughness: 0.86,
     metalness: 0.02,
-    map: cordTex,
+    normalMap: mountainNormTex,
+    normalScale: new THREE.Vector2(1.55, 1.55),
+    map: offPisteTex,
     flatShading: false,
   });
 
-  // 8x8 分块：D14 核心片区给高密 48x48 网格，远景山脉给 20x20，严格共享边界零裂缝
-  const CHUNKS = 8;
+  // 16×16 分块（每块 512m）：核心 D14 及大顶子山片区 64×64 (8m/格)，远山 28×28 (18m/格)
+  const CHUNKS = 16;
   const chunkSpan = worldSize / CHUNKS;
   const tmpN = new THREE.Vector3();
 
@@ -204,9 +229,8 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
       const centerX = x0 + chunkSpan * 0.5;
       const centerZ = z0 + chunkSpan * 0.5;
 
-      // 核心大顶子山/D14 区及相邻雪道区用高密度格网
-      const nearHero = centerX > -2600 && centerX < 1200 && centerZ > -1800 && centerZ < 2400;
-      const segs = nearHero ? 48 : 20;
+      const nearHero = centerX > -2400 && centerX < 600 && centerZ > -1400 && centerZ < 2000;
+      const segs = nearHero ? 64 : 24;
       const vertsPerRow = segs + 1;
       const positions = new Float32Array(vertsPerRow * vertsPerRow * 3);
       const normals = new Float32Array(vertsPerRow * vertsPerRow * 3);
@@ -215,14 +239,13 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
 
       let vi = 0;
       for (let iz = 0; iz <= segs; iz++) {
-        const tz = iz / segs;
-        const wz = z0 + tz * chunkSpan;
+        const wz = z0 + (iz / segs) * chunkSpan;
         for (let ix = 0; ix <= segs; ix++) {
-          const tx = ix / segs;
-          const wx = x0 + tx * chunkSpan;
+          const wx = x0 + (ix / segs) * chunkSpan;
           const wy = getHeight(wx, wz);
           getNormal(wx, wz, tmpN);
           const surf = getSurfaceInfo(wx, wz);
+          const ao = getBakedAO(wx, wz);
 
           const p3 = vi * 3;
           positions[p3] = wx;
@@ -236,35 +259,36 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
           uvs[vi * 2] = (wx + halfWorld) / worldSize;
           uvs[vi * 2 + 1] = (wz + halfWorld) / worldSize;
 
-          // 风格化吉林冬日雪山配色：压雪主道暖白高对比、林间带冰青雪色、陡崖带岩灰
+          // 拉开「机压雪道暖白」与「道外冰蓝林雪 + 深灰岩脊」的高对比度层次
           const slope = 1 - tmpN.y;
-          let r = 0.87, g = 0.93, b = 0.98; // 自然积雪底色（略带清透冰蓝）
+          let r = 0.80, g = 0.88, b = 0.96; // 道外自然积雪偏冷冰蓝
+
           if (surf.piste > 0.08) {
-            // 压雪雪道：明亮纯净暖白，让所有分支雪道轮廓一眼辨清
-            const pm = Math.min(1, surf.piste * 1.35);
-            const heroLift = surf.hero > 0.35 ? 0.03 : 0;
-            r = r * (1 - pm) + (0.99 + heroLift) * pm;
-            g = g * (1 - pm) + (0.995 + heroLift * 0.5) * pm;
-            b = b * (1 - pm) + 1.0 * pm;
-          } else if (surf.forest > 0.25) {
-            // 森林地面积雪略带冷青阴影，与雪道形成清晰边界对比
-            const fm = surf.forest * 0.65;
-            r = r * (1 - fm) + 0.72 * fm;
-            g = g * (1 - fm) + 0.84 * fm;
-            b = b * (1 - fm) + 0.91 * fm;
+            const pm = Math.min(1, surf.piste * 1.45);
+            r = r * (1 - pm) + 0.995 * pm;
+            g = g * (1 - pm) + 0.992 * pm;
+            b = b * (1 - pm) + 0.985 * pm;
+          } else if (surf.forest > 0.2) {
+            const fm = surf.forest * 0.72;
+            r = r * (1 - fm) + 0.62 * fm;
+            g = g * (1 - fm) + 0.76 * fm;
+            b = b * (1 - fm) + 0.87 * fm;
           }
-          // 陡坡岩石裸露
-          if (slope > 0.22 && surf.piste < 0.15) {
-            const rk = Math.min(1, (slope - 0.22) * 3.8);
-            r = r * (1 - rk) + 0.42 * rk;
-            g = g * (1 - rk) + 0.48 * rk;
-            b = b * (1 - rk) + 0.56 * rk;
+
+          // 陡崖与高海拔山脊裸露深岩纹理（明显提升远山轮廓锐度）
+          const rockFactor = Math.max(surf.rock, slope > 0.16 && surf.piste < 0.12 ? (slope - 0.16) * 3.4 : 0);
+          if (rockFactor > 0.02 && surf.piste < 0.15) {
+            const rk = Math.min(0.88, rockFactor);
+            r = r * (1 - rk) + 0.34 * rk;
+            g = g * (1 - rk) + 0.41 * rk;
+            b = b * (1 - rk) + 0.51 * rk;
           }
-          // 极轻微低多边形色阶颗粒感
-          const grain = (((Math.sin(wx * 0.09 + wz * 0.07) * 43758.5453) % 1) - 0.5) * 0.025;
-          colors[p3] = Math.min(1, Math.max(0, r + grain));
-          colors[p3 + 1] = Math.min(1, Math.max(0, g + grain));
-          colors[p3 + 2] = Math.min(1, Math.max(0, b + grain * 0.6));
+
+          // 乘以离线烘焙的山脊曲率 AO 阴影（山谷更深邃、山脊更亮雪）
+          const shade = 0.68 + ao * 0.36;
+          colors[p3] = Math.min(1, Math.max(0, r * shade));
+          colors[p3 + 1] = Math.min(1, Math.max(0, g * shade));
+          colors[p3 + 2] = Math.min(1, Math.max(0, b * (0.72 + ao * 0.30)));
           vi++;
         }
       }
@@ -295,8 +319,18 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
   }
   scene.add(terrainGroup);
 
-  // 2. 11,000 棵吉林雾凇松树（仅 3 个 Draw Call：树干 + 针叶下层 + 雾凇霜顶）
-  onProgress(78, '布置 11,000 棵吉林雾凇林...');
+  // 2. 叠加 2.5m 细分高精度压雪雪道网格（带压雪机面条雪法线）
+  onProgress(72, '铺设 2.5m 高精度压雪雪道与面条雪纹理...');
+  buildHighResTrailMeshes(scene, world);
+
+  // 3. 沿 D14 与交汇支道铺设高辨识度橙红防护拦网（B-Net）+ 岔口开口 + V 型分流网
+  onProgress(78, '架设雪道双侧防护拦网与 J0–J5 岔口 V 型分流网...');
+  const netSystem = buildSafetyNetting(scene, world);
+  world.queryNearbyNets = netSystem.queryNearbyNets;
+  world.netSegmentCount = netSystem.netSegmentCount;
+
+  // 4. 12,000 棵吉林雾凇松树（3 个 Draw Call）
+  onProgress(84, '布置 12,000 棵吉林雾凇松林...');
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.46, 3.2, 5);
   trunkGeo.translate(0, 1.6, 0);
   const pineGeo = new THREE.ConeGeometry(2.6, 7.2, 6);
@@ -305,8 +339,8 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
   rimeGeo.translate(0, 8.2, 0);
 
   const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c4636 });
-  const pineMat = new THREE.MeshLambertMaterial({ color: 0x3b6e68 }); // 寒地针叶冷松绿
-  const rimeMat = new THREE.MeshLambertMaterial({ color: 0xeaf6ff }); // 吉林雾凇雪挂亮白
+  const pineMat = new THREE.MeshLambertMaterial({ color: 0x2f5f5a });
+  const rimeMat = new THREE.MeshLambertMaterial({ color: 0xedf7ff });
 
   const nTrees = world.treeCount;
   const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, nTrees);
@@ -331,11 +365,10 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
     pineInst.setMatrixAt(i, dummy.matrix);
     rimeInst.setMatrixAt(i, dummy.matrix);
 
-    // 树冠轻微冷暖色差，高海拔雾凇更偏亮白
     const altBoost = Math.max(0, Math.min(1, (ty - 650) / 550));
-    colorTmp.setHSL(0.47 + (i % 7) * 0.008, 0.28 - altBoost * 0.14, 0.32 + altBoost * 0.26);
+    colorTmp.setHSL(0.47 + (i % 7) * 0.008, 0.30 - altBoost * 0.14, 0.28 + altBoost * 0.24);
     pineInst.setColorAt(i, colorTmp);
-    colorTmp.setHSL(0.56, 0.28, 0.90 + altBoost * 0.08);
+    colorTmp.setHSL(0.56, 0.24, 0.90 + altBoost * 0.08);
     rimeInst.setColorAt(i, colorTmp);
   }
   trunkInst.instanceMatrix.needsUpdate = true;
@@ -348,8 +381,8 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
   rimeInst.frustumCulled = false;
   scene.add(trunkInst, pineInst, rimeInst);
 
-  // 3. 19 条真实索道缆车 + 动态吊箱
-  onProgress(86, '架设全山 19 条真实索道与动态缆车...');
+  // 5. 19 条真实索道缆车 + 动态吊箱（塔架全部 InstancedMesh 合并）
+  onProgress(90, '架设全山 19 条真实索道与动态缆车...');
   const liftGroup = new THREE.Group();
   const pylonGeo = new THREE.CylinderGeometry(0.45, 0.75, 16, 6);
   const crossGeo = new THREE.BoxGeometry(6.4, 0.65, 0.8);
@@ -386,7 +419,6 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
     const lineGeo = new THREE.BufferGeometry().setFromPoints(cablePts);
     liftGroup.add(new THREE.Line(lineGeo, cableMat));
 
-    // 主干索道配运行吊箱
     if (majorLiftRegex.test(lift.name)) {
       const cabinCount = Math.min(8, Math.max(3, Math.floor(totalLen / 280)));
       const mat = lift.name.includes('G') || lift.name === 'M' ? cabinMatRed : cabinMatBlue;
@@ -402,7 +434,7 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
       }
     }
   }
-  // 全部索道塔架合并为 2 个 InstancedMesh，大幅降低 Draw Calls
+
   if (pylonTransforms.length > 0) {
     const pylonInst = new THREE.InstancedMesh(pylonGeo, pylonMat, pylonTransforms.length);
     const crossInst = new THREE.InstancedMesh(crossGeo, pylonMat, pylonTransforms.length);
@@ -424,57 +456,12 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
   }
   scene.add(liftGroup);
 
-  // 4. D14 青云大道沿线雪道边界标杆（提供强速度感与边缘视觉引导）
+  // 6. 顶门小木屋与奥体中心终点拱门
   const heroPts = world.heroTrail.points;
-  const poleGeo = new THREE.CylinderGeometry(0.11, 0.11, 2.8, 5);
-  poleGeo.translate(0, 1.4, 0);
-  const poleMatL = new THREE.MeshLambertMaterial({ color: 0xf97316 }); // 橙色道标杆（左/西）
-  const poleMatR = new THREE.MeshLambertMaterial({ color: 0x0284c7 }); // 蓝色中级道标杆（右/东）
-  const polePositionsL = [];
-  const polePositionsR = [];
-  let accDist = 0;
-  for (let i = 1; i < heroPts.length; i++) {
-    const p0 = heroPts[i - 1], p1 = heroPts[i];
-    const seg = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]);
-    accDist += seg;
-    if (accDist >= 62) {
-      accDist = 0;
-      const dx = (p1[0] - p0[0]) / (seg || 1);
-      const dz = (p1[2] - p0[2]) / (seg || 1);
-      // 滑行右侧向量 (-dz, dx)
-      const rx = -dz, rz = dx;
-      const hw = world.heroTrail.halfWidth - 2.5;
-      const lx = p1[0] - rx * hw, lz = p1[2] - rz * hw;
-      const rxp = p1[0] + rx * hw, rzp = p1[2] + rz * hw;
-      polePositionsL.push([lx, getHeight(lx, lz), lz]);
-      polePositionsR.push([rxp, getHeight(rxp, rzp), rzp]);
-    }
-  }
-  const poleInstL = new THREE.InstancedMesh(poleGeo, poleMatL, polePositionsL.length);
-  const poleInstR = new THREE.InstancedMesh(poleGeo, poleMatR, polePositionsR.length);
-  polePositionsL.forEach((p, idx) => {
-    dummy.position.set(p[0], p[1] - 0.1, p[2]);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    poleInstL.setMatrixAt(idx, dummy.matrix);
-  });
-  polePositionsR.forEach((p, idx) => {
-    dummy.position.set(p[0], p[1] - 0.1, p[2]);
-    dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    poleInstR.setMatrixAt(idx, dummy.matrix);
-  });
-  poleInstL.instanceMatrix.needsUpdate = true;
-  poleInstR.instanceMatrix.needsUpdate = true;
-  scene.add(poleInstL, poleInstR);
-
-  // 5. 顶门小木屋（起点地标）与奥体中心终点拱门
   const landmarkGroup = new THREE.Group();
   const startPt = heroPts[0];
   const chalet = createSummitChalet();
-  chalet.position.set(startPt[0] + 28, getHeight(startPt[0] + 28, startPt[2] + 10) - 0.5, startPt[2] + 10);
+  chalet.position.set(startPt[0] + 30, getHeight(startPt[0] + 30, startPt[2] + 8) - 0.5, startPt[2] + 8);
   chalet.rotation.y = 0.4;
   landmarkGroup.add(chalet);
 
@@ -487,8 +474,8 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
   landmarkGroup.add(finishArch);
   scene.add(landmarkGroup);
 
-  // 6. J0–J5 实景 3D 雪道指示路牌（带导览模式光柱）
-  onProgress(93, '竖立 D14 沿线 6 处实景 3D 岔口路牌...');
+  // 7. J0–J5 高清 3D 方向路牌（与 V 型分流网协同摆放）
+  onProgress(95, '竖立 D14 沿线 6 处实景 3D 岔口路牌...');
   const signpostGroup = new THREE.Group();
   const beacons = [];
   for (const junc of world.junctions) {
@@ -500,7 +487,6 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
 
   return {
     updateAnimated(dt, timeSec, guideEnabled) {
-      // 更新缆车吊箱
       const safeDt = Math.max(0, dt);
       for (const item of animatedCabins) {
         item.t = ((item.t + item.speed * safeDt) % 1 + 1) % 1;
@@ -516,11 +502,10 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
           p0.z + (p1.z - p0.z) * f
         );
       }
-      // 导览模式脉冲光柱
       for (const b of beacons) {
         b.visible = guideEnabled;
         if (guideEnabled) {
-          b.material.opacity = 0.16 + Math.sin(timeSec * 3.0) * 0.08;
+          b.material.opacity = 0.14 + Math.sin(timeSec * 3.0) * 0.06;
         }
       }
     },
@@ -544,7 +529,6 @@ function createSummitChalet() {
   roof.rotation.y = Math.PI / 4;
   g.add(roof);
 
-  // 暖色木屋窗灯
   const winMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
   for (let i = -1; i <= 1; i++) {
     const w = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.8, 0.3), winMat);
@@ -590,35 +574,36 @@ function createFinishArch(label) {
 
 function create3DJunctionSignpost(junc, getHeight) {
   const group = new THREE.Group();
-  // 立于岔口前右侧雪道边（醒目不挡滑行主线）
   const rx = -junc.dz;
   const rz = junc.dx;
-  const sideOffset = junc.id === 'J0' ? 14 : 18;
-  const sx = junc.x + rx * sideOffset - junc.dx * 14;
-  const sz = junc.z + rz * sideOffset - junc.dz * 14;
+  const sideSign = junc.splitterSide === 'left' ? -1 : 1;
+  // J1–J4 紧贴 V 型分流岛后方中央，J0/J5 位于道边显眼位置
+  const isSplitter = junc.id !== 'J0' && junc.id !== 'J5';
+  const sx = isSplitter
+    ? junc.x + rx * sideSign * 22 + junc.dx * 24
+    : junc.x + rx * 17 - junc.dx * 12;
+  const sz = isSplitter
+    ? junc.z + rz * sideSign * 22 + junc.dz * 24
+    : junc.z + rz * 17 - junc.dz * 12;
   const sy = getHeight(sx, sz);
 
-  // 高清 Canvas 路牌贴图
   const c = document.createElement('canvas');
   c.width = 640;
   c.height = 384;
   const ctx = c.getContext('2d');
 
-  // 牌面深蓝雪场金属底板
   ctx.fillStyle = '#0c1f3a';
   ctx.fillRect(0, 0, 640, 384);
   ctx.strokeStyle = '#38bdf8';
   ctx.lineWidth = 10;
   ctx.strokeRect(8, 8, 624, 368);
 
-  // 顶部标题栏
   ctx.fillStyle = '#1e3a5f';
   ctx.fillRect(14, 14, 612, 68);
   ctx.fillStyle = '#fde047';
   ctx.font = 'bold 30px "Microsoft YaHei", system-ui, sans-serif';
   ctx.fillText(`${junc.code} · ${junc.signHeader}`, 28, 58);
 
-  // 分支箭头条目
   const levelColor = {
     easy: '#22c55e',
     intermediate: '#38bdf8',
@@ -632,7 +617,6 @@ function create3DJunctionSignpost(junc, getHeight) {
     ctx.fillStyle = br.recommended ? 'rgba(56, 189, 248, 0.24)' : 'rgba(255, 255, 255, 0.08)';
     ctx.fillRect(24, y, 592, 74);
 
-    // 左侧色块标
     ctx.fillStyle = levelColor[br.level] || '#38bdf8';
     ctx.fillRect(24, y, 14, 74);
 
@@ -648,7 +632,6 @@ function create3DJunctionSignpost(junc, getHeight) {
   const tex = new THREE.CanvasTexture(c);
   tex.anisotropy = 4;
 
-  // 双支柱置于牌面后侧，不遮挡任何路牌文字
   const postMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
   const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 6.4, 6), postMat);
   pL.position.set(-4.0, 3.2, -0.32);
@@ -663,11 +646,10 @@ function create3DJunctionSignpost(junc, getHeight) {
   board.position.set(0, 6.2, 0.08);
   group.add(board);
 
-  // 导览模式柔和光柱置于牌面后方，百米外定位岔口且不遮挡文字
   const beaconMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
     transparent: true,
-    opacity: 0.16,
+    opacity: 0.14,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -675,7 +657,6 @@ function create3DJunctionSignpost(junc, getHeight) {
   beacon.position.set(0, 23, -1.4);
   group.add(beacon);
 
-  // 朝向迎面滑来的滑手
   const facingYaw = Math.atan2(-junc.dx, -junc.dz);
   group.position.set(sx, sy - 0.4, sz);
   group.rotation.y = facingYaw;

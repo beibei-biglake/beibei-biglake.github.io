@@ -129,13 +129,16 @@ export function encodePng(width, height, data, channels = 4) {
   const raw = Buffer.alloc(height * (stride + 1));
   let outPos = 0;
   for (let y = 0; y < height; y++) {
-    // Filter type 1 (Sub) 对高度图与权重图压缩率更好
-    raw[outPos++] = 1;
+    // Filter type 4 (Paeth) 对 2D 连续高度图与法线图压缩率最高
+    raw[outPos++] = 4;
     const rowStart = y * stride;
+    const prevStart = (y - 1) * stride;
     for (let x = 0; x < stride; x++) {
       const cur = data[rowStart + x];
-      const left = x >= channels ? data[rowStart + x - channels] : 0;
-      raw[outPos++] = (cur - left) & 0xff;
+      const a = x >= channels ? data[rowStart + x - channels] : 0;
+      const b = y > 0 ? data[prevStart + x] : 0;
+      const c = (y > 0 && x >= channels) ? data[prevStart + x - channels] : 0;
+      raw[outPos++] = (cur - paethPredictor(a, b, c)) & 0xff;
     }
   }
 

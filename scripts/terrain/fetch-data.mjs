@@ -11,7 +11,7 @@ import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const CACHE_DIR = path.join(ROOT, '.local-ref', 'raw-cache');
-const TILES_DIR = path.join(CACHE_DIR, 'terrarium-z13');
+const TILES_DIR = path.join(CACHE_DIR, 'terrarium-z14');
 const VENDOR_DIR = path.join(ROOT, 'sim', 'vendor');
 
 mkdirSync(TILES_DIR, { recursive: true });
@@ -102,12 +102,13 @@ out skel qt;`;
 }
 
 async function fetchTerrariumTiles() {
-  const z = 13;
+  const z = 14;
   const nw = lonLatToTile(BBOX.west, BBOX.north, z);
   const se = lonLatToTile(BBOX.east, BBOX.south, z);
   const meta = { z, xMin: nw.x, xMax: se.x, yMin: nw.y, yMax: se.y, tiles: [] };
 
-  console.log(`拉取 Terrarium z=${z} 瓦片: x=${nw.x}..${se.x}, y=${nw.y}..${se.y}`);
+  console.log(`拉取 Terrarium z=${z} 高精瓦片: x=${nw.x}..${se.x}, y=${nw.y}..${se.y}`);
+  const jobs = [];
   for (let y = nw.y; y <= se.y; y++) {
     for (let x = nw.x; x <= se.x; x++) {
       const fname = `${z}_${x}_${y}.png`;
@@ -116,14 +117,24 @@ async function fetchTerrariumTiles() {
       if (existsSync(outPath) && statSync(outPath).size > 500) {
         continue;
       }
-      const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
-      const res = await fetchWithTimeout(url, {}, 20000);
-      const buf = Buffer.from(await res.arrayBuffer());
-      writeFileSync(outPath, buf);
+      jobs.push({ x, y, outPath });
     }
   }
+  // 并发 6 路拉取提速
+  const concurrency = 6;
+  let cursor = 0;
+  async function worker() {
+    while (cursor < jobs.length) {
+      const job = jobs[cursor++];
+      const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${job.x}/${job.y}.png`;
+      const res = await fetchWithTimeout(url, {}, 20000);
+      const buf = Buffer.from(await res.arrayBuffer());
+      writeFileSync(job.outPath, buf);
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, jobs.length) }, () => worker()));
   writeFileSync(path.join(TILES_DIR, 'tiles.json'), JSON.stringify(meta, null, 2), 'utf8');
-  console.log(`✓ Terrarium 瓦片就绪，共 ${meta.tiles.length} 张`);
+  console.log(`✓ Terrarium z=${z} 瓦片就绪，共 ${meta.tiles.length} 张`);
 }
 
 async function fetchThreeJs() {

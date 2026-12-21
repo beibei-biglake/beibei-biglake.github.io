@@ -125,16 +125,16 @@ async function init() {
   scene.fog = new THREE.FogExp2(0xcde5fa, 0.00034);
   scene.add(createSkyDome());
 
-  // 吉林晴朗冬日光照：暖白阳光 + 冰蓝天空/雪面半球反射光
-  const hemiLight = new THREE.HemisphereLight(0xdff0ff, 0x7ba5cc, 0.92);
+  // 吉林晴朗冬日低斜角光照：清晨暖阳（~26° 仰角）最大化全山山脊、雪埂与压雪面条雪立体感
+  const hemiLight = new THREE.HemisphereLight(0xd9edff, 0x5c82ad, 0.85);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight(0xfff6e5, 1.32);
-  sunLight.position.set(1600, 2200, 900);
+  const sunLight = new THREE.DirectionalLight(0xfff4df, 1.55);
+  sunLight.position.set(1900, 1350, 2000);
   scene.add(sunLight);
 
-  const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.35);
-  fillLight.position.set(-1400, 900, -1100);
+  const fillLight = new THREE.DirectionalLight(0x7cb9f8, 0.42);
+  fillLight.position.set(-1600, 850, -1400);
   scene.add(fillLight);
 
   const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.6, 6200);
@@ -342,11 +342,14 @@ async function init() {
     ui.briefing.hidden = false;
   }
 
-  // 暴露轻量调试探针供自动化验证脚本读取渲染与物理健康状态
+  // 暴露轻量调试探针供自动化验证脚本读取渲染与物理健康状态（支持跳转任意岔口拍实机验收图）
   window.__BEIDAHU_SIM__ = {
     getStatus: () => ({
+      version: world.manifest.version,
       state,
       boardType: phys.boardType,
+      heightmapSize: world.manifest.heightmapSize,
+      netSegments: world.netSegmentCount,
       pos: [Math.round(phys.pos.x), Math.round(phys.pos.y), Math.round(phys.pos.z)],
       speedKmh: Math.round(phys.speed * 3.6),
       trailCount: world.trails.length,
@@ -357,6 +360,28 @@ async function init() {
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,
     }),
+    jumpToDist: (distM, camMode = 'chase') => {
+      const pts = world.heroTrail.points;
+      let acc = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const seg = Math.hypot(b[0] - a[0], b[2] - a[2]);
+        if (acc + seg >= distM || i === pts.length - 1) {
+          const yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
+          phys.spawnAt(a[0], a[2], yaw, 11.5);
+          phys.updateTopologyAwareness();
+          camRig.mode = camMode;
+          camRig.snap(phys);
+          riderVis.update(phys, world);
+          updateHud();
+          minimap.drawMini(phys);
+          renderer.render(scene, camera);
+          return true;
+        }
+        acc += seg;
+      }
+      return false;
+    },
   };
 
   // 5. 固定 60Hz 物理累加器 + 渲染主循环
@@ -401,8 +426,14 @@ async function init() {
     ui.hudDistLeft.textContent =
       distToEnd >= 1000 ? `距奥体终点 ${(distToEnd / 1000).toFixed(2)} km` : `距奥体终点 ${Math.round(distToEnd)} m`;
 
-    // 顶部岔口预告 / 拐道语义提示条
-    if (phys.offTrailHint) {
+    // 顶部岔口预告 / 拦网缓冲提示 / 拐道语义提示条
+    if (phys.netBounceTimer > 0) {
+      ui.hudBanner.hidden = false;
+      ui.hudBanner.classList.add('is-warn');
+      ui.hudBannerTag.textContent = '🟠 触碰雪道防护拦网 · 已弹性缓冲回道';
+      ui.hudBannerText.textContent = '顺着两侧橙红防护网保持在压雪道内滑行，想切往支道请从前方岔口开口处转出！';
+      ui.hudBannerBranches.innerHTML = '';
+    } else if (phys.offTrailHint) {
       ui.hudBanner.hidden = false;
       ui.hudBanner.classList.add('is-warn');
       const diffTxt =

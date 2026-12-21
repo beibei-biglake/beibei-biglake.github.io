@@ -59,6 +59,7 @@ export class SkiPhysics {
     this.spinRate = 0;
     this.airSpinAngle = 0;
     this.crashTimer = 0;
+    this.netBounceTimer = 0;
     this.speed = 0;
     this.maxSpeedReached = 0;
     this.elapsedSec = 0;
@@ -133,6 +134,7 @@ export class SkiPhysics {
   step(dt, input) {
     const p = this.profile;
     if (!this.finished) this.elapsedSec += dt;
+    if (this.netBounceTimer > 0) this.netBounceTimer = Math.max(0, this.netBounceTimer - dt);
 
     // 摔倒恢复缓冲（1.1s 自动起身）
     if (this.crashTimer > 0) {
@@ -290,6 +292,45 @@ export class SkiPhysics {
       this.pos.x = Math.max(-limit, Math.min(limit, this.pos.x));
       this.pos.z = Math.max(-limit, Math.min(limit, this.pos.z));
       this.vel.multiplyScalar(0.5);
+    }
+
+    // O(1) 雪道防护拦网（B-Net）弹性碰撞与缓冲回弹（岔口开口处无拦网可顺畅切道）
+    const nearbyNets = this.world.queryNearbyNets ? this.world.queryNearbyNets(this.pos.x, this.pos.z) : [];
+    for (const seg of nearbyNets) {
+      const abx = seg.x2 - seg.x1;
+      const abz = seg.z2 - seg.z1;
+      const abLen2 = abx * abx + abz * abz;
+      if (abLen2 < 1e-4) continue;
+      const t = Math.max(0, Math.min(1, ((this.pos.x - seg.x1) * abx + (this.pos.z - seg.z1) * abz) / abLen2));
+      const cx = seg.x1 + abx * t;
+      const cz = seg.z1 + abz * t;
+      const dx = this.pos.x - cx;
+      const dz = this.pos.z - cz;
+      const dist = Math.hypot(dx, dz);
+      const minClear = 1.45;
+      if (dist < minClear) {
+        // 统一朝雪道内侧方向回推并弹性吸收动能
+        const pushNx = seg.nx;
+        const pushNz = seg.nz;
+        this.pos.x = cx + pushNx * (minClear + 0.15);
+        this.pos.z = cz + pushNz * (minClear + 0.15);
+        this.pos.y = Math.max(this.pos.y, this.world.getHeight(this.pos.x, this.pos.z));
+
+        const vn = this.vel.x * pushNx + this.vel.z * pushNz;
+        if (vn < 0) {
+          // 软网弹性缓冲：保留部分沿网切向滑行速度，反弹回雪道内
+          const tx = -pushNz;
+          const tz = pushNx;
+          const vt = (this.vel.x * tx + this.vel.z * tz) * 0.64;
+          const rebound = Math.min(6.5, Math.max(2.4, -vn * 0.42));
+          this.vel.x = tx * vt + pushNx * rebound;
+          this.vel.z = tz * vt + pushNz * rebound;
+          // 温和修正板头朝向避免卡在网边
+          this.heading = Math.atan2(this.vel.x, this.vel.z);
+          this.carveIntensity = 1.0;
+          this.netBounceTimer = 1.35;
+        }
+      }
     }
 
     // O(1) 树木空间哈希碰撞

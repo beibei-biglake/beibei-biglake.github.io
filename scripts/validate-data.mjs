@@ -266,7 +266,7 @@ if (existsSync(simManifestPath)) {
   if (simLifts && (!Array.isArray(simLifts.lifts) || simLifts.lifts.length === 0)) {
     fail('sim/beidahu/lifts.json', 'lifts', '必须是非空数组');
   }
-  for (const binFile of ['heightmap.png', 'splatmap.png', 'trees.bin']) {
+  for (const binFile of ['heightmap.png', 'normalmap.png', 'splatmap.png', 'trees.bin']) {
     if (!existsSync(path.join(ROOT, 'data', 'sim', 'beidahu', binFile))) {
       fail(`sim/beidahu/${binFile}`, '(文件)', '缺少 3D 模拟所需静态资源');
     }
