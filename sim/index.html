@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>北大湖 3D 模拟滑雪 · 山顶地标与分级护栏版 (V0.4.5)</title>
+  <title>北大湖 3D 模拟滑雪 · 高级雪道 HUD 版 (V0.5)</title>
   <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.4：压雪面条雪法线与雪晶微闪、2048 实时跟随软阴影、立体雪痕与软雪浪、电影追尾机位、滑行中途随时重选雪道及 Tripo 精模插槽。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
@@ -17,7 +17,7 @@
   <!-- 加载遮罩 -->
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-card">
-      <div class="loading-badge">BEIDAHU 3D SIM · V0.4.5</div>
+      <div class="loading-badge">BEIDAHU 3D SIM · V0.5</div>
       <h1>正在铺设北大湖高精雪山与光影…</h1>
       <p id="loading-status">加载 2049 高精地形、2048 实时软阴影、压雪法线与 Tripo 精模插槽…</p>
       <div class="loading-bar"><div class="loading-bar__fill" id="loading-fill"></div></div>
@@ -29,7 +29,7 @@
   <div class="sandbox-ui" id="sandbox-ui" hidden>
     <div class="sandbox-topbar">
       <div class="sandbox-brand">
-        <span class="chip chip--ice">V0.4.5 Blender 精模</span>
+        <span class="chip chip--ice">V0.5 高级 HUD</span>
         <div>
           <strong>北大湖 1:1 真实全山 3D 模拟</strong>
           <span>拖拽 360° 旋转 · 滚轮/双指缩放 · 点击任意定位针空降开滑</span>
@@ -113,6 +113,22 @@
       <div class="mission-cue" id="hud-mission-cue" hidden></div>
     </div>
 
+    <!-- V0.5 屏幕顶部居中：高级感实时雪道 HUD（毛玻璃细边 + 几何难度徽章 + 编号道名 + 实时坡度/落点 + 切道扫光动效） -->
+    <div class="hud-trail-hero hud-trail-hero--intermediate" id="hud-trail-hero" aria-live="polite">
+      <div class="hero-shimmer" aria-hidden="true"></div>
+      <div class="hero-emblem" id="hud-hero-emblem" aria-hidden="true">
+        <span class="hero-emblem__shape" id="hud-hero-shape"></span>
+      </div>
+      <div class="hero-text">
+        <div class="hero-title-row">
+          <span class="hero-code" id="hud-hero-code">D14</span>
+          <span class="hero-sep" id="hud-hero-sep">·</span>
+          <strong class="hero-name" id="hud-hero-name">青云大道</strong>
+        </div>
+        <div class="hero-meta-row" id="hud-hero-meta">中级蓝道 · 实时坡度 14° · 往 Base-1 奥体中心(G索下站)</div>
+      </div>
+    </div>
+
     <div class="hud-banner" id="hud-banner" hidden>
       <div class="hud-banner__tag" id="hud-banner-tag"></div>
       <div class="hud-banner__text" id="hud-banner-text"></div>
@@ -177,21 +193,18 @@
       <button type="button" class="touch-fab touch-fab--jump" id="touch-btn-jump">跳 / 抓板</button>
     </div>
 
-    <!-- V0.4 极简磨砂左下速度/落差胶囊（默认精简 HUD 显示） -->
+    <!-- V0.5 极简磨砂左下速度/落差运动表胶囊（信息聚焦零重复） -->
     <div class="hud-minimal-pill" id="hud-minimal-pill">
       <div class="minipill-speed">
         <strong id="hud-mini-speed">0</strong>
         <span>km/h</span>
       </div>
       <div class="minipill-meta">
-        <div class="minipill-trail">
-          <span class="level-dot level-dot--blue" id="hud-mini-dot"></span>
-          <span id="hud-mini-trail">D14 青云大道</span>
-        </div>
+        <div class="minipill-stance" id="hud-mini-stance">顺畅滑行</div>
         <div class="minipill-sub">
           <span id="hud-mini-drop">↓ -0 m</span>
           <span>·</span>
-          <span id="hud-mini-dist">2.91 km</span>
+          <span id="hud-mini-dist">剩 2.91 km</span>
         </div>
       </div>
     </div>

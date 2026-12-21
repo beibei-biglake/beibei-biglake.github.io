@@ -88,6 +88,8 @@ export async function loadOptionalModelSlots(basePath = './models') {
     liftCabin,
     landmarkFox,
     landmarkSummitGate,
+    landmarkChalet,
+    landmarkLodge,
   ] = await Promise.all([
     tryLoadGlb(resolveUrl(manifest.riderSnowboard)),
     tryLoadGlb(resolveUrl(manifest.riderSki)),
@@ -97,6 +99,8 @@ export async function loadOptionalModelSlots(basePath = './models') {
     tryLoadGlb(resolveUrl(manifest.liftCabin)),
     tryLoadGlb(resolveUrl(manifest.landmarkFox)),
     tryLoadGlb(resolveUrl(manifest.landmarkSummitGate)),
+    tryLoadGlb(resolveUrl(manifest.landmarkChalet)),
+    tryLoadGlb(resolveUrl(manifest.landmarkLodge)),
   ]);
 
   const loadedNames = [];
@@ -108,6 +112,8 @@ export async function loadOptionalModelSlots(basePath = './models') {
   if (liftCabin) loadedNames.push(manifest.liftCabin);
   if (landmarkFox) loadedNames.push(manifest.landmarkFox);
   if (landmarkSummitGate) loadedNames.push(manifest.landmarkSummitGate);
+  if (landmarkChalet) loadedNames.push(manifest.landmarkChalet);
+  if (landmarkLodge) loadedNames.push(manifest.landmarkLodge);
 
   return {
     loadedNames,
@@ -119,5 +125,7 @@ export async function loadOptionalModelSlots(basePath = './models') {
     liftCabinParts: liftCabin ? extractInstancedParts(liftCabin, 3.2) : null,
     landmarkFox: landmarkFox ? normalizeGlbScene(landmarkFox, 3.6, 0) : null,
     landmarkSummitGate: landmarkSummitGate ? normalizeGlbScene(landmarkSummitGate, 4.2, 0) : null,
+    landmarkChalet: landmarkChalet ? normalizeGlbScene(landmarkChalet, 6.8, 0) : null,
+    landmarkLodge: landmarkLodge ? normalizeGlbScene(landmarkLodge, 9.5, 0) : null,
   };
 }

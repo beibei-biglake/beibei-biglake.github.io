@@ -62,10 +62,15 @@ const ui = {
   btnSwRestart: $('btn-sw-restart'),
   btnSwSandbox: $('btn-sw-sandbox'),
   hudMiniSpeed: $('hud-mini-speed'),
-  hudMiniDot: $('hud-mini-dot'),
-  hudMiniTrail: $('hud-mini-trail'),
+  hudMiniStance: $('hud-mini-stance'),
   hudMiniDrop: $('hud-mini-drop'),
   hudMiniDist: $('hud-mini-dist'),
+  hudTrailHero: $('hud-trail-hero'),
+  hudHeroShape: $('hud-hero-shape'),
+  hudHeroCode: $('hud-hero-code'),
+  hudHeroSep: $('hud-hero-sep'),
+  hudHeroName: $('hud-hero-name'),
+  hudHeroMeta: $('hud-hero-meta'),
   minimapCanvas: $('minimap-canvas'),
 
   hudTrailDot: $('hud-trail-dot'),
@@ -143,67 +148,104 @@ function formatTimeTenths(sec) {
 }
 
 function createSkyDome(sunDir) {
-  const W = 1024, H = 512;
+  const W = 2048, H = 1024;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
 
-  // 清冽东北晴空垂直渐变（深天顶蓝 -> 通透冰蓝 -> 柔和雪线白）
+  // V0.5 通透东北高寒晴空渐变（深天顶蓝 -> 冰晶湛蓝 -> 淡雪蓝地平线）
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0.0, '#134c91');
-  g.addColorStop(0.24, '#2a77c4');
-  g.addColorStop(0.42, '#69b1ec');
-  g.addColorStop(0.50, '#bce0fb');
-  g.addColorStop(0.56, '#e6f3fc');
-  g.addColorStop(1.0, '#dceaf6');
+  g.addColorStop(0.0, '#0f4488');
+  g.addColorStop(0.22, '#226dbf');
+  g.addColorStop(0.38, '#55a2e6');
+  g.addColorStop(0.465, '#9ed0f6');
+  g.addColorStop(0.51, '#d6ecfb');
+  g.addColorStop(0.56, '#eaf4fc');
+  g.addColorStop(1.0, '#ddebf7');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
-  // 高空柔光冬日云带（清晰层叠高空卷云与山脊晴空积云）
-  const clouds = [
-    [0.14, 0.37, 130, 22, 0.62], [0.22, 0.41, 95, 16, 0.56], [0.35, 0.33, 150, 20, 0.52],
-    [0.48, 0.39, 120, 18, 0.60], [0.62, 0.35, 160, 24, 0.68], [0.74, 0.41, 110, 17, 0.58],
-    [0.86, 0.36, 140, 22, 0.64], [0.94, 0.42, 88, 15, 0.50], [0.06, 0.42, 95, 16, 0.54],
-    [0.54, 0.29, 115, 15, 0.42], [0.28, 0.43, 85, 14, 0.52], [0.80, 0.30, 125, 16, 0.46],
-  ];
-  for (const [cxF, cyF, rx, ry, alpha] of clouds) {
-    const cx = cxF * W, cy = cyF * H;
-    for (let k = -2; k <= 2; k++) {
-      const px = cx + k * rx * 0.26;
-      const py = cy + Math.sin(k * 1.4) * ry * 0.22;
-      const r = rx * (0.48 - Math.abs(k) * 0.08);
-      const cg = ctx.createRadialGradient(px, py - ry * 0.25, r * 0.08, px, py, r);
-      cg.addColorStop(0, `rgba(255,255,255,${alpha})`);
-      cg.addColorStop(0.55, `rgba(244,250,255,${alpha * 0.55})`);
-      cg.addColorStop(1, 'rgba(232,245,255,0)');
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.scale(1, ry / r * 1.35);
-      ctx.fillStyle = cg;
-      ctx.beginPath();
-      ctx.arc(0, 0, r, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  // 与主光源方向对齐的冬日暖阳晕环
+  // 柔和地平线暖阳大气散射（沿太阳方位轻铺一层暖白柔晕）
   const az = Math.atan2(sunDir.z, sunDir.x);
   const el = Math.asin(Math.max(-1, Math.min(1, sunDir.y)));
   const sx = ((az / (Math.PI * 2)) + 1.5) % 1 * W;
   const sy = (0.5 - el / Math.PI) * H;
-  const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, 140);
-  sg.addColorStop(0.0, 'rgba(255,252,240,0.95)');
-  sg.addColorStop(0.14, 'rgba(255,246,220,0.55)');
-  sg.addColorStop(0.45, 'rgba(255,236,196,0.16)');
-  sg.addColorStop(1.0, 'rgba(255,236,196,0)');
+  const horizGlow = ctx.createRadialGradient(sx, H * 0.495, 20, sx, H * 0.495, W * 0.34);
+  horizGlow.addColorStop(0.0, 'rgba(255, 248, 232, 0.52)');
+  horizGlow.addColorStop(0.45, 'rgba(255, 245, 224, 0.18)');
+  horizGlow.addColorStop(1.0, 'rgba(255, 245, 224, 0.0)');
+  ctx.fillStyle = horizGlow;
+  ctx.fillRect(0, 0, W, H);
+
+  // 自然飘逸的 FBM 噪波拉丝卷云（彻底告别规则椭圆块，无缝环绕 360° 天穹）
+  const hash2 = (ix, iy, p) => {
+    const wx = ((ix % p) + p) % p;
+    const h = Math.sin(wx * 127.1 + iy * 311.7) * 43758.5453123;
+    return h - Math.floor(h);
+  };
+  const vnoise = (x, y, period) => {
+    const ix = Math.floor(x), iy = Math.floor(y);
+    const fx = x - ix, fy = y - iy;
+    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
+    const a = hash2(ix, iy, period);
+    const b = hash2(ix + 1, iy, period);
+    const c0 = hash2(ix, iy + 1, period);
+    const d = hash2(ix + 1, iy + 1, period);
+    return (a + (b - a) * ux) * (1 - uy) + (c0 + (d - c0) * ux) * uy;
+  };
+  const fbmCirrus = (u, v) => {
+    let val = 0, amp = 0.52;
+    let fx = u * 8, fy = v * 28, p = 8;
+    for (let oct = 0; oct < 4; oct++) {
+      // 轻度域扭曲产生风吹卷云丝缕感
+      const warp = vnoise(fx * 0.7 + 3.1, fy * 0.5, p) * 1.1;
+      val += vnoise(fx + warp, fy, p) * amp;
+      fx *= 2; fy *= 2.15; p *= 2; amp *= 0.5;
+    }
+    return val;
+  };
+
+  // 将卷云逐像素合成到天穹可见仰角带（0.34H ~ 0.49H），边缘羽化如真丝
+  const yMin = Math.floor(H * 0.34);
+  const yMax = Math.floor(H * 0.495);
+  const img = ctx.getImageData(0, yMin, W, yMax - yMin);
+  const px = img.data;
+  for (let row = 0; row < yMax - yMin; row++) {
+    const vNorm = (yMin + row) / H;
+    // 顶部与地平线平滑渐隐包络
+    const topFade = Math.min(1, Math.max(0, (vNorm - 0.34) / 0.055));
+    const botFade = Math.min(1, Math.max(0, (0.495 - vNorm) / 0.032));
+    const bandMask = topFade * topFade * botFade;
+    if (bandMask <= 0.002) continue;
+
+    for (let col = 0; col < W; col++) {
+      const u = col / W;
+      const n = fbmCirrus(u, vNorm);
+      // 仅保留高分位轻薄云丝，形成通透蓝天间飘逸淡白卷云
+      const wisps = Math.max(0, (n - 0.50) / 0.36);
+      const alpha = Math.min(0.68, wisps * wisps * 0.85 * bandMask);
+      if (alpha <= 0.004) continue;
+      const idx = (row * W + col) * 4;
+      px[idx] = Math.round(px[idx] * (1 - alpha) + 253 * alpha);
+      px[idx + 1] = Math.round(px[idx + 1] * (1 - alpha) + 254 * alpha);
+      px[idx + 2] = Math.round(px[idx + 2] * (1 - alpha) + 255 * alpha);
+    }
+  }
+  ctx.putImageData(img, 0, yMin);
+
+  // 与主光源方向对齐的冬日暖阳晕环
+  const sg = ctx.createRadialGradient(sx, sy, 8, sx, sy, 220);
+  sg.addColorStop(0.0, 'rgba(255,253,242,0.92)');
+  sg.addColorStop(0.16, 'rgba(255,246,222,0.48)');
+  sg.addColorStop(0.50, 'rgba(255,238,200,0.14)');
+  sg.addColorStop(1.0, 'rgba(255,238,200,0)');
   ctx.fillStyle = sg;
   ctx.fillRect(0, 0, W, H);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.Mesh(
-    new THREE.SphereGeometry(5800, 32, 20),
+    new THREE.SphereGeometry(5800, 36, 24),
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
   );
 }
@@ -785,7 +827,7 @@ async function init() {
   // 自动化全量验收探针
   window.__BEIDAHU_SIM__ = {
     getStatus: () => ({
-      version: '0.4.5',
+      version: '0.5.0',
       dataVersion: world.manifest.version,
       state,
       quality: QUALITY_TIERS[qualityIdx].id,
@@ -902,6 +944,34 @@ async function init() {
     },
   };
 
+  // 顶部高级感雪道 HUD 状态跟踪与平滑坡度采样
+  const slopeNormalTmp = new THREE.Vector3();
+  let smoothedSlopeDeg = 12;
+  let lastHeroTrailKey = '';
+  let heroSwitchTimer = null;
+
+  function parseTrailCodeAndName(tr, inPowder) {
+    if (inPowder) return { code: 'POWDER', name: '大顶子山树林粉雪区', diffKey: 'powder', diffText: '野雪粉雪区' };
+    if (tr.isPark) return { code: 'PARK', name: '奥体轻量地形公园', diffKey: 'park', diffText: '单双板公园' };
+    const raw = (tr.name || '').trim();
+    const m = raw.match(/^([A-Z]\d+[A-Z]?)\s+(.+)$/);
+    const code = m ? m[1] : (tr.code && tr.code !== raw ? tr.code : '');
+    const name = m ? m[2] : raw;
+    const diffKey = tr.difficulty === 'easy' ? 'easy' : tr.difficulty === 'advanced' ? 'advanced' : 'intermediate';
+    const diffText = tr.difficulty === 'easy' ? '初级绿道' : tr.difficulty === 'advanced' ? '高级黑道' : '中级蓝道';
+    return { code, name, diffKey, diffText };
+  }
+
+  function triggerHeroTrailSwitch() {
+    ui.hudTrailHero.classList.remove('is-switching');
+    void ui.hudTrailHero.offsetWidth;
+    ui.hudTrailHero.classList.add('is-switching');
+    if (heroSwitchTimer) clearTimeout(heroSwitchTimer);
+    heroSwitchTimer = setTimeout(() => {
+      ui.hudTrailHero.classList.remove('is-switching');
+    }, 1050);
+  }
+
   // 帧率监控（连续 3 秒 <25fps 自动降级省电模式）
   let lowFpsSec = 0;
   const FIXED_DT = 1 / 60;
@@ -917,24 +987,31 @@ async function init() {
     ui.hudMiniDrop.textContent = `↓ -${dropM} m`;
     ui.hudTime.textContent = formatTime(phys.elapsedSec);
 
-    if (phys.crashTimer > 0) ui.hudStance.textContent = '摔倒起身';
-    else if (zones.isJibbing) ui.hudStance.textContent = '箱子道具';
-    else if (phys.isGrabbing) ui.hudStance.textContent = '空中抓板';
-    else if (!phys.grounded) ui.hudStance.textContent = '腾空飞跃';
-    else if (phys.inPowderZone) ui.hudStance.textContent = '深粉冲浪';
-    else if (phys.brakeAmount > 0.4) ui.hudStance.textContent = '横板搓雪';
-    else if (phys.tuckAmount > 0.4) ui.hudStance.textContent = '抱团俯冲';
-    else if (phys.carveIntensity > 0.35) ui.hudStance.textContent = '立刃走刃';
-    else ui.hudStance.textContent = '顺畅滑行';
+    let stanceText = '顺畅滑行';
+    if (phys.crashTimer > 0) stanceText = '摔倒起身';
+    else if (zones.isJibbing) stanceText = '箱子道具';
+    else if (phys.isGrabbing) stanceText = '空中抓板';
+    else if (!phys.grounded) stanceText = '腾空飞跃';
+    else if (phys.inPowderZone) stanceText = '深粉冲浪';
+    else if (phys.brakeAmount > 0.4) stanceText = '横板搓雪';
+    else if (phys.tuckAmount > 0.4) stanceText = '抱团俯冲';
+    else if (phys.carveIntensity > 0.35) stanceText = '立刃走刃';
+    ui.hudStance.textContent = stanceText;
+    ui.hudMiniStance.textContent = stanceText;
 
     ui.touchBtnJump.textContent = phys.grounded ? '跳 / 抓板' : '✋ 抓板';
 
+    // 实时地形坡度角平滑计算
+    world.getNormal(phys.pos.x, phys.pos.z, slopeNormalTmp);
+    const rawSlopeDeg = Math.acos(Math.max(0, Math.min(1, slopeNormalTmp.y))) * (180 / Math.PI);
+    smoothedSlopeDeg = smoothedSlopeDeg * 0.72 + rawSlopeDeg * 0.28;
+    const slopeDisplay = Math.max(2, Math.round(smoothedSlopeDeg));
+
     const tr = phys.currentTrail;
     if (tr) {
-      const displayName = phys.inPowderZone ? '🌲 树林粉雪区' : tr.name;
       ui.hudTrailName.textContent = phys.inPowderZone ? '🌲 大顶子山树林粉雪区' : tr.name;
-      ui.hudMiniTrail.textContent = displayName;
-      ui.hudTrailDest.textContent = `去向：${phys.inPowderZone ? '自然汇回 D14 / D9' : tr.targetBase}`;
+      const destText = phys.inPowderZone ? '自然汇回 D14 / D9' : tr.targetBase;
+      ui.hudTrailDest.textContent = `去向：${destText}`;
       const dotCls = phys.inPowderZone
         ? 'level-dot--powder'
         : tr.difficulty === 'easy'
@@ -943,14 +1020,29 @@ async function init() {
         ? 'level-dot--black'
         : 'level-dot--blue';
       ui.hudTrailDot.className = `level-dot ${dotCls}`;
-      ui.hudMiniDot.className = `level-dot ${dotCls}`;
+
+      // 更新顶部居中高级感实时雪道 HUD
+      const info = parseTrailCodeAndName(tr, phys.inPowderZone);
+      const heroKey = `${info.diffKey}:${info.code}:${info.name}`;
+      if (heroKey !== lastHeroTrailKey) {
+        const isSubsequent = lastHeroTrailKey !== '';
+        lastHeroTrailKey = heroKey;
+        ui.hudTrailHero.className = `hud-trail-hero hud-trail-hero--${info.diffKey}`;
+        ui.hudHeroShape.textContent = info.diffKey === 'powder' ? '🌲' : info.diffKey === 'park' ? '⚡' : '';
+        ui.hudHeroCode.hidden = !info.code;
+        ui.hudHeroSep.hidden = !info.code;
+        ui.hudHeroCode.textContent = info.code;
+        ui.hudHeroName.textContent = info.name;
+        if (isSubsequent) triggerHeroTrailSwitch();
+      }
+      ui.hudHeroMeta.textContent = `${info.diffText} · 实时坡度 ${slopeDisplay}° · 往 ${destText}`;
     }
 
     const endPt = phys.activeTrail.points[phys.activeTrail.points.length - 1];
     const distToEnd = Math.hypot(phys.pos.x - endPt[0], phys.pos.z - endPt[2]);
     const distLabel = distToEnd >= 1000 ? `${(distToEnd / 1000).toFixed(2)} km` : `${Math.round(distToEnd)} m`;
     ui.hudDistLeft.textContent = `距终点 ${distLabel}`;
-    ui.hudMiniDist.textContent = distLabel;
+    ui.hudMiniDist.textContent = `剩 ${distLabel}`;
 
     ui.hudPowderBadge.hidden = !phys.inPowderZone;
     ui.hudTrickScore.hidden = zones.trickScore <= 0 && !phys.activeTrail.isPark;

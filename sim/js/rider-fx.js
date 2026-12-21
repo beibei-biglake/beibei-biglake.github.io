@@ -178,11 +178,11 @@ function createGrooveTexture() {
   const ctx = c.getContext('2d');
   const g = ctx.createLinearGradient(0, 0, w, 0);
   g.addColorStop(0.0, 'rgba(255,255,255,0)');
-  g.addColorStop(0.12, 'rgba(255,255,255,0.88)'); // 左侧被板刃推起的亮雪脊
-  g.addColorStop(0.28, 'rgba(130,175,218,0.78)'); // 左凹槽暗影
-  g.addColorStop(0.50, 'rgba(155,195,232,0.58)'); // 凹槽底部
-  g.addColorStop(0.72, 'rgba(118,165,212,0.82)'); // 右凹槽暗影
-  g.addColorStop(0.88, 'rgba(255,255,255,0.88)'); // 右侧亮雪脊
+  g.addColorStop(0.14, 'rgba(255,255,255,0.40)'); // 极轻薄微亮雪缘（消除斜视角厚白边感）
+  g.addColorStop(0.28, 'rgba(136,178,220,0.62)'); // 左压刃凹槽冷蓝影
+  g.addColorStop(0.50, 'rgba(168,204,236,0.34)'); // 凹槽内底
+  g.addColorStop(0.72, 'rgba(128,172,216,0.64)'); // 右压刃凹槽冷蓝影
+  g.addColorStop(0.86, 'rgba(255,255,255,0.40)'); // 右微亮雪缘
   g.addColorStop(1.0, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
@@ -215,7 +215,7 @@ export class TrailRibbon {
       const mat = new THREE.MeshBasicMaterial({
         map: grooveTex,
         transparent: true,
-        opacity: 0.88,
+        opacity: 0.72,
         side: THREE.DoubleSide,
         depthWrite: false,
         polygonOffset: true,
@@ -276,14 +276,14 @@ export class TrailRibbon {
 
     const rx = -Math.cos(phys.heading);
     const rz = Math.sin(phys.heading);
-    const y = phys.pos.y + 0.31;
+    const y = phys.pos.y + 0.295;
 
     if (phys.boardType === 'snowboard') {
-      const hw = 0.36 + phys.carveIntensity * 0.22;
+      const hw = 0.26 + phys.carveIntensity * 0.14;
       this._pushTrackPoint(this.trackA, phys.pos.x - rx * hw, y, phys.pos.z - rz * hw, phys.pos.x + rx * hw, phys.pos.z + rz * hw, dist);
       this.trackB.mesh.geometry.setDrawRange(0, 0);
     } else {
-      const sep = 0.29, hw = 0.14;
+      const sep = 0.27, hw = 0.11;
       const cxL = phys.pos.x - rx * sep, czL = phys.pos.z - rz * sep;
       const cxR = phys.pos.x + rx * sep, czR = phys.pos.z + rz * sep;
       this._pushTrackPoint(this.trackA, cxL - rx * hw, y, czL - rz * hw, cxL + rx * hw, czL + rz * hw, dist);

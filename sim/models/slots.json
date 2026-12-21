@@ -1,10 +1,12 @@
 {
   "riderSnowboard": "rider-snowboard.glb",
-  "riderSki": null,
+  "riderSki": "rider-ski.glb",
   "pine1": "pine-1.glb",
   "pine2": "pine-2.glb",
   "liftTower": "lift-tower.glb",
   "liftCabin": "lift-cabin.glb",
   "landmarkFox": "landmark-fox.glb",
-  "landmarkSummitGate": "landmark-summit-gate.glb"
+  "landmarkSummitGate": "landmark-summit-gate.glb",
+  "landmarkChalet": "landmark-chalet.glb",
+  "landmarkLodge": "landmark-lodge.glb"
 }

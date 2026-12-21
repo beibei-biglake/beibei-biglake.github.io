@@ -686,12 +686,14 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
   const srx = -sdz, srz = sdx; // 滑行右侧向量
   const d14Yaw = Math.atan2(sdx, sdz);
 
-  // (1) 大顶子山 1200M 顶门小木屋（「顶门咖啡 · 热饮驿站」+ 露台长椅 + 彩色插雪板架）
-  const chaletX = d14Start[0] + srx * 28 + sdx * 15;
-  const chaletZ = d14Start[2] + srz * 28 + sdz * 15;
-  const chalet = createSummitChalet();
-  chalet.position.set(chaletX, getHeight(chaletX, chaletZ) - 0.35, chaletZ);
-  chalet.rotation.y = Math.atan2(-srx, -srz); // 正面朝向顶门雪道起滑广场
+  // (1) 大顶子山 1200M 顶门小木屋（Blender landmark-chalet.glb 1:1 高度 6.8m，自带露台/长椅/插板架，仅补门檐招牌）
+  const chaletX = d14Start[0] + srx * 25.5 + sdx * 16.5;
+  const chaletZ = d14Start[2] + srz * 25.5 + sdz * 16.5;
+  const chalet = modelSlots?.landmarkChalet
+    ? createSummitChaletWithGlb(modelSlots.landmarkChalet.clone())
+    : createSummitChalet();
+  chalet.position.set(chaletX, getHeight(chaletX, chaletZ) - 0.12, chaletZ);
+  chalet.rotation.y = Math.atan2(-srx, -srz) - 0.14; // 正面朝向顶门发车广场
   landmarkGroup.add(chalet);
 
   // (1b) 北大湖顶门网红白狐狸雕塑（Blender landmark-fox.glb，稳落小木屋前广场 C 位面向滑手）
@@ -777,11 +779,11 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
     animatedFlags.push(sock1404);
   }
 
-  // (3) 奥体中心滑雪综合服务中心（现代大跨度雪具大厅）
+  // (3) 奥体中心滑雪综合服务中心（Blender landmark-lodge.glb 1:1 高度 9.5m，正面朝向奥体山脚广场）
   const olympicPos = lmMap['olympic-lodge'];
   if (olympicPos) {
-    const lodge = createOlympicSkiLodge();
-    lodge.position.set(olympicPos.x + 36, getHeight(olympicPos.x + 36, olympicPos.z - 28) - 0.4, olympicPos.z - 28);
+    const lodge = modelSlots?.landmarkLodge ? modelSlots.landmarkLodge.clone() : createOlympicSkiLodge();
+    lodge.position.set(olympicPos.x + 36, getHeight(olympicPos.x + 36, olympicPos.z - 28) - 0.15, olympicPos.z - 28);
     lodge.rotation.y = -0.35;
     landmarkGroup.add(lodge);
   }
@@ -1083,6 +1085,28 @@ function createSummitPennantLine(pA, pB) {
       }
     },
   };
+}
+
+function createSummitChaletWithGlb(glbRoot) {
+  const g = new THREE.Group();
+  g.add(glbRoot);
+  // 贴合 Blender 木屋门廊横梁（不遮挡二层山墙窗与自带露台/长椅/雪板架）
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 96;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#2a190e'; ctx.fillRect(0, 0, 512, 96);
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 6; ctx.strokeRect(5, 5, 502, 86);
+  ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 38px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('☕ 顶门咖啡 · 热饮驿站', 256, 48);
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(4.5, 0.84, 0.16),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) })
+  );
+  sign.position.set(0, 3.85, 4.65);
+  sign.castShadow = true;
+  g.add(sign);
+  return g;
 }
 
 function createSummitChalet() {
