@@ -160,7 +160,7 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
   };
 }
 
-export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
+export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, modelSlots = null) {
   const { manifest, normImg, getHeight, getNormal, getBakedAO, getSurfaceInfo } = world;
   const worldSize = manifest.worldSizeM;
   const halfWorld = worldSize * 0.5;
@@ -234,33 +234,33 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
           uvs[vi * 2 + 1] = (wz + halfWorld) / worldSize;
 
           const slope = 1 - tmpN.y;
-          let r = 0.79, g = 0.88, b = 0.96;
+          let r = 0.88, g = 0.94, b = 1.0; // 通透明亮雪山基底
 
           if (surf.piste > 0.08) {
             const pm = Math.min(1, surf.piste * 1.45);
-            r = r * (1 - pm) + 0.995 * pm;
-            g = g * (1 - pm) + 0.992 * pm;
-            b = b * (1 - pm) + 0.985 * pm;
+            r = r * (1 - pm) + 1.0 * pm;
+            g = g * (1 - pm) + 0.995 * pm;
+            b = b * (1 - pm) + 0.99 * pm;
           } else if (surf.forest > 0.2) {
-            const fm = surf.forest * 0.74;
-            r = r * (1 - fm) + 0.60 * fm;
-            g = g * (1 - fm) + 0.75 * fm;
-            b = b * (1 - fm) + 0.87 * fm;
+            const fm = surf.forest * 0.72;
+            r = r * (1 - fm) + 0.68 * fm;
+            g = g * (1 - fm) + 0.81 * fm;
+            b = b * (1 - fm) + 0.92 * fm;
           }
 
-          // 强化大坡度陡壁与山脊裸露灰青花岗岩纹理，显著增强南楼山与山脊立体感
+          // 陡崖与山脊裸露花岗岩深灰青色
           const rockFactor = Math.max(surf.rock, slope > 0.14 && surf.piste < 0.12 ? (slope - 0.14) * 3.8 : 0);
           if (rockFactor > 0.02 && surf.piste < 0.14) {
             const rk = Math.min(0.92, rockFactor);
-            r = r * (1 - rk) + 0.30 * rk;
-            g = g * (1 - rk) + 0.38 * rk;
-            b = b * (1 - rk) + 0.49 * rk;
+            r = r * (1 - rk) + 0.34 * rk;
+            g = g * (1 - rk) + 0.42 * rk;
+            b = b * (1 - rk) + 0.53 * rk;
           }
 
-          const shade = 0.65 + ao * 0.40;
+          const shade = 0.72 + ao * 0.34;
           colors[p3] = Math.min(1, Math.max(0, r * shade));
           colors[p3 + 1] = Math.min(1, Math.max(0, g * shade));
-          colors[p3 + 2] = Math.min(1, Math.max(0, b * (0.70 + ao * 0.33)));
+          colors[p3 + 2] = Math.min(1, Math.max(0, b * (0.76 + ao * 0.28)));
           vi++;
         }
       }
@@ -301,48 +301,114 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
   world.queryNearbyNets = netSystem.queryNearbyNets;
   world.netSegmentCount = netSystem.netSegmentCount;
 
-  // 4. 13,500 棵全山吉林雾凇松林（仅 3 个 Draw Call）
-  onProgress(82, '布置 13,500 棵全山吉林雾凇松林...');
-  const trunkGeo = new THREE.CylinderGeometry(0.28, 0.46, 3.2, 5);
-  trunkGeo.translate(0, 1.6, 0);
-  const pineGeo = new THREE.ConeGeometry(2.6, 7.2, 6);
-  pineGeo.translate(0, 5.6, 0);
-  const rimeGeo = new THREE.ConeGeometry(1.95, 5.4, 6);
-  rimeGeo.translate(0, 8.2, 0);
-
-  const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshLambertMaterial({ color: 0x5c4636 }), world.treeCount);
-  const pineInst = new THREE.InstancedMesh(pineGeo, new THREE.MeshLambertMaterial({ color: 0x2f5f5a }), world.treeCount);
-  const rimeInst = new THREE.InstancedMesh(rimeGeo, new THREE.MeshLambertMaterial({ color: 0xedf7ff }), world.treeCount);
-
+  // 4. 14,000 棵全山吉林雾凇松林（优先热替换 Tripo GLB 精模；无 GLB 时使用 V0.4 升级版 4 层锯齿雪枝松树 + 开启实时树影！）
+  onProgress(82, '布置 14,000 棵带实时树影的吉林雾凇松林...');
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
-  for (let i = 0; i < world.treeCount; i++) {
-    const ti = i * 5;
-    const tx = world.trees[ti], ty = world.trees[ti + 1], tz = world.trees[ti + 2];
-    const sc = world.trees[ti + 3], rot = world.trees[ti + 4];
-    dummy.position.set(tx, ty - 0.3, tz);
-    dummy.rotation.set(0, rot, 0);
-    dummy.scale.set(sc, sc * (0.9 + (i % 5) * 0.05), sc);
-    dummy.updateMatrix();
-    trunkInst.setMatrixAt(i, dummy.matrix);
-    pineInst.setMatrixAt(i, dummy.matrix);
-    rimeInst.setMatrixAt(i, dummy.matrix);
 
-    const altBoost = Math.max(0, Math.min(1, (ty - 650) / 550));
-    colorTmp.setHSL(0.47 + (i % 7) * 0.008, 0.30 - altBoost * 0.14, 0.28 + altBoost * 0.24);
-    pineInst.setColorAt(i, colorTmp);
-    colorTmp.setHSL(0.56, 0.24, 0.90 + altBoost * 0.08);
-    rimeInst.setColorAt(i, colorTmp);
+  const glbPines = [modelSlots?.pine1Parts, modelSlots?.pine2Parts].filter(Boolean);
+  if (glbPines.length > 0) {
+    // 使用 Tripo GLB 精模实例化渲染全山雾凇林
+    const buckets = glbPines.map(() => []);
+    for (let i = 0; i < world.treeCount; i++) buckets[i % glbPines.length].push(i);
+    glbPines.forEach((parts, bIdx) => {
+      const indices = buckets[bIdx];
+      for (const part of parts) {
+        const inst = new THREE.InstancedMesh(part.geometry, part.material, indices.length);
+        inst.castShadow = true;
+        inst.receiveShadow = true;
+        inst.frustumCulled = false;
+        indices.forEach((treeIdx, k) => {
+          const ti = treeIdx * 5;
+          const sc = world.trees[ti + 3];
+          dummy.position.set(world.trees[ti], world.trees[ti + 1] - 0.3, world.trees[ti + 2]);
+          dummy.rotation.set(0, world.trees[ti + 4], 0);
+          dummy.scale.set(sc, sc * (0.9 + (treeIdx % 5) * 0.05), sc);
+          dummy.updateMatrix();
+          inst.setMatrixAt(k, dummy.matrix);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        scene.add(inst);
+      }
+    });
+  } else {
+    // V0.4 升级版程序化 4 层层叠锯齿雪檐雾凇松树（相比 V0.3 简单双圆锥更具松枝轮廓与逼真树影！）
+    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 3.6, 5);
+    trunkGeo.translate(0, 1.8, 0);
+
+    // 合并 4 层错落旋转的深绿针叶下层 + 4 层覆厚雪雾凇上层（保持仅 3 个 Draw Call！）
+    const mergeCones = (specs) => {
+      const pos = [], norm = [], idx = [];
+      let base = 0;
+      for (const [r, h, y, rotY, radSeg] of specs) {
+        const g = new THREE.ConeGeometry(r, h, radSeg);
+        g.rotateY(rotY);
+        g.translate(0, y, 0);
+        const p = g.attributes.position.array;
+        const n = g.attributes.normal.array;
+        for (let k = 0; k < p.length; k++) { pos.push(p[k]); norm.push(n[k]); }
+        if (g.index) {
+          for (let k = 0; k < g.index.count; k++) idx.push(g.index.array[k] + base);
+        }
+        base += g.attributes.position.count;
+      }
+      const out = new THREE.BufferGeometry();
+      out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      out.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+      out.setIndex(idx);
+      return out;
+    };
+
+    const pineGeo = mergeCones([
+      [3.1, 3.6, 4.0, 0.0, 7],
+      [2.6, 3.3, 6.2, 0.45, 7],
+      [2.05, 3.0, 8.2, 0.9, 7],
+      [1.35, 2.6, 10.0, 0.2, 6],
+    ]);
+    const rimeGeo = mergeCones([
+      [2.95, 2.3, 4.7, 0.0, 7],
+      [2.48, 2.2, 6.85, 0.45, 7],
+      [1.92, 2.0, 8.8, 0.9, 7],
+      [1.22, 2.2, 10.45, 0.2, 6],
+    ]);
+
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4e3929, roughness: 0.95 }), world.treeCount);
+    const pineInst = new THREE.InstancedMesh(pineGeo, new THREE.MeshStandardMaterial({ color: 0x264d4b, roughness: 0.88 }), world.treeCount);
+    const rimeInst = new THREE.InstancedMesh(rimeGeo, new THREE.MeshStandardMaterial({ color: 0xf4faff, roughness: 0.62 }), world.treeCount);
+    trunkInst.castShadow = true;
+    pineInst.castShadow = true;
+    rimeInst.castShadow = true;
+    pineInst.receiveShadow = true;
+    rimeInst.receiveShadow = true;
+
+    for (let i = 0; i < world.treeCount; i++) {
+      const ti = i * 5;
+      const tx = world.trees[ti], ty = world.trees[ti + 1], tz = world.trees[ti + 2];
+      const sc = world.trees[ti + 3], rot = world.trees[ti + 4];
+      dummy.position.set(tx, ty - 0.35, tz);
+      dummy.rotation.set(0, rot, 0);
+      dummy.scale.set(sc, sc * (0.9 + (i % 5) * 0.05), sc);
+      dummy.updateMatrix();
+      trunkInst.setMatrixAt(i, dummy.matrix);
+      pineInst.setMatrixAt(i, dummy.matrix);
+      rimeInst.setMatrixAt(i, dummy.matrix);
+
+      const altBoost = Math.max(0, Math.min(1, (ty - 650) / 550));
+      colorTmp.setHSL(0.49 + (i % 7) * 0.007, 0.30 - altBoost * 0.14, 0.24 + altBoost * 0.20);
+      pineInst.setColorAt(i, colorTmp);
+      colorTmp.setHSL(0.57, 0.20, 0.92 + altBoost * 0.07);
+      rimeInst.setColorAt(i, colorTmp);
+    }
+    trunkInst.instanceMatrix.needsUpdate = true;
+    pineInst.instanceMatrix.needsUpdate = true;
+    rimeInst.instanceMatrix.needsUpdate = true;
+    pineInst.instanceColor.needsUpdate = true;
+    rimeInst.instanceColor.needsUpdate = true;
+    trunkInst.frustumCulled = false;
+    pineInst.frustumCulled = false;
+    rimeInst.frustumCulled = false;
+    scene.add(trunkInst, pineInst, rimeInst);
   }
-  trunkInst.instanceMatrix.needsUpdate = true;
-  pineInst.instanceMatrix.needsUpdate = true;
-  rimeInst.instanceMatrix.needsUpdate = true;
-  pineInst.instanceColor.needsUpdate = true;
-  rimeInst.instanceColor.needsUpdate = true;
-  trunkInst.frustumCulled = false;
-  pineInst.frustumCulled = false;
-  rimeInst.frustumCulled = false;
-  scene.add(trunkInst, pineInst, rimeInst);
 
   // 5. 19 条真实索道缆车 + 动态吊箱（塔架与吊箱全部 InstancedMesh，极大压缩 Draw Calls）
   onProgress(88, '架设全山 19 条索道塔架与动态吊厢...');
@@ -390,30 +456,62 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}) {
   }
 
   if (pylonTransforms.length > 0) {
-    const pylonInst = new THREE.InstancedMesh(pylonGeo, pylonMat, pylonTransforms.length);
-    const crossInst = new THREE.InstancedMesh(crossGeo, pylonMat, pylonTransforms.length);
-    pylonTransforms.forEach((pt, idx) => {
-      dummy.position.set(pt.x, pt.y + 7.5, pt.z);
-      dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-      pylonInst.setMatrixAt(idx, dummy.matrix);
+    if (modelSlots?.liftTowerParts) {
+      for (const part of modelSlots.liftTowerParts) {
+        const inst = new THREE.InstancedMesh(part.geometry, part.material, pylonTransforms.length);
+        inst.castShadow = true;
+        pylonTransforms.forEach((pt, idx) => {
+          dummy.position.set(pt.x, pt.y, pt.z);
+          dummy.rotation.set(0, pt.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+          inst.setMatrixAt(idx, dummy.matrix);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        liftGroup.add(inst);
+      }
+    } else {
+      const pylonInst = new THREE.InstancedMesh(pylonGeo, pylonMat, pylonTransforms.length);
+      const crossInst = new THREE.InstancedMesh(crossGeo, pylonMat, pylonTransforms.length);
+      const basePadInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.95, 1.05, 2.2, 8),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 }),
+        pylonTransforms.length
+      );
+      pylonInst.castShadow = true;
+      crossInst.castShadow = true;
+      basePadInst.castShadow = true;
+      pylonTransforms.forEach((pt, idx) => {
+        dummy.position.set(pt.x, pt.y + 7.5, pt.z);
+        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        pylonInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(pt.x, pt.y + 15.3, pt.z);
-      dummy.rotation.set(0, pt.yaw, 0); dummy.updateMatrix();
-      crossInst.setMatrixAt(idx, dummy.matrix);
-    });
-    pylonInst.instanceMatrix.needsUpdate = true;
-    crossInst.instanceMatrix.needsUpdate = true;
-    liftGroup.add(pylonInst, crossInst);
+        dummy.position.set(pt.x, pt.y + 1.1, pt.z);
+        dummy.updateMatrix();
+        basePadInst.setMatrixAt(idx, dummy.matrix);
+
+        dummy.position.set(pt.x, pt.y + 15.3, pt.z);
+        dummy.rotation.set(0, pt.yaw, 0); dummy.updateMatrix();
+        crossInst.setMatrixAt(idx, dummy.matrix);
+      });
+      pylonInst.instanceMatrix.needsUpdate = true;
+      crossInst.instanceMatrix.needsUpdate = true;
+      basePadInst.instanceMatrix.needsUpdate = true;
+      liftGroup.add(pylonInst, crossInst, basePadInst);
+    }
   }
 
-  // 所有动态吊厢合并为 1 个 InstancedMesh（仅 1 Draw Call！）
-  const cabinGeo = new THREE.BoxGeometry(2.5, 2.3, 3.0);
-  const cabinInst = new THREE.InstancedMesh(cabinGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), Math.max(1, animatedCabins.length));
-  animatedCabins.forEach((cab, idx) => {
-    colorTmp.setHex(cab.isRed ? 0xe11d48 : 0x0284c7);
-    cabinInst.setColorAt(idx, colorTmp);
-  });
-  if (cabinInst.instanceColor) cabinInst.instanceColor.needsUpdate = true;
+  // 所有动态吊厢合并为 InstancedMesh（支持 Tripo lift-cabin.glb 热替换）
+  const cabinPart = modelSlots?.liftCabinParts?.[0] || null;
+  const cabinGeo = cabinPart ? cabinPart.geometry : new THREE.BoxGeometry(2.5, 2.3, 3.0);
+  const cabinMat = cabinPart ? cabinPart.material : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.2 });
+  const cabinInst = new THREE.InstancedMesh(cabinGeo, cabinMat, Math.max(1, animatedCabins.length));
+  cabinInst.castShadow = true;
+  if (!cabinPart) {
+    animatedCabins.forEach((cab, idx) => {
+      colorTmp.setHex(cab.isRed ? 0xe11d48 : 0x0284c7);
+      cabinInst.setColorAt(idx, colorTmp);
+    });
+    if (cabinInst.instanceColor) cabinInst.instanceColor.needsUpdate = true;
+  }
   cabinInst.frustumCulled = false;
   liftGroup.add(cabinInst);
   scene.add(liftGroup);
@@ -679,6 +777,9 @@ function create3DJunctionSignpost(junc, getHeight) {
 
   const board = new THREE.Mesh(new THREE.BoxGeometry(10.5, 6.2, 0.35), new THREE.MeshBasicMaterial({ map: tex }));
   board.position.set(0, 6.2, 0.08);
+  board.castShadow = true;
+  pL.castShadow = true;
+  pR.castShadow = true;
   group.add(board);
 
   const beaconMat = new THREE.MeshBasicMaterial({

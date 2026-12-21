@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>北大湖 3D 模拟滑雪 · 全山沙盘 (V0.3)</title>
-  <meta name="description" content="北大湖 1:1 全山 3D 缩微沙盘模拟滑雪：10+ 条高精雪道、全线防护拦网、4 条跨道认路任务、树林粉雪、地形公园、手机双区触控与幽灵车短链挑战。" />
+  <title>北大湖 3D 模拟滑雪 · 纵向画质版 (V0.4)</title>
+  <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.4：压雪面条雪法线与雪晶微闪、2048 实时跟随软阴影、立体雪痕与软雪浪、电影追尾机位、滑行中途随时重选雪道及 Tripo 精模插槽。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -17,9 +17,9 @@
   <!-- 加载遮罩 -->
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-card">
-      <div class="loading-badge">BEIDAHU 3D SIM · V0.3</div>
-      <h1>正在铺设北大湖全山 3D 沙盘…</h1>
-      <p id="loading-status">加载 2049 高精地形、10+ 精修主干道、树林粉雪区与奥体地形公园…</p>
+      <div class="loading-badge">BEIDAHU 3D SIM · V0.4</div>
+      <h1>正在铺设北大湖高精雪山与光影…</h1>
+      <p id="loading-status">加载 2049 高精地形、2048 实时软阴影、压雪法线与 Tripo 精模插槽…</p>
       <div class="loading-bar"><div class="loading-bar__fill" id="loading-fill"></div></div>
       <p class="loading-sub" id="loading-meta">1:1 真实高程 · 全山沙盘空降 · 零外链纯静态</p>
     </div>
@@ -29,7 +29,7 @@
   <div class="sandbox-ui" id="sandbox-ui" hidden>
     <div class="sandbox-topbar">
       <div class="sandbox-brand">
-        <span class="chip chip--ice">V0.3 全山沙盘</span>
+        <span class="chip chip--ice">V0.4 高清光影</span>
         <div>
           <strong>北大湖 1:1 真实全山 3D 模拟</strong>
           <span>拖拽 360° 旋转 · 滚轮/双指缩放 · 点击任意定位针空降开滑</span>
@@ -123,6 +123,11 @@
     <div class="trick-toast" id="trick-toast" hidden></div>
 
     <div class="hud-topright">
+      <div class="hud-compact-bar" id="hud-compact-bar">
+        <button class="tool-btn tool-btn--accent" id="btn-switcher" type="button" title="滑行中途随时重选雪道 [L / Esc]">🔀 换雪道</button>
+        <button class="tool-btn" id="btn-sandbox-quick" type="button" title="切回 3D 全山沙盘">🏔 沙盘</button>
+        <button class="tool-btn" id="btn-hud-more" type="button" title="展开/收起完整仪表与工具栏 [H]">⚙ 更多</button>
+      </div>
       <div class="telemetry-card">
         <div class="speed-box">
           <strong id="hud-speed">0</strong>
@@ -136,6 +141,7 @@
         </div>
       </div>
       <div class="hud-tools">
+        <button class="tool-btn tool-btn--accent" id="btn-switcher-full" type="button" title="重选雪道 [L / Esc]">🔀 换雪道</button>
         <button class="tool-btn" id="btn-sandbox" type="button" title="返回 3D 全山沙盘选点">🏔 沙盘</button>
         <button class="tool-btn" id="btn-cam" type="button" title="切换追尾/斜俯视 [Tab/C]">🎥 追尾</button>
         <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板">🏂 单板</button>
@@ -171,8 +177,27 @@
       <button type="button" class="touch-fab touch-fab--jump" id="touch-btn-jump">跳 / 抓板</button>
     </div>
 
+    <!-- V0.4 极简磨砂左下速度/落差胶囊（默认精简 HUD 显示） -->
+    <div class="hud-minimal-pill" id="hud-minimal-pill">
+      <div class="minipill-speed">
+        <strong id="hud-mini-speed">0</strong>
+        <span>km/h</span>
+      </div>
+      <div class="minipill-meta">
+        <div class="minipill-trail">
+          <span class="level-dot level-dot--blue" id="hud-mini-dot"></span>
+          <span id="hud-mini-trail">D14 青云大道</span>
+        </div>
+        <div class="minipill-sub">
+          <span id="hud-mini-drop">↓ -0 m</span>
+          <span>·</span>
+          <span id="hud-mini-dist">2.91 km</span>
+        </div>
+      </div>
+    </div>
+
     <div class="hud-bottomright">
-      <div class="micro-keys">AD转向 · W加速 · S搓雪 · Space跳 · E/Shift抓板 · Tab切视角 · R回岔口 · M全山图</div>
+      <div class="micro-keys">AD转向 · W加速 · S搓雪 · Space跳 · L换雪道 · H展开HUD · Tab切视角 · R回岔口 · M全山图</div>
       <div class="attribution" id="hud-attribution">
         Terrain: AWS Terrarium z14 · Trails: © OpenStreetMap / OpenSkiMap (ODbL)
       </div>
@@ -197,6 +222,26 @@
         <span><i class="lg lg--black"></i>高级黑道</span>
         <span><i class="lg lg--lift"></i>索道缆车</span>
         <span><i class="lg lg--me"></i>玩家位置与轨迹</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- V0.4 滑行中途「重选雪道」快速暂停浮层（快捷键 L / Esc） -->
+  <div class="switcher-overlay" id="switcher-overlay" hidden>
+    <div class="switcher-card">
+      <div class="switcher-head">
+        <div>
+          <span class="chip chip--ice">已暂停滑行 · 快捷键 L / Esc</span>
+          <h2>🔀 重选雪道 · 瞬间空降起点</h2>
+          <p class="switcher-sub">滑到一半想换道？点下方任意精修雪道或粉雪/公园区立刻切换重开。</p>
+        </div>
+        <button class="btn btn--ghost btn--sm" id="btn-sw-close" type="button">✕ 继续滑行</button>
+      </div>
+      <div class="switcher-grid" id="switcher-grid"></div>
+      <div class="switcher-foot">
+        <button class="btn btn--primary" id="btn-sw-resume" type="button">▶ 继续当前滑行 [Esc]</button>
+        <button class="btn btn--ghost" id="btn-sw-restart" type="button">↺ 重开当前雪道 [T]</button>
+        <button class="btn btn--ghost" id="btn-sw-sandbox" type="button">🏔 切回全山 3D 沙盘</button>
       </div>
     </div>
   </div>

@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>北北的大湖 · V0.4 → V1.0 纵向画质进化路线图</title>
+  <style>
+    :root {
+      --bg: #f3f7fc;
+      --surface: #ffffff;
+      --surface-soft: #ecf3fb;
+      --ink: #0f2035;
+      --muted: #506680;
+      --line: #d6e3f1;
+      --primary: #1463c6;
+      --primary-deep: #0b3a75;
+      --accent: #f26430;
+      --green: #15803d;
+      --shadow: 0 12px 32px rgba(15, 32, 53, 0.08);
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.65;
+    }
+    .nav {
+      position: sticky; top: 0; z-index: 40;
+      background: rgba(255,255,255,0.92); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+    .nav-inner {
+      max-width: 1200px; margin: 0 auto; padding: 12px 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { font-weight: 800; color: var(--primary-deep); font-size: 15.5px; display: flex; align-items: center; gap: 8px; }
+    .badge { background: var(--accent); color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 700; }
+    .nav-links { display: flex; gap: 18px; font-size: 14px; font-weight: 600; flex-wrap: wrap; }
+    .nav-links a { color: var(--muted); text-decoration: none; }
+    .nav-links a:hover { color: var(--primary); }
+
+    .hero {
+      background: linear-gradient(135deg, #0b2447 0%, #154b8c 55%, #2a78c2 100%);
+      color: #fff; padding: 48px 24px 58px;
+    }
+    .hero-inner { max-width: 1200px; margin: 0 auto; }
+    .eyebrow {
+      display: inline-block; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
+      background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.24);
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 12px;
+    }
+    .hero h1 { margin: 0 0 10px; font-size: clamp(26px, 3.8vw, 40px); line-height: 1.2; }
+    .hero p { margin: 0 0 24px; max-width: 820px; font-size: 15.5px; color: rgba(255,255,255,0.9); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+    .kpi {
+      background: rgba(255,255,255,0.12); border: 1px solid rgba(255,255,255,0.22);
+      border-radius: 14px; padding: 14px 18px; backdrop-filter: blur(8px);
+    }
+    .kpi-v { font-size: 23px; font-weight: 800; line-height: 1.25; }
+    .kpi-l { font-size: 12.5px; color: rgba(255,255,255,0.82); margin-top: 4px; }
+
+    .container { max-width: 1200px; margin: 0 auto; padding: 24px 24px 72px; }
+    section { margin-top: 42px; }
+    .sec-tag { font-size: 12px; font-weight: 700; color: var(--primary); letter-spacing: 0.08em; text-transform: uppercase; }
+    h2 { margin: 4px 0 6px; font-size: 24px; }
+    .sec-desc { margin: 0 0 18px; color: var(--muted); font-size: 14.5px; }
+
+    /* Interactive Filmstrip Viewer */
+    .viewer-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 20px; box-shadow: var(--shadow);
+    }
+    .stage-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .stage-pill {
+      border: 1px solid var(--line); background: var(--surface-soft); color: var(--ink);
+      padding: 9px 14px; border-radius: 12px; font-size: 13.5px; font-weight: 700; cursor: pointer;
+      transition: all 0.15s;
+    }
+    .stage-pill:hover { border-color: var(--primary); color: var(--primary); }
+    .stage-pill.active { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 6px 16px rgba(20,99,198,0.25); }
+    .viewer-stage {
+      position: relative; border-radius: 14px; overflow: hidden; background: #0c1f38;
+      border: 1px solid var(--line);
+    }
+    .viewer-stage img { width: 100%; display: block; cursor: zoom-in; max-height: 580px; object-fit: cover; }
+    .viewer-meta {
+      display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; margin-top: 16px;
+      background: var(--surface-soft); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px;
+    }
+    @media (max-width: 780px) { .viewer-meta { grid-template-columns: 1fr; } }
+    .viewer-meta h3 { margin: 0 0 6px; font-size: 17px; color: var(--primary-deep); }
+    .viewer-meta p { margin: 0; font-size: 14px; color: var(--ink); }
+    .meta-tags { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
+    .meta-tags strong { color: var(--ink); }
+
+    /* Timeline Ladder Cards */
+    .ladder { display: flex; flex-direction: column; gap: 22px; }
+    .step-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      box-shadow: var(--shadow); overflow: hidden;
+      display: grid; grid-template-columns: 440px 1fr;
+    }
+    @media (max-width: 920px) { .step-card { grid-template-columns: 1fr; } }
+    .step-img-box { background: #0c1f38; position: relative; overflow: hidden; }
+    .step-img-box img { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; transition: transform 0.25s; }
+    .step-img-box img:hover { transform: scale(1.02); }
+    .step-badge {
+      position: absolute; top: 12px; left: 12px;
+      background: rgba(11, 36, 71, 0.86); color: #fff; backdrop-filter: blur(6px);
+      font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.22);
+    }
+    .step-badge.now { background: rgba(100, 116, 139, 0.92); }
+    .step-badge.hot { background: rgba(242, 100, 48, 0.94); }
+    .step-badge.target { background: rgba(21, 128, 61, 0.94); }
+
+    .step-body { padding: 20px 24px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; }
+    .step-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .step-title { margin: 0; font-size: 19px; color: var(--ink); }
+    .pill {
+      display: inline-block; font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+      background: #e6f0fc; color: var(--primary-deep); white-space: nowrap;
+    }
+    .pill-green { background: #e6f7ef; color: #166534; }
+    .pill-orange { background: #fff1eb; color: #c2410c; }
+    .step-list { margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink); }
+    .step-list li { margin-bottom: 5px; }
+    .step-footer {
+      display: flex; gap: 14px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--line);
+      font-size: 12.5px; color: var(--muted);
+    }
+    .step-footer span strong { color: var(--ink); }
+
+    /* Gap Table */
+    .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+    table { width: 100%; border-collapse: collapse; font-size: 13.8px; }
+    th, td { padding: 13px 15px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #eef5fc; color: var(--primary-deep); font-weight: 700; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    .bar-wrap { width: 110px; background: #e2ecf7; height: 8px; border-radius: 999px; overflow: hidden; margin-top: 5px; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #1463c6, #38bdf8); border-radius: 999px; }
+
+    /* Honest Box */
+    .note-box {
+      background: #fffbeb; border: 1px solid #fcd34d; border-left: 5px solid #d97706;
+      border-radius: 12px; padding: 16px 20px; font-size: 14px; color: #78350f;
+    }
+    .action-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; margin-top: 16px; }
+    .action-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 18px 20px; box-shadow: var(--shadow);
+    }
+    .action-card h3 { margin: 0 0 8px; font-size: 16px; color: var(--primary-deep); }
+    .action-card p { margin: 0; font-size: 13.8px; color: var(--muted); }
+
+    .lightbox {
+      position: fixed; inset: 0; z-index: 100; background: rgba(8, 16, 30, 0.9);
+      display: none; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 95vw; max-height: 92vh; border-radius: 12px; box-shadow: 0 24px 64px rgba(0,0,0,0.55); }
+
+    footer {
+      text-align: center; padding: 28px 24px 48px; color: var(--muted); font-size: 13px;
+      border-top: 1px solid var(--line); margin-top: 44px;
+    }
+  </style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-inner">
+      <div class="brand">❄ 北北的大湖 <span class="badge">纵向画质冲刺 V0.4 → V1.0</span></div>
+      <div class="nav-links">
+        <a href="#switcher">同机位切换对比</a>
+        <a href="#ladder">逐阶段示意图</a>
+        <a href="#gaps">6 大差距实话评估</a>
+        <a href="#kickoff">下一步启动条件</a>
+      </div>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="hero-inner">
+      <span class="eyebrow">VERTICAL SLICE QUALITY ROADMAP · BEIDAHU 3D</span>
+      <h1>先停横向铺量：V0.4 → V1.0 纵向画质进化路线图</h1>
+      <p>以 D14 青云大道作为“标杆样板间”，集中火力把雪面、实时阴影、雾凇树林、精模滑手、索道与大气光影逐级拉到概念图水准（一套渲染与资产管线全山共享，其余 10 条精修雪道自动同步升级）。</p>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-v">78% – 85%</div><div class="kpi-l">WebGL2 实时 60fps 可达标杆图还原度</div></div>
+        <div class="kpi"><div class="kpi-v">3 – 5 天</div><div class="kpi-l">V0.4 → V1.0 全程预计冲刺周期（5–8 轮）</div></div>
+        <div class="kpi"><div class="kpi-v">今天就能干 V0.4</div><div class="kpi-l">V0.4 零外部依赖，2–4 小时可见肉眼质变</div></div>
+        <div class="kpi"><div class="kpi-v">~7.5 – 8.5 MB</div><div class="kpi-l">V1.0 全山含精模总包（PC 60 / 手机 30 fps）</div></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- 1. 同机位一键切换对比 -->
+    <section id="switcher">
+      <div class="sec-tag">01 · Interactive Progression Viewer</div>
+      <h2>同机位逐阶段画质切换对比（点上方版本按钮秒切，点图放大）</h2>
+      <p class="sec-desc">从今天真实的 V0.3 实机画面出发，直观预览每个版本解决什么视觉短板、大概长什么样。</p>
+
+      <div class="viewer-card">
+        <div class="stage-pills" role="tablist">
+          <button class="stage-pill active" onclick="selectStage(0, this)">现状 · V0.3 真实实机</button>
+          <button class="stage-pill" onclick="selectStage(1, this)">V0.4 Part 1 · 真实实机（已落地）</button>
+          <button class="stage-pill" onclick="selectStage(2, this)">V0.4 Part 2 / V0.6 · 接 Tripo 精模预估</button>
+          <button class="stage-pill" onclick="selectStage(3, this)">V0.8 · 索道/雪浪/氛围预估</button>
+          <button class="stage-pill" onclick="selectStage(4, this)">V1.0 · 最终实机上限预估</button>
+        </div>
+
+        <div class="viewer-stage">
+          <img id="v-img" src="assets/stage-v03-current.jpg" alt="阶段对比图" onclick="openLightbox(this.src)" />
+        </div>
+
+        <div class="viewer-meta">
+          <div>
+            <h3 id="v-title">现状 · V0.3 真实实机截图（诚实起点）</h3>
+            <p id="v-desc">已经跑通 1:1 真实高程、11 条精修道、橙红拦网和 3D 沙盘，但画质明显还是“工程原型期”：雪面偏灰平、滑手是几何拼块、雪雾是白方块粒子、缺少实时阴影与枝叶松树、右上角按钮偏多。</p>
+          </div>
+          <div class="meta-tags" id="v-tags">
+            <div><strong>当前状态：</strong>已上线可玩（beibei-biglake.github.io/sim/）</div>
+            <div><strong>核心短板：</strong>塑料灰白雪面、无树影、方块人与圆锥树</div>
+            <div><strong>下一步突破：</strong>V0.4 零依赖先换光影、雪面与电影机位</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. 五步纵向画质阶梯 -->
+    <section id="ladder">
+      <div class="sec-tag">02 · Stage-by-Stage Visual Schematics</div>
+      <h2>V0.3 现状 → V0.4 → V0.6 → V0.8 → V1.0 逐阶段示意图</h2>
+      <p class="sec-desc">每一步都聚焦解决 1–2 个最抢眼的画质瓶颈，不铺摊子，逐级验收。</p>
+
+      <div class="ladder">
+        <!-- V0.3 -->
+        <article class="step-card">
+          <div class="step-img-box">
+            <span class="step-badge now">现状 · V0.3 真实实机</span>
+            <img src="assets/stage-v03-current.jpg" alt="V0.3 真实实机图" onclick="openLightbox(this.src)" />
+          </div>
+          <div class="step-body">
+            <div>
+              <div class="step-top">
+                <h3 class="step-title">V0.3 现状起点（能滑、能认路，但画质还在工程原型期）</h3>
+                <span class="pill">已上线</span>
+              </div>
+              <ul class="step-list" style="margin-top:10px;">
+                <li><strong>优势已打牢</strong>：1:1 真实山体与 71 条拓扑、5,365 段橙红拦网、60Hz 滑雪物理、沙盘选点全部跑通。</li>
+                <li><strong>肉眼明显差距</strong>：雪面发灰偏平、无真实阴影、滑手是彩色方块人、雪雾是白色方形粒子、松树是简单棱锥、顶栏按钮太密挡风景。</li>
+              </ul>
+            </div>
+            <div class="step-footer">
+              <span><strong>定位：</strong>诚实基准线</span>
+              <span><strong>总包：</strong>~5.27 MB</span>
+              <span><strong>帧率：</strong>PC 60fps</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- V0.4 REAL -->
+        <article class="step-card">
+          <div class="step-img-box">
+            <span class="step-badge target">V0.4 Part 1 · 真实 Three.js 实机图</span>
+            <img src="assets/stage-v04-real-1.jpg" alt="V0.4 Part 1 真实实机截图" onclick="openLightbox(this.src)" />
+          </div>
+          <div class="step-body">
+            <div>
+              <div class="step-top">
+                <h3 class="step-title">V0.4 Part 1（真实实机 · 无美颜）+ 中途一键换雪道</h3>
+                <span class="pill pill-green">已实机跑通 · 99 Draw Calls</span>
+              </div>
+              <ul class="step-list" style="margin-top:10px;">
+                <li><strong>真实可见跃升</strong>：修复了压雪道面剔除问题，压雪条纹、双缘雪痕、软云雾雪浪（干掉白方块）、2048 跟随软阴影、压低机位与极简磨砂 HUD 已实机跑通；右上角新增「🔀 换雪道（L 键）」中途随时暂停切道面板（<a href="assets/stage-v04-real-switcher.jpg" target="_blank">点看选道面板实机图</a>）。</li>
+                <li><strong>诚实自查现存差距</strong>：① 当前压雪条纹 UV 略宽偏粗，下一轮需加密调细；② 滑手与松树仍是程序化回退占位，正由 Tripo API 生成 `.glb` 准备热替换；③ 道路两旁近景雾凇树密度与树影覆盖还需加大。</li>
+              </ul>
+            </div>
+            <div class="step-footer">
+              <span><strong>实机状态：</strong>0 报错 · 99 Draw Calls</span>
+              <span><strong>插槽就绪：</strong>GLTFLoader + slots.json</span>
+              <span><strong>下一步：</strong>注入 Tripo 4 套 GLB + 调细压雪纹</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- V0.6 -->
+        <article class="step-card">
+          <div class="step-img-box">
+            <span class="step-badge hot">V0.6 · 方向参考（非实机承诺）</span>
+            <img src="assets/stage-v06-assets-forest.jpg" alt="V0.6 方向参考" onclick="openLightbox(this.src)" />
+          </div>
+          <div class="step-body">
+            <div>
+              <div class="step-top">
+                <h3 class="step-title">V0.6 · Tripo 精模滑手 + 真雾凇松树（不加滤镜实机预估）</h3>
+                <span class="pill pill-orange">Tripo 正在接入 · 实机可达参考图 ~70%</span>
+              </div>
+              <ul class="step-list" style="margin-top:10px;">
+                <li><strong>真实能做到</strong>：用 Tripo GLB 换掉积木人与圆锥树（3,000 面以内滑手 + 600–800 面分层枝叶雾凇松树），调细压雪面条纹并在道边加密雾凇林，让 110m 范围内树影和人影稳稳落到雪道上。</li>
+                <li><strong>诚实说明做不到的（去美颜预期）</strong>：浏览器实时渲染不会出现图里那种单根松针半透光与离线全局漫反射（GI），暗部阴影会偏硬、中远景树冠在 350m 外仍需切简化模型保 60fps；未绑骨前滑手仅整体随刃倾侧，待绑骨后才有屈膝伸手摸雪。</li>
+              </ul>
+            </div>
+            <div class="step-footer">
+              <span><strong>预计耗时：</strong>Tripo 首批今日落地，精修 1–2 天</span>
+              <span><strong>真实还原预期：</strong>参考图 ~65%–75%</span>
+              <span><strong>包体增量：</strong>+1.2–1.6 MB</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- V0.8 -->
+        <article class="step-card">
+          <div class="step-img-box">
+            <span class="step-badge">V0.8 · 方向参考（非实机承诺）</span>
+            <img src="assets/stage-v08-cinematic-fx.jpg" alt="V0.8 方向参考" onclick="openLightbox(this.src)" />
+          </div>
+          <div class="step-body">
+            <div>
+              <div class="step-top">
+                <h3 class="step-title">V0.8 · 桁架索道精模 + 多层雪浪 + 云海氛围（不加滤镜实机预估）</h3>
+                <span class="pill">0.5–1 天 · 实机可达参考图 ~75%</span>
+              </div>
+              <ul class="step-list" style="margin-top:10px;">
+                <li><strong>真实能做到</strong>：Tripo 精模桁架索道塔（带亮橙护垫）+ 吊厢全山实例化、双层软云雾+雪晶粒子、手绘云穹与轻度 Bloom 暖阳，支持日场/雾凇晨光/落日霞光三套光照预设。</li>
+                <li><strong>诚实说明做不到的（去美颜预期）</strong>：不会做高耗体积云光线步进（采用层叠天空穹顶贴图），雪浪为受光公告板软粒子组合而非流体仿真，但高速压弯动态观感依然很带劲。</li>
+              </ul>
+            </div>
+            <div class="step-footer">
+              <span><strong>预计耗时：</strong>1–2 轮（约 0.5–1 天）</span>
+              <span><strong>真实还原预期：</strong>参考图 ~70%–78%</span>
+              <span><strong>Draw Calls：</strong>~100–140</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- V1.0 -->
+        <article class="step-card">
+          <div class="step-img-box">
+            <span class="step-badge target">V1.0 · 终极方向参考（WebGL2 实机上限 ~80%）</span>
+            <img src="assets/concept-gameplay-chase.jpg" alt="V1.0 终极方向参考" onclick="openLightbox(this.src)" />
+          </div>
+          <div class="step-body">
+            <div>
+              <div class="step-top">
+                <h3 class="step-title">V1.0 · 动态骨架压弯 + 对岸林道层次 + 60fps 封板（精准实机预估）</h3>
+                <span class="pill pill-green">封板交付 · 实机可达概念图 ~78%–85%</span>
+              </div>
+              <ul class="step-list" style="margin-top:10px;">
+                <li><strong>真实能做到</strong>：24 骨滑手随物理实时屈膝/转腰/压刃摸雪、对岸南楼山/中区雪道林海高反差远眺、全山 11 条精修道共享整套材质精模、PC 稳 60fps / 手机稳 30fps。</li>
+                <li><strong>诚实封板边界（去美颜）</strong>：静态微距截图不会等同于离线电影级光追，但在真实 1:1 北大湖山体上高速滑行、炸雪浪、穿雾凇林并摸清全山复杂雪道走向的综合体感，可稳居浏览器 3D 滑雪一线水准。</li>
+              </ul>
+            </div>
+            <div class="step-footer">
+              <span><strong>总周期：</strong>约 3–5 天封板</span>
+              <span><strong>真实上限预估：</strong>参考图 ~78%–85%</span>
+              <span><strong>性能红线：</strong>PC 60fps / 手机 30fps</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- 3. 6 大差距诚实评估 -->
+    <section id="gaps">
+      <div class="sec-tag">03 · Honest WebGL2 Feasibility Breakdown</div>
+      <h2>6 大视觉维度：WebGL2 网页版实话能做到几成？</h2>
+      <p class="sec-desc">不吹牛、不画饼：列出浏览器实时 60fps 下的真实可达度，以及和离线概念画的客观物理边界。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>视觉维度</th>
+              <th>WebGL2 真实可达度</th>
+              <th>核心实现手段</th>
+              <th>落地阶段</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>1. 精模带骨架滑手与动态压弯</strong></td>
+              <td><strong>85% – 90%</strong><div class="bar-wrap"><div class="bar-fill" style="width:88%"></div></div></td>
+              <td>Tripo 生成 + Blender 减面至 ≤3,500 面并绑 24 骨，物理实时驱动屈膝/侧倾/摸雪姿态</td>
+              <td>V0.6 → V1.0</td>
+            </tr>
+            <tr>
+              <td><strong>2. 压雪面条雪 + 立体雪槽 + 雪晶微闪</strong></td>
+              <td><strong>80% – 85%</strong><div class="bar-wrap"><div class="bar-fill" style="width:83%"></div></div></td>
+              <td>2K 压雪法线贴图 + 带两侧雪脊明暗的立体雪痕 Ribbon + 视角相关雪晶高光 Shader</td>
+              <td>V0.4</td>
+            </tr>
+            <tr>
+              <td><strong>3. 实时软阴影 + 云层晴空 + ACES/Bloom</strong></td>
+              <td><strong>80% – 85%</strong><div class="bar-wrap"><div class="bar-fill" style="width:83%"></div></div></td>
+              <td>玩家周边 2048 跟随式 PCF 软阴影 + 物理晴空云穹 + 轻量 ACES Filmic &amp; 阈值 Bloom</td>
+              <td>V0.4 → V0.8</td>
+            </tr>
+            <tr>
+              <td><strong>4. 桁架索道精模 + 多层体积雪浪</strong></td>
+              <td><strong>80% – 85%</strong><div class="bar-wrap"><div class="bar-fill" style="width:83%"></div></div></td>
+              <td>1 套钢构塔架+吊厢 GLB 全山实例化 + 底层软雾扩张/顶层飞溅雪晶双层受光粒子</td>
+              <td>V0.4 → V0.8</td>
+            </tr>
+            <tr>
+              <td><strong>5. 真实枝叶雾凇松树与斑驳树影</strong></td>
+              <td><strong>75% – 80%</strong><div class="bar-wrap"><div class="bar-fill" style="width:78%"></div></div></td>
+              <td>3 套 Tripo/Blender 分层枝叶冷杉（450–800 面）近景 350m 实例化投影 + 远景无缝降级</td>
+              <td>V0.6</td>
+            </tr>
+            <tr>
+              <td><strong>6. 远山对岸林海雪道纵深感</strong></td>
+              <td><strong>75% – 80%</strong><div class="bar-wrap"><div class="bar-fill" style="width:78%"></div></div></td>
+              <td>高反差林区/雪道切口 Splatmap + 远景林带覆盖 + 高度雾与大气散射层次</td>
+              <td>V0.8 → V1.0</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note-box" style="margin-top:18px;">
+        <strong>诚实说明物理天花板：</strong>概念图属于静态离线渲染级插画，包含单根松针半透光、离线光线追踪全局光照与超近景雪粒次表面散射；浏览器纯静态 WebGL2 在 60fps 下无法做到 100% 电影级光追，但综合还原度可达 <strong>78%–85%</strong>——动态滑起来后的光影通透感、压刃炸雪浪与商业独立滑雪游戏看齐，同时保留「点开链接 5 秒就能玩」的巨大优势。
+      </div>
+    </section>
+
+    <!-- 4. 下一步启动条件 -->
+    <section id="kickoff">
+      <div class="sec-tag">04 · Zero-Wait Kickoff Plan</div>
+      <h2>怎么最快跑起来？两步并行零等待</h2>
+      <div class="action-grid">
+        <div class="action-card">
+          <h3>🚀 第 1 步：今天立刻开工 V0.4（零外部依赖）</h3>
+          <p>不需要等装软件或接 API。只要你拍板，<strong>雪场全栈</strong> 今天 2–4 小时内就能先交付 V0.4：把灰白雪面、无树影、方块粒子和拥挤 HUD 彻底换掉，画面立刻从“工程 Demo”跳进“晴朗冬日电影通透感”。</p>
+        </div>
+        <div class="action-card">
+          <h3>🧰 第 2 步：并行备好 V0.6 工具链（约 5 分钟）</h3>
+          <p>为冲刺最大质变节点 V0.6（真滑手 + 真雾凇松树 + 精模索道/地标），只需：① 本机安装免费开源 <strong>Blender 4.x</strong>（用于自动减面压缩 Draco GLB 与滑手绑骨）；② 通过私密安全卡片录入一次你的 <strong>Tripo API Key</strong>，后续建模压包全自动跑通。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    北北的大湖 · V0.4 → V1.0 纵向画质进化路线图 ｜ 配套技术评估底稿：docs/quality_assessment_tech.md
+  </footer>
+
+  <div class="lightbox" id="lightbox" onclick="this.classList.remove('open')">
+    <img id="lightbox-img" src="" alt="放大预览" />
+  </div>
+
+  <script>
+    const STAGES = [
+      {
+        img: 'assets/stage-v03-current.jpg',
+        title: '现状 · V0.3 真实实机截图（诚实起点）',
+        desc: '已经跑通 1:1 真实高程、11 条精修道、橙红拦网和 3D 沙盘，但画质明显还是“工程原型期”：雪面偏灰平、滑手是几何拼块、雪雾是白方块粒子、缺少实时阴影与枝叶松树、右上角按钮偏多。',
+        tags: [
+          ['当前状态', '已上线可玩（beibei-biglake.github.io/sim/）'],
+          ['核心短板', '塑料灰白雪面、无树影、方块人与圆锥树'],
+          ['下一步突破', 'V0.4 零依赖先换光影、雪面与电影机位']
+        ]
+      },
+      {
+        img: 'assets/stage-v04-real-1.jpg',
+        title: 'V0.4 Part 1 · 真实 Three.js 实机截图（无美颜，已落地）',
+        desc: '已实机跑通压雪面条雪、双缘立体雪痕、软云雾雪浪、2048 实时软阴影、极简磨砂 HUD 和「中途一键重选雪道（L键）」。诚实自查：当前压雪纹略偏粗（下轮调细），滑手与松树仍是占位体，正由 Tripo GLB 接力换装中。',
+        tags: [
+          ['实机状态', '已落地 0 报错 · 99 Draw Calls · 1280×720 真机图'],
+          ['已解痛点', '告别灰白平雪面、告别方块雪粒、随时中途换雪道'],
+          ['待补短板', '压雪纹加密调细 + Tripo 精模换掉占位滑手与松树']
+        ]
+      },
+      {
+        img: 'assets/stage-v06-assets-forest.jpg',
+        title: 'V0.6 方向参考（非实机承诺 · 精准 WebGL2 预估 ~65%–75%）',
+        desc: '接入 Tripo 精模滑手 + 雾凇冷杉替换占位体，并加密道边松林与树影。去美颜预估：无离线光追 GI、无单根松针半透光，暗部阴影略硬，但彻底告别积木人/圆锥树，实机跃升至独立滑雪游戏档位。',
+        tags: [
+          ['精准实机预估', '约达概念参考图 65%–75%（无离线光追滤镜）'],
+          ['当前进度', 'Tripo 凭据已安全入库，首批 4 套精模正在生成中'],
+          ['包体 / 性能', '+1.2–1.6 MB · 全树实例化稳帧']
+        ]
+      },
+      {
+        img: 'assets/stage-v08-cinematic-fx.jpg',
+        title: 'V0.8 方向参考（非实机承诺 · 精准 WebGL2 预估 ~70%–78%）',
+        desc: '替换桁架索道塔+透明吊厢 GLB、增强双层受光雪浪与晴空卷云/日场晨光霞光三氛围。去美颜预估：天空云为层叠穹顶贴图、雪浪为软公告板粒子而非流体仿真。',
+        tags: [
+          ['精准实机预估', '约达概念参考图 70%–78%'],
+          ['预计周期', '1–2 轮（约 0.5–1 天）'],
+          ['包体 / 性能', '+0.6–0.9 MB · Draw Calls ~100–140']
+        ]
+      },
+      {
+        img: 'assets/concept-gameplay-chase.jpg',
+        title: 'V1.0 终极方向参考（WebGL2 实机上限精准预估 ~78%–85%）',
+        desc: '24 骨滑手动态压弯/摸雪/抓板动画 + 对岸南楼山林海雪道高反差远眺 + PC 60fps / 手机 30fps 稳帧封板。去美颜预估：静态微距不等同离线电影渲染，但动态实滑质感稳居浏览器 3D 滑雪一线。',
+        tags: [
+          ['真实上限预估', 'WebGL2 60fps 实时可达概念图 ~78%–85%'],
+          ['最终总包', '~7.5–8.5 MB（渐进加载）'],
+          ['性能红线', 'PC Draw Calls < 140（60fps）/ 手机 < 85（30fps）']
+        ]
+      }
+    ];
+
+    function selectStage(idx, btn) {
+      const s = STAGES[idx];
+      document.getElementById('v-img').src = s.img;
+      document.getElementById('v-title').textContent = s.title;
+      document.getElementById('v-desc').textContent = s.desc;
+      document.getElementById('v-tags').innerHTML = s.tags.map(t => `<div><strong>${t[0]}：</strong>${t[1]}</div>`).join('');
+      document.querySelectorAll('.stage-pill').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+    function openLightbox(src) {
+      document.getElementById('lightbox-img').src = src;
+      document.getElementById('lightbox').classList.add('open');
+    }
+  </script>
+</body>
+</html>

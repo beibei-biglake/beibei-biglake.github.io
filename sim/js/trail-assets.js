@@ -37,24 +37,34 @@ function createCorduroyTextures() {
   dCanvas.width = size;
   dCanvas.height = size;
   const dctx = dCanvas.getContext('2d');
-  dctx.fillStyle = '#fbfdff';
+  dctx.fillStyle = '#ffffff';
   dctx.fillRect(0, 0, size, size);
 
-  for (let x = 0; x < size; x += 6) {
-    const isLaneSeam = (x % 64) === 0;
-    const isStrong = (x % 18) === 0;
-    dctx.fillStyle = isLaneSeam
-      ? 'rgba(130, 178, 222, 0.55)'
-      : isStrong
-      ? 'rgba(154, 194, 232, 0.42)'
-      : 'rgba(182, 212, 240, 0.28)';
-    dctx.fillRect(x, 0, isLaneSeam ? 3 : isStrong ? 2 : 1, size);
+  // V0.4 压雪机「面条雪」清晰宽窄双频条纹（防远距 Mipmap 糊平，5–60m 清晰可读）
+  const imgDiff = dctx.createImageData(size, size);
+  const dd = imgDiff.data;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const fx = x / size;
+      // 16 条主力压雪棱槽（暖白受光脊 vs 冰蓝暗槽）+ 2 条压雪车拼接缝
+      const rib = Math.sin(fx * Math.PI * 2 * 16);
+      const fine = Math.sin(fx * Math.PI * 2 * 48) * 0.22;
+      const seam = Math.pow(Math.max(0, -Math.cos(fx * Math.PI * 2 * 2)), 18) * 0.42;
+      const shade = Math.max(0, Math.min(1, 0.55 + rib * 0.34 + fine - seam));
+      // 柔和通透的清晨压雪「面条雪」明暗（避免过重发灰，保留丝滑立体棱线）
+      const r = Math.round(230 + shade * 25);
+      const g = Math.round(238 + shade * 17);
+      const b = Math.round(246 + shade * 9);
+      const idx = (y * size + x) * 4;
+      dd[idx] = r; dd[idx + 1] = g; dd[idx + 2] = b; dd[idx + 3] = 255;
+    }
   }
+  dctx.putImageData(imgDiff, 0, 0);
 
   let s = 918273;
   const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
   for (let i = 0; i < 4500; i++) {
-    dctx.fillStyle = rnd() > 0.45 ? 'rgba(255,255,255,0.45)' : 'rgba(165,198,230,0.22)';
+    dctx.fillStyle = rnd() > 0.45 ? 'rgba(255,255,255,0.55)' : 'rgba(170,204,234,0.22)';
     dctx.fillRect(rnd() * size, rnd() * size, 2, 2);
   }
 
@@ -66,12 +76,13 @@ function createCorduroyTextures() {
   const data = imgData.data;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const groove = Math.sin((x / size) * Math.PI * 2 * 64) * 0.45;
-      const track = Math.sin((x / size) * Math.PI * 2 * 8) * 0.14;
+      // 与漫反射对齐的强立体棱槽法线（16 条主槽 + 48 条细纹）
+      const groove = Math.cos((x / size) * Math.PI * 2 * 16) * 0.72;
+      const fineN = Math.cos((x / size) * Math.PI * 2 * 48) * 0.22;
       const microY = Math.sin((y / size) * Math.PI * 2 * 18 + x * 0.05) * 0.06;
-      const nx = groove + track;
+      const nx = Math.max(-0.92, Math.min(0.92, groove + fineN));
       const ny = microY;
-      const nz = Math.sqrt(Math.max(0.1, 1 - nx * nx - ny * ny));
+      const nz = Math.sqrt(Math.max(0.10, 1 - nx * nx - ny * ny));
       const idx = (y * size + x) * 4;
       data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
       data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
@@ -83,11 +94,12 @@ function createCorduroyTextures() {
 
   const diffTex = new THREE.CanvasTexture(dCanvas);
   diffTex.wrapS = diffTex.wrapT = THREE.RepeatWrapping;
-  diffTex.anisotropy = 4;
+  diffTex.colorSpace = THREE.SRGBColorSpace;
+  diffTex.anisotropy = 8;
 
   const normTex = new THREE.CanvasTexture(nCanvas);
   normTex.wrapS = normTex.wrapT = THREE.RepeatWrapping;
-  normTex.anisotropy = 4;
+  normTex.anisotropy = 8;
 
   return { diffTex, normTex };
 }
@@ -102,14 +114,41 @@ export function buildHighResTrailMeshes(scene, world) {
   const trailMat = new THREE.MeshStandardMaterial({
     map: diffTex,
     normalMap: normTex,
-    normalScale: new THREE.Vector2(1.35, 1.35),
+    normalScale: new THREE.Vector2(1.05, 1.05),
     vertexColors: true,
-    roughness: 0.58,
-    metalness: 0.05,
+    roughness: 0.56,
+    metalness: 0.03,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -3,
   });
+
+  // 注入视角相关雪晶微闪烁（Snow Micro-Sparkle）与冬日冷蓝阴影微调
+  trailMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorldPos;')
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvSnowWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorldPos;')
+      .replace(
+        '#include <dithering_fragment>',
+        `
+        vec3 sViewDir = normalize(cameraPosition - vSnowWorldPos);
+        vec2 cell = floor(vSnowWorldPos.xz * 7.5);
+        float rnd1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+        float rnd2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
+        vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.65, 1.0, (rnd2 - 0.5) * 0.65));
+        vec3 sunDir = normalize(vec3(0.62, 0.42, 0.66));
+        float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 42.0);
+        float distFade = 1.0 - smoothstep(12.0, 95.0, length(cameraPosition - vSnowWorldPos));
+        gl_FragColor.rgb += vec3(0.95, 0.98, 1.0) * glint * distFade * 0.65;
+        #include <dithering_fragment>
+        `
+      );
+  };
 
   const targetTrails = world.trails.filter((t) => t.isFeatured || t.isBranch);
   const allPos = [], allNorm = [], allUv = [], allCol = [], allIdx = [];
@@ -145,14 +184,14 @@ export function buildHighResTrailMeshes(scene, world) {
         const wz = p[2] + rz * offset;
         let wy = world.getHeight(wx, wz);
 
-        if (absS < 0.84) wy += 0.12;
-        else if (absS < 0.96) wy += 0.12 + Math.sin(((absS - 0.84) / 0.12) * Math.PI) * 0.24;
-        else wy -= 0.18;
+        if (absS < 0.84) wy += 0.28;
+        else if (absS < 0.96) wy += 0.28 + Math.sin(((absS - 0.84) / 0.12) * Math.PI) * 0.24;
+        else wy -= 0.35;
 
         world.getNormal(wx, wz, tmpN);
         allPos.push(wx, wy, wz);
         allNorm.push(tmpN.x, tmpN.y, tmpN.z);
-        allUv.push(u * (hw / 5.5), cumDist / 16);
+        allUv.push(u * (hw / 4.2), cumDist / 16);
 
         let r = 1.0, g = 1.0, b = 1.0;
         if (absS > 0.78) {
@@ -178,7 +217,7 @@ export function buildHighResTrailMeshes(scene, world) {
         const b = a + 1;
         const d = a + cols;
         const e = d + 1;
-        allIdx.push(a, d, b, b, d, e);
+        allIdx.push(a, b, d, b, e, d);
       }
     }
     vertBase += dense.length * cols;
@@ -462,6 +501,7 @@ export function buildSafetyNetting(scene, world) {
   });
   poleInst.instanceMatrix.needsUpdate = true;
   if (poleInst.instanceColor) poleInst.instanceColor.needsUpdate = true;
+  poleInst.castShadow = true;
   poleInst.frustumCulled = false;
   scene.add(poleInst);
 

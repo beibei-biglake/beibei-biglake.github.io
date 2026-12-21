@@ -12,6 +12,7 @@ import { TopoMinimap } from './minimap.js';
 import { GhostSystem, encodeGhostShareToken, decodeGhostShareToken } from './ghost.js';
 import { MountainSandbox } from './sandbox.js';
 import { SpecialZonesSystem } from './zones.js';
+import { loadOptionalModelSlots } from './model-slots.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -50,6 +51,22 @@ const ui = {
   hud: $('hud'),
   fullmap: $('fullmap-overlay'),
   finish: $('finish-overlay'),
+  switcherOverlay: $('switcher-overlay'),
+  switcherGrid: $('switcher-grid'),
+  btnSwitcher: $('btn-switcher'),
+  btnSwitcherFull: $('btn-switcher-full'),
+  btnSandboxQuick: $('btn-sandbox-quick'),
+  btnHudMore: $('btn-hud-more'),
+  btnSwClose: $('btn-sw-close'),
+  btnSwResume: $('btn-sw-resume'),
+  btnSwRestart: $('btn-sw-restart'),
+  btnSwSandbox: $('btn-sw-sandbox'),
+  hudMiniSpeed: $('hud-mini-speed'),
+  hudMiniDot: $('hud-mini-dot'),
+  hudMiniTrail: $('hud-mini-trail'),
+  hudMiniDrop: $('hud-mini-drop'),
+  hudMiniDist: $('hud-mini-dist'),
+  minimapCanvas: $('minimap-canvas'),
 
   hudTrailDot: $('hud-trail-dot'),
   hudTrailName: $('hud-trail-name'),
@@ -125,26 +142,76 @@ function formatTimeTenths(sec) {
   return `${m}:${s}`;
 }
 
-function createSkyDome() {
+function createSkyDome(sunDir) {
+  const W = 1024, H = 512;
   const c = document.createElement('canvas');
-  c.width = 16; c.height = 256;
+  c.width = W; c.height = H;
   const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0.0, '#1d5fa7');
-  g.addColorStop(0.45, '#68b0eb');
-  g.addColorStop(0.72, '#cce6fb');
-  g.addColorStop(1.0, '#eaf4fc');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, 16, 256);
+
+  // 清冽东北晴空垂直渐变（深天顶蓝 -> 通透冰蓝 -> 柔和雪线白）
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0.0, '#134c91');
+  g.addColorStop(0.24, '#2a77c4');
+  g.addColorStop(0.42, '#69b1ec');
+  g.addColorStop(0.50, '#bce0fb');
+  g.addColorStop(0.56, '#e6f3fc');
+  g.addColorStop(1.0, '#dceaf6');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  // 高空柔光冬日云带（清晰层叠高空卷云与山脊晴空积云）
+  const clouds = [
+    [0.14, 0.37, 130, 22, 0.62], [0.22, 0.41, 95, 16, 0.56], [0.35, 0.33, 150, 20, 0.52],
+    [0.48, 0.39, 120, 18, 0.60], [0.62, 0.35, 160, 24, 0.68], [0.74, 0.41, 110, 17, 0.58],
+    [0.86, 0.36, 140, 22, 0.64], [0.94, 0.42, 88, 15, 0.50], [0.06, 0.42, 95, 16, 0.54],
+    [0.54, 0.29, 115, 15, 0.42], [0.28, 0.43, 85, 14, 0.52], [0.80, 0.30, 125, 16, 0.46],
+  ];
+  for (const [cxF, cyF, rx, ry, alpha] of clouds) {
+    const cx = cxF * W, cy = cyF * H;
+    for (let k = -2; k <= 2; k++) {
+      const px = cx + k * rx * 0.26;
+      const py = cy + Math.sin(k * 1.4) * ry * 0.22;
+      const r = rx * (0.48 - Math.abs(k) * 0.08);
+      const cg = ctx.createRadialGradient(px, py - ry * 0.25, r * 0.08, px, py, r);
+      cg.addColorStop(0, `rgba(255,255,255,${alpha})`);
+      cg.addColorStop(0.55, `rgba(244,250,255,${alpha * 0.55})`);
+      cg.addColorStop(1, 'rgba(232,245,255,0)');
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.scale(1, ry / r * 1.35);
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  // 与主光源方向对齐的冬日暖阳晕环
+  const az = Math.atan2(sunDir.z, sunDir.x);
+  const el = Math.asin(Math.max(-1, Math.min(1, sunDir.y)));
+  const sx = ((az / (Math.PI * 2)) + 1.5) % 1 * W;
+  const sy = (0.5 - el / Math.PI) * H;
+  const sg = ctx.createRadialGradient(sx, sy, 4, sx, sy, 140);
+  sg.addColorStop(0.0, 'rgba(255,252,240,0.95)');
+  sg.addColorStop(0.14, 'rgba(255,246,220,0.55)');
+  sg.addColorStop(0.45, 'rgba(255,236,196,0.16)');
+  sg.addColorStop(1.0, 'rgba(255,236,196,0)');
+  ctx.fillStyle = sg;
+  ctx.fillRect(0, 0, W, H);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.Mesh(
-    new THREE.SphereGeometry(5800, 24, 16),
-    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.BackSide, fog: false, depthWrite: false })
+    new THREE.SphereGeometry(5800, 32, 20),
+    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
   );
 }
 
 const QUALITY_TIERS = [
-  { id: 'high', label: '高画质', dprCap: 1.75, particleScale: 1.0, fogDensity: 0.00031 },
-  { id: 'med', label: '中画质', dprCap: 1.25, particleScale: 0.7, fogDensity: 0.00035 },
-  { id: 'low', label: '省电', dprCap: 1.0, particleScale: 0.45, fogDensity: 0.00044 },
+  { id: 'high', label: '高画质', dprCap: 1.75, particleScale: 1.0, fogDensity: 0.00027, shadows: true },
+  { id: 'med', label: '中画质', dprCap: 1.25, particleScale: 0.72, fogDensity: 0.00031, shadows: true },
+  { id: 'low', label: '省电', dprCap: 1.0, particleScale: 0.45, fogDensity: 0.00040, shadows: false },
 ];
 
 const DIFF_LABELS = {
@@ -165,31 +232,71 @@ async function init() {
     return;
   }
 
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.12;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+  const SUN_DIR = new THREE.Vector3(0.86, 0.34, 0.38).normalize();
+  const SHADOW_EXTENT = 68; // 136m x 136m 玩家周边高精实时阴影盒
+  const SHADOW_MAP_SIZE = 2048;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x9bcdf5);
+  scene.fog = new THREE.FogExp2(0xcbe4fa, 0.00027);
+  scene.add(createSkyDome(SUN_DIR));
+  ui.wrap.appendChild(renderer.domElement);
+
+  // V0.4 暖阳斜射 + 冷蓝天空环境光（拉开压雪面与阴影的冷暖立体反差）
+  scene.add(new THREE.HemisphereLight(0xd7ecff, 0x5c84b5, 0.88));
+  const sunLight = new THREE.DirectionalLight(0xfff1da, 1.82);
+  sunLight.castShadow = true;
+  sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+  sunLight.shadow.camera.left = -SHADOW_EXTENT;
+  sunLight.shadow.camera.right = SHADOW_EXTENT;
+  sunLight.shadow.camera.top = SHADOW_EXTENT;
+  sunLight.shadow.camera.bottom = -SHADOW_EXTENT;
+  sunLight.shadow.camera.near = 10;
+  sunLight.shadow.camera.far = 360;
+  sunLight.shadow.bias = -0.00025;
+  sunLight.shadow.normalBias = 0.025;
+  sunLight.position.copy(SUN_DIR).multiplyScalar(180);
+  scene.add(sunLight);
+  scene.add(sunLight.target);
+
+  const fillLight = new THREE.DirectionalLight(0x88c0fa, 0.40);
+  fillLight.position.set(-1600, 880, -1400);
+  scene.add(fillLight);
+
+  function updateSunFollow(px, py, pz) {
+    const texel = (SHADOW_EXTENT * 2) / SHADOW_MAP_SIZE;
+    const sx = Math.round(px / texel) * texel;
+    const sz = Math.round(pz / texel) * texel;
+    sunLight.target.position.set(sx, py, sz);
+    sunLight.position.set(sx + SUN_DIR.x * 165, py + SUN_DIR.y * 165, sz + SUN_DIR.z * 165);
+    sunLight.target.updateMatrixWorld();
+  }
+
   let qualityIdx = 0;
+  let state = 'sandbox'; // sandbox | swoop | playing | switcher | fullmap | finished
+
+  function syncShadowActive() {
+    const allow = QUALITY_TIERS[qualityIdx].shadows && state !== 'sandbox';
+    sunLight.castShadow = allow;
+  }
+
   function applyQuality(idx) {
     qualityIdx = (idx + QUALITY_TIERS.length) % QUALITY_TIERS.length;
     const q = QUALITY_TIERS[qualityIdx];
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
     renderer.setSize(window.innerWidth, window.innerHeight);
     if (scene?.fog) scene.fog.density = q.fogDensity;
+    syncShadowActive();
     ui.sbQualityBtn.textContent = `画质: ${q.label}`;
     ui.btnQuality.textContent = q.label;
   }
-
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x9bcdf5);
-  scene.fog = new THREE.FogExp2(0xcde5fa, 0.00031);
-  scene.add(createSkyDome());
-  ui.wrap.appendChild(renderer.domElement);
   applyQuality(0);
-
-  scene.add(new THREE.HemisphereLight(0xd9edff, 0x5c82ad, 0.86));
-  const sunLight = new THREE.DirectionalLight(0xfff4df, 1.56);
-  sunLight.position.set(1900, 1350, 2000);
-  scene.add(sunLight);
-  const fillLight = new THREE.DirectionalLight(0x7cb9f8, 0.42);
-  fillLight.position.set(-1600, 850, -1400);
-  scene.add(fillLight);
 
   const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.6, 7200);
 
@@ -202,23 +309,31 @@ async function init() {
   }
 
   ui.hudAttr.textContent = world.manifest.attribution;
-  const sceneAnim = buildBeidahuSceneObjects(scene, world, setProgress);
+  setProgress(76, '探测 Tripo GLB 精模插槽与 2048 实时阴影…');
+  const modelSlots = await loadOptionalModelSlots('./models');
+  const sceneAnim = buildBeidahuSceneObjects(scene, world, setProgress, modelSlots);
 
   setProgress(97, '初始化全山 3D 沙盘、粉雪公园与幽灵车系统...');
   const zones = new SpecialZonesSystem(scene, world);
   const phys = new SkiPhysics(world);
   phys.specialZones = zones;
 
-  const riderVis = new RiderVisuals(scene);
+  const riderVis = new RiderVisuals(scene, modelSlots);
   const ribbon = new TrailRibbon(scene);
-  const spray = new SnowSprayParticles(scene, 360);
+  const spray = new SnowSprayParticles(scene, 420);
   const camRig = new DualCameraRig(camera);
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
   const ghost = new GhostSystem(scene);
 
-  let state = 'sandbox'; // sandbox | swoop | playing | fullmap | finished
   let selectedDropId = 'd14-qingyun';
+  let minimalHud = true;
+  function setMinimalHud(flag) {
+    minimalHud = Boolean(flag);
+    document.body.classList.toggle('hud-minimal', minimalHud);
+    ui.btnHudMore.textContent = minimalHud ? '⚙ 更多' : '✕ 精简';
+  }
+  setMinimalHud(true);
   let selectedMission = world.manifest.missions?.[0] || null;
   let activeMission = null;
   let finishShown = false;
@@ -319,9 +434,11 @@ async function init() {
     }
 
     riderVis.update(phys, world);
+    updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
     ui.sandboxUi.hidden = true;
     ui.finish.hidden = true;
     ui.fullmap.hidden = true;
+    ui.switcherOverlay.hidden = true;
     ui.chalOverlay.hidden = true;
 
     if (mission) {
@@ -335,6 +452,7 @@ async function init() {
       sandbox.exitImmediate();
       camRig.snap(phys);
       state = 'playing';
+      syncShadowActive();
       ui.hud.hidden = false;
       syncTouchUi();
       return;
@@ -342,12 +460,14 @@ async function init() {
 
     // 计算起滑追尾相机落点，平滑俯冲
     const fwdX = Math.sin(phys.heading), fwdZ = Math.cos(phys.heading);
-    const destPos = new THREE.Vector3(phys.pos.x - fwdX * 13, phys.pos.y + 5.8, phys.pos.z - fwdZ * 13);
-    const destLook = new THREE.Vector3(phys.pos.x + fwdX * 18, phys.pos.y + 1.2, phys.pos.z + fwdZ * 18);
+    const destPos = new THREE.Vector3(phys.pos.x - fwdX * 9.5, phys.pos.y + 3.8, phys.pos.z - fwdZ * 9.5);
+    const destLook = new THREE.Vector3(phys.pos.x + fwdX * 22, phys.pos.y + 1.0, phys.pos.z + fwdZ * 22);
     state = 'swoop';
+    syncShadowActive();
     sandbox.swoopTo(destPos, destLook, () => {
       camRig.snap(phys);
       state = 'playing';
+      syncShadowActive();
       ui.hud.hidden = false;
       syncTouchUi();
     });
@@ -355,12 +475,81 @@ async function init() {
 
   function enterSandbox() {
     state = 'sandbox';
+    syncShadowActive();
     ui.hud.hidden = true;
     ui.finish.hidden = true;
     ui.fullmap.hidden = true;
+    ui.switcherOverlay.hidden = true;
     ui.touchLayer.hidden = true;
     ui.sandboxUi.hidden = false;
     sandbox.enter(selectedDropId);
+  }
+
+  // V0.4 滑行中途「重选雪道」暂停浮层
+  function renderSwitcherList() {
+    const activeId = phys.inPowderZone ? 'zone-powder' : phys.currentTrail?.id || selectedDropId;
+    const items = [
+      ...world.featuredTrails.map((t) => ({
+        id: t.id,
+        title: t.name,
+        difficulty: t.isPark ? 'park' : t.difficulty,
+        meta: `${(t.lengthM / 1000).toFixed(2)} km · 落差 ${t.verticalDrop} m`,
+        base: `${t.startLift} → ${t.targetBase}`,
+      })),
+      {
+        id: 'zone-powder',
+        title: '🌲 大顶子山树林粉雪区',
+        difficulty: 'powder',
+        meta: '深粉雪穿林 · 单板浮力优化',
+        base: 'G 索顶门小木屋旁 → 汇回 D14 / D9',
+      },
+    ];
+
+    ui.switcherGrid.innerHTML = '';
+    for (const item of items) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isCur = item.id === activeId;
+      btn.className = `sw-item${isCur ? ' is-current' : ''}`;
+      const dotCls =
+        item.difficulty === 'easy' ? 'level-dot--green'
+        : item.difficulty === 'advanced' ? 'level-dot--black'
+        : item.difficulty === 'powder' ? 'level-dot--powder'
+        : 'level-dot--blue';
+      const pb = ghost.loadPB(item.id);
+      const badgeText = isCur ? '当前所在' : pb ? `👻 ${formatTimeTenths(pb.bestTime)}` : '';
+      btn.innerHTML = `
+        <div class="sw-item__top">
+          <span class="sw-item__title"><span class="level-dot ${dotCls}"></span>${item.title}</span>
+          ${badgeText ? `<span class="sw-item__badge">${badgeText}</span>` : ''}
+        </div>
+        <div class="sw-item__meta">${item.meta}</div>
+        <div class="sw-item__base">${item.base}</div>
+      `;
+      btn.addEventListener('click', () => {
+        selectedDropId = item.id;
+        launchDrop(item.id, null, true);
+      });
+      ui.switcherGrid.appendChild(btn);
+    }
+  }
+
+  function openSwitcher() {
+    if (state !== 'playing') return;
+    state = 'switcher';
+    input.left = input.right = input.up = input.down = input.grab = false;
+    touchState.leftCount = touchState.rightCount = 0;
+    touchState.tuck = touchState.jump = false;
+    renderSwitcherList();
+    ui.switcherOverlay.hidden = false;
+    ui.touchLayer.hidden = true;
+  }
+
+  function closeSwitcher() {
+    if (state !== 'switcher') return;
+    ui.switcherOverlay.hidden = true;
+    state = 'playing';
+    syncTouchUi();
   }
 
   // 检查 URL #g=<Base64URL> 雪友幽灵车短链
@@ -463,8 +652,18 @@ async function init() {
 
   window.addEventListener('keydown', (e) => {
     if (e.code === 'KeyM' && (state === 'playing' || state === 'fullmap')) { e.preventDefault(); toggleFullMap(); return; }
-    if (e.code === 'Escape' && state === 'fullmap') { e.preventDefault(); toggleFullMap(); return; }
+    if (e.code === 'KeyL' && (state === 'playing' || state === 'switcher')) {
+      e.preventDefault();
+      if (state === 'playing') openSwitcher(); else closeSwitcher();
+      return;
+    }
+    if (e.code === 'Escape') {
+      if (state === 'fullmap') { e.preventDefault(); toggleFullMap(); return; }
+      if (state === 'switcher') { e.preventDefault(); closeSwitcher(); return; }
+      if (state === 'playing') { e.preventDefault(); openSwitcher(); return; }
+    }
     if (state !== 'playing') return;
+    if (e.code === 'KeyH') { e.preventDefault(); setMinimalHud(!minimalHud); return; }
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
     if (e.code === 'KeyR') { e.preventDefault(); phys.rewindToLastJunction(); ribbon.clear(); camRig.snap(phys); return; }
     if (e.code === 'KeyT') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
@@ -502,6 +701,17 @@ async function init() {
   });
 
   ui.btnSandbox.addEventListener('click', enterSandbox);
+  ui.btnSandboxQuick.addEventListener('click', enterSandbox);
+  ui.btnSwitcher.addEventListener('click', openSwitcher);
+  ui.btnSwitcherFull.addEventListener('click', openSwitcher);
+  ui.btnHudMore.addEventListener('click', () => setMinimalHud(!minimalHud));
+  ui.btnSwClose.addEventListener('click', closeSwitcher);
+  ui.btnSwResume.addEventListener('click', closeSwitcher);
+  ui.btnSwRestart.addEventListener('click', () => launchDrop(selectedDropId, activeMission, true));
+  ui.btnSwSandbox.addEventListener('click', enterSandbox);
+  ui.minimapCanvas.addEventListener('click', () => {
+    if (minimalHud && state === 'playing') toggleFullMap();
+  });
   ui.btnCam.addEventListener('click', toggleCamera);
   ui.btnBoardToggle.addEventListener('click', toggleBoard);
   ui.btnRewind.addEventListener('click', () => { phys.rewindToLastJunction(); ribbon.clear(); camRig.snap(phys); });
@@ -575,9 +785,13 @@ async function init() {
   // 自动化全量验收探针
   window.__BEIDAHU_SIM__ = {
     getStatus: () => ({
-      version: world.manifest.version,
+      version: '0.4.0',
+      dataVersion: world.manifest.version,
       state,
       quality: QUALITY_TIERS[qualityIdx].id,
+      minimalHud,
+      shadowsEnabled: Boolean(renderer.shadowMap.enabled && sunLight.castShadow),
+      loadedModels: modelSlots.loadedNames,
       touchVisible: !ui.touchLayer.hidden,
       activeTrailId: phys.activeTrail.id,
       activeTrailName: phys.activeTrail.name,
@@ -591,6 +805,20 @@ async function init() {
       triangles: renderer.info.render.triangles,
       pos: [Math.round(phys.pos.x), Math.round(phys.pos.y), Math.round(phys.pos.z)],
     }),
+    openSwitcher: () => {
+      openSwitcher();
+      renderer.render(scene, camera);
+      return state === 'switcher';
+    },
+    closeSwitcher: () => {
+      closeSwitcher();
+      renderer.render(scene, camera);
+      return state === 'playing';
+    },
+    setMinimalHud: (flag) => {
+      setMinimalHud(flag);
+      return minimalHud;
+    },
     openSandbox: (selectId = 'd14-qingyun') => {
       selectedDropId = selectId;
       enterSandbox();
@@ -599,7 +827,7 @@ async function init() {
       return true;
     },
     inspectDrop: (dropId, distM = 80, opts = {}) => {
-      const { camMode = 'chase', board = 'snowboard', forceTouch = false, challenger = false } = opts;
+      const { camMode = 'chase', board = 'snowboard', forceTouch = false, challenger = false, carveSteps = 22 } = opts;
       touchMode = forceTouch ? 'on' : 'off';
       phys.setBoardType(board);
       riderVis.setBoardType(board);
@@ -622,24 +850,27 @@ async function init() {
       if (dropId !== 'zone-powder') {
         const tr = world.trails.find((t) => t.id === dropId) || world.heroTrail;
         const pts = tr.points;
-        let acc = 0;
+        let accD = 0;
         for (let i = 1; i < pts.length; i++) {
           const a = pts[i - 1], b = pts[i];
           const seg = Math.hypot(b[0] - a[0], b[2] - a[2]);
-          if (acc + seg >= distM || i === pts.length - 1) {
+          if (accD + seg >= distM || i === pts.length - 1) {
             const yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
-            phys.spawnAt(a[0], a[2], yaw, 12.5);
+            phys.spawnAt(a[0], a[2], yaw, 13.8);
             phys.elapsedSec = distM / 15.0 + 0.6;
             phys.runDistanceM = distM;
             break;
           }
-          acc += seg;
+          accD += seg;
         }
       }
-      for (let s = 0; s < 12; s++) {
-        phys.step(1 / 60, { left: s > 6, right: false, up: false, down: false, jump: false, grab: false });
+      for (let s = 0; s < carveSteps; s++) {
+        const doLeft = s >= Math.floor(carveSteps * 0.45);
+        phys.step(1 / 60, { left: doLeft, right: false, up: false, down: false, jump: false, grab: false });
         ribbon.update(phys);
+        spray.update(1 / 60, phys, 1.0);
       }
+      updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
       ghost.update(0.05, phys, phys.runDistanceM);
       camRig.mode = camMode;
       camRig.snap(phys);
@@ -657,9 +888,13 @@ async function init() {
   let acc = 0, lastTs = performance.now(), hudAcc = 0, elapsedAnim = 0;
 
   function updateHud() {
-    ui.hudSpeed.textContent = String(Math.round(phys.speed * 3.6));
+    const spdKmh = Math.round(phys.speed * 3.6);
+    const dropM = Math.round(phys.verticalDrop);
+    ui.hudSpeed.textContent = String(spdKmh);
+    ui.hudMiniSpeed.textContent = String(spdKmh);
     ui.hudElev.textContent = `${Math.round(phys.pos.y)} m`;
-    ui.hudDrop.textContent = `${Math.round(phys.verticalDrop)} m`;
+    ui.hudDrop.textContent = `${dropM} m`;
+    ui.hudMiniDrop.textContent = `↓ -${dropM} m`;
     ui.hudTime.textContent = formatTime(phys.elapsedSec);
 
     if (phys.crashTimer > 0) ui.hudStance.textContent = '摔倒起身';
@@ -676,7 +911,9 @@ async function init() {
 
     const tr = phys.currentTrail;
     if (tr) {
+      const displayName = phys.inPowderZone ? '🌲 树林粉雪区' : tr.name;
       ui.hudTrailName.textContent = phys.inPowderZone ? '🌲 大顶子山树林粉雪区' : tr.name;
+      ui.hudMiniTrail.textContent = displayName;
       ui.hudTrailDest.textContent = `去向：${phys.inPowderZone ? '自然汇回 D14 / D9' : tr.targetBase}`;
       const dotCls = phys.inPowderZone
         ? 'level-dot--powder'
@@ -686,11 +923,14 @@ async function init() {
         ? 'level-dot--black'
         : 'level-dot--blue';
       ui.hudTrailDot.className = `level-dot ${dotCls}`;
+      ui.hudMiniDot.className = `level-dot ${dotCls}`;
     }
 
     const endPt = phys.activeTrail.points[phys.activeTrail.points.length - 1];
     const distToEnd = Math.hypot(phys.pos.x - endPt[0], phys.pos.z - endPt[2]);
-    ui.hudDistLeft.textContent = distToEnd >= 1000 ? `距终点 ${(distToEnd / 1000).toFixed(2)} km` : `距终点 ${Math.round(distToEnd)} m`;
+    const distLabel = distToEnd >= 1000 ? `${(distToEnd / 1000).toFixed(2)} km` : `${Math.round(distToEnd)} m`;
+    ui.hudDistLeft.textContent = `距终点 ${distLabel}`;
+    ui.hudMiniDist.textContent = distLabel;
 
     ui.hudPowderBadge.hidden = !phys.inPowderZone;
     ui.hudTrickScore.hidden = zones.trickScore <= 0 && !phys.activeTrail.isPark;
@@ -806,6 +1046,7 @@ async function init() {
         acc -= FIXED_DT;
       }
       riderVis.update(phys, world);
+      updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
       ribbon.update(phys);
       spray.update(rawDt, phys, QUALITY_TIERS[qualityIdx].particleScale);
       ghost.update(rawDt, phys, phys.runDistanceM);
