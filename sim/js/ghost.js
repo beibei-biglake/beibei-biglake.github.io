@@ -1,44 +1,130 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
- * 历史最佳「幽灵车（Ghost）」录制、localStorage 持久化、同屏半透明发光回放与实时秒差计算
+ * V0.3 双幽灵车系统 + 纯静态 #g=<Base64URL> 短链挑战分享编解码器
+ * - 青色发光幽灵车：自己本地 localStorage 历史最佳（PB）
+ * - 金橙色发光幽灵车：通过 #g=... 短链点开加载的「雪友挑战幽灵车」
  */
 
 const STORAGE_PREFIX = 'beibei_beidahu_pb_v2_';
+
+function bytesToBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlToBytes(str) {
+  const b64 = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/**
+ * 将一次完赛编码为紧凑 #g=<Base64URL> 短链（均匀抽样 36 点，0.5m 差分量化，总长约 260–420 字符）
+ */
+export function encodeGhostShareToken({ trailId, boardType, elapsedSec, maxSpeedKmh, nick = '雪友', samples }) {
+  if (!samples || samples.length < 2) return null;
+  const N = 36;
+  const startX = samples[0][2], startZ = samples[0][4];
+  const deltas = [];
+  let prevQx = 0, prevQz = 0;
+  for (let i = 0; i < N; i++) {
+    const idx = Math.min(samples.length - 1, Math.round((i / (N - 1)) * (samples.length - 1)));
+    const qx = Math.round((samples[idx][2] - startX) * 2); // 0.5m 精度
+    const qz = Math.round((samples[idx][4] - startZ) * 2);
+    deltas.push(qx - prevQx, qz - prevQz);
+    prevQx = qx; prevQz = qz;
+  }
+  const payload = {
+    v: 1,
+    t: trailId,
+    b: boardType === 'ski' ? 1 : 0,
+    ms: Math.round(elapsedSec * 1000),
+    k: Math.round(maxSpeedKmh),
+    n: String(nick || '雪友').slice(0, 6),
+    s: [Math.round(startX), Math.round(startZ)],
+    p: deltas,
+  };
+  const bytes = new TextEncoder().encode(JSON.stringify(payload));
+  return bytesToBase64Url(bytes);
+}
+
+/**
+ * 解码 URL #g=<Base64URL> 为可直接同屏渲染的挑战者幽灵车数据
+ */
+export function decodeGhostShareToken(token, world) {
+  try {
+    const jsonStr = new TextDecoder().decode(base64UrlToBytes(token));
+    const d = JSON.parse(jsonStr);
+    if (!d || d.v !== 1 || !d.t || !Array.isArray(d.p) || d.p.length < 4) return null;
+    const totalSec = (d.ms || 60000) / 1000;
+    const count = Math.floor(d.p.length / 2);
+    const sx = d.s?.[0] ?? 0, sz = d.s?.[1] ?? 0;
+    const samples = [];
+    let qx = 0, qz = 0, accDist = 0;
+    for (let i = 0; i < count; i++) {
+      qx += d.p[i * 2];
+      qz += d.p[i * 2 + 1];
+      const wx = sx + qx * 0.5;
+      const wz = sz + qz * 0.5;
+      const wy = world.getHeight(wx, wz);
+      if (i > 0) {
+        const prev = samples[i - 1];
+        accDist += Math.hypot(wx - prev[2], wz - prev[4]);
+      }
+      const t = (i / Math.max(1, count - 1)) * totalSec;
+      samples.push([+t.toFixed(2), Math.round(accDist), +wx.toFixed(1), +wy.toFixed(1), +wz.toFixed(1), 0, 0]);
+    }
+    // 补算朝向角
+    for (let i = 0; i < samples.length; i++) {
+      const a = samples[i], b = samples[Math.min(samples.length - 1, i + 1)];
+      a[5] = +Math.atan2(b[2] - a[2], b[4] - a[4]).toFixed(2);
+    }
+    return {
+      trailId: d.t,
+      boardType: d.b === 1 ? 'ski' : 'snowboard',
+      bestTime: totalSec,
+      maxSpeedKmh: d.k || 50,
+      nick: d.n || '雪友',
+      isChallenger: true,
+      samples,
+    };
+  } catch {
+    return null;
+  }
+}
 
 export class GhostSystem {
   constructor(scene) {
     this.scene = scene;
     this.recordTimer = 0;
-    this.recording = []; // [[t, distM, x, y, z, heading, lean], ...]
-    this.pbData = null;  // { trailId, bestTime, maxSpeedKmh, boardType, samples: [...] }
+    this.recording = [];
+    this.pbData = null;
+    this.challengerData = null; // 来自 #g= 分享短链的雪友挑战者
     this.activeTrailId = null;
 
-    // 半透明发光青色幽灵车 3D 模型
-    this.mesh = this._createGhostMesh();
-    this.mesh.visible = false;
-    scene.add(this.mesh);
+    this.pbMesh = this._createGhostMesh(0x22d3ee, 0xa5f3fc, 0x38bdf8);
+    this.pbMesh.visible = false;
+    scene.add(this.pbMesh);
+
+    this.challengerMesh = this._createGhostMesh(0xf59e0b, 0xfef08a, 0xf97316);
+    this.challengerMesh.visible = false;
+    scene.add(this.challengerMesh);
 
     this.ghostPos = new THREE.Vector3();
     this.ghostVisible = false;
-    this.splitDeltaSec = null; // 负数=领先 PB，正数=落后 PB
+    this.ghostLabel = '幽灵';
+    this.splitDeltaSec = null;
+    this.isChallengerActive = false;
   }
 
-  _createGhostMesh() {
+  _createGhostMesh(bodyCol, wireCol, ringCol) {
     const g = new THREE.Group();
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0x22d3ee,
-      transparent: true,
-      opacity: 0.48,
-      depthWrite: false,
-    });
-    const wireMat = new THREE.MeshBasicMaterial({
-      color: 0xa5f3fc,
-      transparent: true,
-      opacity: 0.72,
-      wireframe: true,
-    });
-
+    const mat = new THREE.MeshBasicMaterial({ color: bodyCol, transparent: true, opacity: 0.5, depthWrite: false });
+    const wireMat = new THREE.MeshBasicMaterial({ color: wireCol, transparent: true, opacity: 0.78, wireframe: true });
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.88, 0.44), mat);
     torso.position.y = 1.25;
     const legs = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.72, 0.38), mat);
@@ -48,17 +134,19 @@ export class GhostSystem {
     const board = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.1, 2.0), wireMat);
     board.position.y = 0.1;
 
-    // 底部青色光环方便远距离辨识幽灵车位置
-    const ringGeo = new THREE.RingGeometry(0.95, 1.35, 20);
+    const ringGeo = new THREE.RingGeometry(0.95, 1.4, 20);
     ringGeo.rotateX(-Math.PI / 2);
     const ring = new THREE.Mesh(
       ringGeo,
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false })
+      new THREE.MeshBasicMaterial({ color: ringCol, transparent: true, opacity: 0.68, side: THREE.DoubleSide, depthWrite: false })
     );
     ring.position.y = 0.12;
-
     g.add(torso, legs, head, board, ring);
     return g;
+  }
+
+  setChallenger(challengerObj) {
+    this.challengerData = challengerObj;
   }
 
   getAllPBs() {
@@ -89,15 +177,38 @@ export class GhostSystem {
     this.recordTimer = 0;
     this.pbData = this.loadPB(trailId);
     this.splitDeltaSec = null;
-    this.ghostVisible = Boolean(this.pbData && this.pbData.samples && this.pbData.samples.length >= 2);
-    this.mesh.visible = this.ghostVisible;
+
+    const useChallenger = Boolean(this.challengerData && this.challengerData.trailId === trailId);
+    this.isChallengerActive = useChallenger;
+    this.ghostLabel = useChallenger ? this.challengerData.nick || '雪友' : '幽灵';
+
+    this.pbMesh.visible = Boolean(this.pbData && this.pbData.samples?.length >= 2);
+    this.challengerMesh.visible = useChallenger;
+    this.ghostVisible = this.pbMesh.visible || this.challengerMesh.visible;
   }
 
-  /**
-   * 录制当前帧样本，并按当前时间插值驱动同屏幽灵车与计算领先/落后秒差
-   */
+  _updateOneGhost(mesh, data, tNow, outPos) {
+    const samples = data.samples;
+    const last = samples[samples.length - 1];
+    if (tNow >= last[0]) {
+      outPos.set(last[2], last[3], last[4]);
+      mesh.position.copy(outPos);
+      mesh.rotation.set(0, last[5], last[6]);
+      return;
+    }
+    let lo = 0, hi = samples.length - 1;
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1;
+      if (samples[mid][0] <= tNow) lo = mid; else hi = mid;
+    }
+    const a = samples[lo], b = samples[hi];
+    const f = b[0] > a[0] ? Math.max(0, Math.min(1, (tNow - a[0]) / (b[0] - a[0]))) : 0;
+    outPos.set(a[2] + (b[2] - a[2]) * f, a[3] + (b[3] - a[3]) * f, a[4] + (b[4] - a[4]) * f);
+    mesh.position.copy(outPos);
+    mesh.rotation.set(0, a[5] + (b[5] - a[5]) * f, a[6] + (b[6] - a[6]) * f);
+  }
+
   update(dt, phys, progressDistM) {
-    // 1. 每 0.25s 录制一条精简压缩样本
     this.recordTimer += dt;
     if (this.recordTimer >= 0.25 && !phys.finished) {
       this.recordTimer = 0;
@@ -114,46 +225,31 @@ export class GhostSystem {
       }
     }
 
-    // 2. 驱动历史最佳幽灵车同屏回放
-    if (!this.pbData || !this.pbData.samples || this.pbData.samples.length < 2) {
-      this.mesh.visible = false;
-      this.ghostVisible = false;
-      this.splitDeltaSec = null;
-      return;
-    }
+    const tmp = new THREE.Vector3();
+    let primaryRef = null;
 
-    const samples = this.pbData.samples;
-    const tNow = phys.elapsedSec;
-    const last = samples[samples.length - 1];
-    if (tNow >= last[0]) {
-      this.ghostPos.set(last[2], last[3], last[4]);
-      this.mesh.position.copy(this.ghostPos);
-      this.mesh.rotation.set(0, last[5], last[6]);
-      this.mesh.visible = true;
-      this.ghostVisible = true;
-    } else {
-      // 二分查找当前时间区间并线性插值
-      let lo = 0, hi = samples.length - 1;
-      while (lo + 1 < hi) {
-        const mid = (lo + hi) >> 1;
-        if (samples[mid][0] <= tNow) lo = mid;
-        else hi = mid;
+    if (this.pbData && this.pbData.samples?.length >= 2) {
+      this.pbMesh.visible = true;
+      this._updateOneGhost(this.pbMesh, this.pbData, phys.elapsedSec, tmp);
+      if (!this.isChallengerActive) {
+        this.ghostPos.copy(tmp);
+        primaryRef = this.pbData;
       }
-      const a = samples[lo], b = samples[hi];
-      const f = b[0] > a[0] ? Math.max(0, Math.min(1, (tNow - a[0]) / (b[0] - a[0]))) : 0;
-      this.ghostPos.set(
-        a[2] + (b[2] - a[2]) * f,
-        a[3] + (b[3] - a[3]) * f,
-        a[4] + (b[4] - a[4]) * f
-      );
-      this.mesh.position.copy(this.ghostPos);
-      this.mesh.rotation.set(0, a[5] + (b[5] - a[5]) * f, a[6] + (b[6] - a[6]) * f);
-      this.mesh.visible = true;
-      this.ghostVisible = true;
+    } else {
+      this.pbMesh.visible = false;
     }
 
-    // 3. 按相同滑行距离反查幽灵车用时，得出实时领先/落后秒差
-    if (progressDistM > 30) {
+    if (this.isChallengerActive && this.challengerData?.samples?.length >= 2) {
+      this.challengerMesh.visible = true;
+      this._updateOneGhost(this.challengerMesh, this.challengerData, phys.elapsedSec, this.ghostPos);
+      primaryRef = this.challengerData;
+    } else {
+      this.challengerMesh.visible = false;
+    }
+
+    this.ghostVisible = Boolean(primaryRef);
+    if (primaryRef && progressDistM > 30) {
+      const samples = primaryRef.samples;
       let refTime = null;
       for (let i = 1; i < samples.length; i++) {
         if (samples[i][1] >= progressDistM) {
@@ -164,20 +260,14 @@ export class GhostSystem {
           break;
         }
       }
-      if (refTime !== null) {
-        this.splitDeltaSec = tNow - refTime; // <0 领先，>0 落后
-      }
+      if (refTime !== null) this.splitDeltaSec = phys.elapsedSec - refTime;
     }
   }
 
-  /**
-   * 冲线后比对并持久化个人最佳（PB）轨迹
-   */
   finishRun(phys, progressDistM) {
-    if (!this.activeTrailId || phys.elapsedSec < 5) {
-      return { isNewPB: false, prevBest: this.pbData?.bestTime ?? null, deltaSec: null };
+    if (!this.activeTrailId || phys.elapsedSec < 4) {
+      return { isNewPB: false, prevBest: this.pbData?.bestTime ?? null, deltaSec: null, shareToken: null };
     }
-    // 补录终点最后一帧
     this.recording.push([
       +phys.elapsedSec.toFixed(2),
       Math.round(progressDistM),
@@ -207,40 +297,35 @@ export class GhostSystem {
       } catch {}
     }
 
-    return { isNewPB, prevBest, deltaSec };
+    const shareToken = encodeGhostShareToken({
+      trailId: this.activeTrailId,
+      boardType: phys.boardType,
+      elapsedSec: phys.elapsedSec,
+      maxSpeedKmh: phys.maxSpeedReached * 3.6,
+      nick: '雪友',
+      samples: this.recording,
+    });
+
+    return { isNewPB, prevBest, deltaSec, shareToken };
   }
 
-  /**
-   * 注入演示或测试用 PB 轨迹（供实机自动化验收验证幽灵车渲染与秒差）
-   */
   seedDemoPBFromTrail(trail) {
     if (!trail || !trail.points || trail.points.length < 4) return false;
     const samples = [];
     let accDist = 0;
-    const avgSpd = 15.0; // 54 km/h 基准领滑速度
+    const avgSpd = 15.0;
     for (let i = 0; i < trail.points.length; i++) {
       const p = trail.points[i];
-      if (i > 0) {
-        accDist += Math.hypot(p[0] - trail.points[i - 1][0], p[2] - trail.points[i - 1][2]);
-      }
+      if (i > 0) accDist += Math.hypot(p[0] - trail.points[i - 1][0], p[2] - trail.points[i - 1][2]);
       const nxt = trail.points[Math.min(trail.points.length - 1, i + 1)];
       const yaw = Math.atan2(nxt[0] - p[0], nxt[2] - p[2]);
       samples.push([+(accDist / avgSpd).toFixed(2), Math.round(accDist), p[0], p[1], p[2], +yaw.toFixed(2), 0]);
     }
-    const payload = {
-      trailId: trail.id,
-      bestTime: samples[samples.length - 1][0],
-      maxSpeedKmh: 62,
-      boardType: 'snowboard',
-      savedAt: 'demo',
-      samples,
-    };
-    try {
-      localStorage.setItem(STORAGE_PREFIX + trail.id, JSON.stringify(payload));
-    } catch {}
+    const payload = { trailId: trail.id, bestTime: samples[samples.length - 1][0], maxSpeedKmh: 62, boardType: 'snowboard', samples };
+    try { localStorage.setItem(STORAGE_PREFIX + trail.id, JSON.stringify(payload)); } catch {}
     this.pbData = payload;
+    this.pbMesh.visible = true;
     this.ghostVisible = true;
-    this.mesh.visible = true;
     return true;
   }
 }

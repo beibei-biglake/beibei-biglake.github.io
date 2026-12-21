@@ -1,5 +1,5 @@
 {
-  "version": "0.2.0",
+  "version": "0.3.0",
   "resort": "北大湖滑雪度假区",
   "heroTrailId": "d14-qingyun",
   "featuredTrailIds": [
@@ -8,7 +8,12 @@
     "d16-beimei",
     "d9-jiuhao",
     "h6-gangliang",
-    "xingguang"
+    "xingguang",
+    "h18-nanlou",
+    "yangguang",
+    "d13-shandian",
+    "d26-mvalley",
+    "zone-park"
   ],
   "demSource": "terrarium-z14 (z=14) -> 2049x2049 RG16 (4.0m/texel)",
   "worldSizeM": 8192,
@@ -21,36 +26,37 @@
     43.4125,
     126.6175
   ],
-  "treeCount": 13500,
-  "trailCount": 70,
+  "treeCount": 14000,
+  "trailCount": 71,
+  "featuredCount": 11,
   "liftCount": 19,
   "peaks": [
     {
       "name": "南楼山 1404.8m",
       "x": 2974.1,
-      "y": 1388.4,
+      "y": 1386.8,
       "z": 71.3,
       "elev": 1405
     },
     {
-      "name": "大顶子山 1200m",
-      "x": -881.8,
-      "y": 1214.3,
-      "z": 1561.1,
-      "elev": 1214
+      "name": "中部峰区 1211m",
+      "x": 226.4,
+      "y": 818.1,
+      "z": 1000.2,
+      "elev": 1211
     },
     {
-      "name": "顶门驿站 (G/M索)",
-      "x": -1043.2,
-      "y": 1207.1,
-      "z": 1433.6,
+      "name": "大顶子山 1200m / 顶门",
+      "x": -1027,
+      "y": 1208.4,
+      "z": 1455.8,
       "elev": 1207
     }
   ],
   "baseAreas": [
     {
       "id": "base-1",
-      "name": "Base-1 奥体中心 (G/E/C索)",
+      "name": "Base-1 奥体中心 (C/E/G索)",
       "x": -283,
       "y": 532.2,
       "z": -533.4
@@ -59,19 +65,19 @@
       "id": "base-2",
       "name": "Base-2 北美时光 (H/K索)",
       "x": -727.8,
-      "y": 521.8,
+      "y": 522.7,
       "z": -789
     },
     {
       "id": "base-3",
-      "name": "Base-3 J索酒店群",
+      "name": "Base-3 南侧酒店 (J索)",
       "x": -1261.5,
       "y": 506.2,
       "z": -1222.5
     },
     {
       "id": "base-4",
-      "name": "Base-4 M索山谷",
+      "name": "Base-4 远端山谷 (M索)",
       "x": -2401.7,
       "y": 524.3,
       "z": -466.8
@@ -82,29 +88,186 @@
       "id": "summit-chalet",
       "name": "大顶子山顶门小木屋",
       "x": -1018.9,
-      "y": 1208.4,
+      "y": 1208.5,
       "z": 1455.8
     },
     {
       "id": "nanlou-deck",
       "name": "南楼山 1404.8m 顶峰观景台",
       "x": 2974.1,
-      "y": 1388.4,
+      "y": 1386.8,
       "z": 71.3
     },
     {
       "id": "olympic-lodge",
       "name": "奥体中心滑雪综合服务中心",
       "x": -226.4,
-      "y": 532.2,
+      "y": 532.3,
       "z": -600.1
     },
     {
       "id": "beimei-village",
       "name": "北美时光度假小镇",
       "x": -703.5,
-      "y": 519,
+      "y": 520.3,
       "z": -811.3
+    }
+  ],
+  "powderZone": {
+    "id": "zone-powder",
+    "name": "🌲 大顶子山树林粉雪区",
+    "center": [
+      -913.8,
+      1120.6,
+      1189.1
+    ],
+    "start": [
+      -946.1,
+      1198.5,
+      1366.9
+    ],
+    "radiusX": 165,
+    "radiusZ": 210,
+    "yaw": 2.9616492973489463
+  },
+  "parkZone": {
+    "id": "zone-park",
+    "name": "⚡ 奥体轻量地形公园",
+    "trailId": "zone-park",
+    "start": [
+      -89,
+      586.24,
+      -11.1
+    ],
+    "end": [
+      -153.6,
+      550.36,
+      -300
+    ],
+    "yaw": -2.922,
+    "features": [
+      {
+        "type": "jump",
+        "size": "S",
+        "label": "小跳台 S (18°)",
+        "height": 1.4,
+        "length": 6.5,
+        "width": 7.5,
+        "boostVel": 7.2,
+        "x": -99.5,
+        "y": 581.21,
+        "z": -57.9,
+        "yaw": -2.922
+      },
+      {
+        "type": "box",
+        "style": "flat",
+        "label": "平直宽箱 Flat Box",
+        "height": 0.55,
+        "length": 10.5,
+        "width": 2.3,
+        "x": -110.8,
+        "y": 573.87,
+        "z": -108.7,
+        "yaw": -2.922
+      },
+      {
+        "type": "jump",
+        "size": "M",
+        "label": "中跳台 M (22°)",
+        "height": 2.2,
+        "length": 8.5,
+        "width": 8.5,
+        "boostVel": 9.2,
+        "x": -122.2,
+        "y": 567.26,
+        "z": -159.4,
+        "yaw": -2.922
+      },
+      {
+        "type": "box",
+        "style": "rainbow",
+        "label": "彩虹弧箱 Rainbow Box",
+        "height": 1.15,
+        "length": 12,
+        "width": 2.1,
+        "x": -133.1,
+        "y": 560.91,
+        "z": -208.2,
+        "yaw": -2.922
+      },
+      {
+        "type": "jump",
+        "size": "L",
+        "label": "大跳台 L (26°)",
+        "height": 3,
+        "length": 10.5,
+        "width": 9.5,
+        "boostVel": 11.4,
+        "x": -143.1,
+        "y": 555.08,
+        "z": -253.1,
+        "yaw": -2.922
+      }
+    ]
+  },
+  "missions": [
+    {
+      "id": "mission-aoti",
+      "name": "青云切逍遥回奥体",
+      "stars": "进阶必练 ★★☆",
+      "startTrailId": "d14-qingyun",
+      "highlightTrailIds": [
+        "d14-qingyun",
+        "d15-xiaoyao"
+      ],
+      "targetTrailId": "d15-xiaoyao",
+      "targetBaseKeyword": "Base-1",
+      "routeCue": "顶门 D14 → J1 直行避开 D9 → J3 右切 D15 逍遥大道 → 奥体大厅",
+      "offRouteHint": "你已偏离「青云切逍遥」路线！想回奥体中心大厅，按 R 可退回上一岔口切入 D15 逍遥绿道。"
+    },
+    {
+      "id": "mission-rime",
+      "name": "南楼雾凇岗梁连滑",
+      "stars": "风景观光 ★★☆",
+      "startTrailId": "h6-gangliang",
+      "highlightTrailIds": [
+        "h6-gangliang",
+        "yangguang",
+        "xingguang"
+      ],
+      "targetTrailId": "h6-gangliang",
+      "targetBaseKeyword": "Base-1",
+      "routeCue": "D索南楼观景台 → H6 岗梁道赏雾凇山脊 → 顺接阳光/星光回奥体",
+      "offRouteHint": "已偏离南楼回厅主线，注意前方片区切换路牌，按 R 可秒回上一岔口。"
+    },
+    {
+      "id": "mission-d9",
+      "name": "顶门挑战 D9 九号道",
+      "stars": "高手硬核 ★★★",
+      "startTrailId": "d14-qingyun",
+      "highlightTrailIds": [
+        "d14-qingyun",
+        "d9-jiuhao"
+      ],
+      "targetTrailId": "d9-jiuhao",
+      "targetBaseKeyword": "Base-1",
+      "routeCue": "顶门 D14 起滑 → J1 主动右切 D9 九号道（黑）→ 高速控速直冲 G索",
+      "offRouteHint": "错过 J1 右侧 D9 黑道入口！按 R 秒退回 J1 岔口，体验 30° 真实硬核陡坡！"
+    },
+    {
+      "id": "mission-beimei",
+      "name": "北美时光 vs M索防走错",
+      "stars": "认路实战 ★★★",
+      "startTrailId": "d14-qingyun",
+      "highlightTrailIds": [
+        "d14-qingyun",
+        "d16-beimei"
+      ],
+      "targetTrailId": "d16-beimei",
+      "targetBaseKeyword": "Base-2",
+      "routeCue": "顶门 D14 → J3 枢纽严防左切 D26(M索) → J4 左切 D16 → 北美时光",
+      "offRouteHint": "📍 踩坑体验！拐进 D26 会滑入 Base-4 M索远端山谷（无法平滑回大厅），按 R 秒退回 J3！"
     }
   ],
   "attribution": "Terrain: AWS Terrain Tiles z14 (Terrarium) · Trails & Lifts: © OpenStreetMap contributors / OpenSkiMap (ODbL)"

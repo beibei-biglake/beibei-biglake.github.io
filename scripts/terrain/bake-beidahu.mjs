@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * 北大湖全山高精 3D 地形、法线阴影与 6 大核心招牌道离线烘焙脚本（V0.2 · 零第三方依赖，Node >= 18）
- * 覆盖 6 条全线精修雪道：D14 青云大道、D15 逍遥大道、D16(含D17)、D9 九号道、H6 岗梁道、星光大道
+ * 北大湖全山高精 3D 地形、法线阴影、10 大精修主干道、树林粉雪区与奥体地形公园离线烘焙脚本（V0.3）
  * 输出：data/sim/beidahu/（manifest.json, heightmap.png, normalmap.png, splatmap.png, trails.json, lifts.json, trees.bin）
  */
 import { mkdirSync, readFileSync, writeFileSync, statSync, existsSync } from 'node:fs';
@@ -100,13 +99,13 @@ function valueNoise2D(x, z) {
   return (a + (b - a) * ux) * (1 - uz) + (c + (d - c) * ux) * uz;
 }
 function ridgeFbm(x, z) {
-  let amp = 1.0, freq = 1 / 88, sum = 0, norm = 0;
+  let amp = 1.0, freq = 1 / 84, sum = 0, norm = 0;
   for (let o = 0; o < 3; o++) {
     const n = 1 - Math.abs(valueNoise2D(x * freq, z * freq) * 2 - 1);
     sum += n * n * amp;
     norm += amp;
     amp *= 0.48;
-    freq *= 2.18;
+    freq *= 2.2;
   }
   return sum / norm - 0.5;
 }
@@ -138,8 +137,8 @@ function sampleGrid(grid, x, z) {
   );
 }
 
-// 3. 解析 OSM 雪道并定义 V0.2 的 6 大核心招牌道
-console.log('3/7 解析全山 OSM 雪道与 6 条核心招牌道...');
+// 3. 解析 OSM 雪道并定义 V0.3 的 10 条全线精修主干道 + 奥体地形公园专属走廊
+console.log('3/7 解析全山 OSM 雪道与 10 条核心精修主干道...');
 const osm = JSON.parse(readFileSync(path.join(CACHE_DIR, 'osm-beidahu.json'), 'utf8'));
 const nodeMap = new Map();
 const wayMap = new Map();
@@ -150,89 +149,72 @@ for (const el of osm.elements) {
 
 const FEATURED_SPECS = [
   {
-    id: 'd14-qingyun',
-    wayIds: [1245451204, 917201349],
-    name: 'D14 青云大道',
-    code: 'D14',
-    difficulty: 'intermediate',
-    halfWidth: 27,
-    startLift: 'G索 / M索 顶门',
-    targetBase: 'Base-1 · 奥体中心(G索下站)',
-    tagline: '北大湖头号名片，贯穿 6 大核心岔口，可无缝切 D9/D15/D16',
-    finishElevM: 558,
-    minSlopeFrac: 0.095,
+    id: 'd14-qingyun', wayIds: [1245451204, 917201349], name: 'D14 青云大道', code: 'D14',
+    difficulty: 'intermediate', halfWidth: 27, startLift: 'G索 / M索 顶门',
+    targetBase: 'Base-1 · 奥体中心(G索下站)', finishElevM: 558, minSlopeFrac: 0.095,
+    tagline: '北大湖头号主干道，贯穿 6 大核心岔口，可无缝切 D9/D15/D16',
   },
   {
-    id: 'd15-xiaoyao',
-    wayIds: [917201356],
-    name: 'D15 逍遥大道',
-    code: 'D15',
-    difficulty: 'easy',
-    halfWidth: 24,
-    startLift: 'H索上站 / 青云中段',
-    targetBase: 'Base-1 · 奥体中心 / 北美时光',
-    tagline: '林间平缓绿道，从青云中途安全切回奥体大厅的经典退路',
-    finishElevM: 678,
-    minSlopeFrac: 0.065,
+    id: 'd15-xiaoyao', wayIds: [917201356], name: 'D15 逍遥大道', code: 'D15',
+    difficulty: 'easy', halfWidth: 24, startLift: 'D14 中段 / H索',
+    targetBase: 'Base-1 · 奥体中心 / 北美时光', finishElevM: 678, minSlopeFrac: 0.065,
+    tagline: '林间平缓退路，从青云中途切进来可稳稳滑回奥体大厅',
   },
   {
-    id: 'd16-beimei',
-    wayIds: [917201362],
-    name: 'D16 北美大道',
-    code: 'D16',
-    difficulty: 'intermediate',
-    halfWidth: 25,
-    startLift: 'H索上站 / 青云J4枢纽',
-    targetBase: 'Base-2 · 北美时光(H/K索)',
-    tagline: '直抵北美时光酒店群，中下段右切 D17 回 H索、直下往 J索',
-    finishElevM: 555,
-    minSlopeFrac: 0.08,
+    id: 'd16-beimei', wayIds: [917201362], name: 'D16 北美大道', code: 'D16',
+    difficulty: 'intermediate', halfWidth: 25, startLift: 'H索上站 / 青云J4枢纽',
+    targetBase: 'Base-2 · 北美时光(H/K索)', finishElevM: 555, minSlopeFrac: 0.08,
+    tagline: '青云下段延续，末段右拐 D17 回北美时光，直行落向 J索',
   },
   {
-    id: 'd9-jiuhao',
-    wayIds: [917201350],
-    name: 'D9 九号道',
-    code: 'D9',
-    difficulty: 'advanced',
-    halfWidth: 21,
-    startLift: 'G索顶门 / 青云J1右切',
-    targetBase: 'Base-1 · 奥体中心(G索下站)',
-    tagline: '紧贴青云右侧的高级陡道，真实陡坡压迫感与高速走刃刷榜道',
-    finishElevM: 565,
-    minSlopeFrac: 0.12,
+    id: 'd9-jiuhao', wayIds: [917201350], name: 'D9 九号道', code: 'D9',
+    difficulty: 'advanced', halfWidth: 21, startLift: 'G索顶门 / J1右切',
+    targetBase: 'Base-1 · 奥体中心(G索下站)', finishElevM: 565, minSlopeFrac: 0.12,
+    tagline: '硬核「陡-缓-陡」高级名道，极速压刃与控速试金石',
   },
   {
-    id: 'h6-gangliang',
-    wayIds: [917201344],
-    name: 'H6 岗梁道',
-    code: 'H6',
-    difficulty: 'intermediate',
-    halfWidth: 25,
-    startLift: 'D索上站 (南楼山脊)',
-    targetBase: 'Base-1 · C/D索平台 → 奥体中心',
-    tagline: '南楼山脊雾凇观景天花板，大落差山脊起伏与全景视野',
-    finishElevM: 638,
-    minSlopeFrac: 0.09,
+    id: 'h6-gangliang', wayIds: [917201344], name: 'H6 岗梁道', code: 'H6',
+    difficulty: 'intermediate', halfWidth: 25, startLift: 'D索上站观景台',
+    targetBase: 'Base-1 · C/D索平台 → 奥体中心', finishElevM: 638, minSlopeFrac: 0.09,
+    tagline: '南楼山脊最美雾凇云海道，高差舒展、全景视野绝佳',
   },
   {
-    id: 'xingguang',
-    wayIds: [917201339],
-    name: '星光大道',
-    code: '星光',
-    difficulty: 'easy',
-    halfWidth: 28,
-    startLift: 'E索上站 (中部峰区)',
-    targetBase: 'Base-1 · 奥体中心(E索下站)',
-    tagline: '超长笔直高山初级宽道，新手练换刃与轻松巡航首选',
-    finishElevM: 555,
-    minSlopeFrac: 0.065,
+    id: 'xingguang', wayIds: [917201339], name: '星光大道', code: '星光',
+    difficulty: 'easy', halfWidth: 28, startLift: 'E索上站 (中部峰区)',
+    targetBase: 'Base-1 · 奥体中心(E索下站)', finishElevM: 555, minSlopeFrac: 0.065,
+    tagline: '2.2 km 笔直宽缓高山初级道，练走刃换刃节奏王牌道',
+  },
+  // V0.3 新增 4 条精修主干道（总数达到 10 条！）
+  {
+    id: 'h18-nanlou', wayIds: [1245451194], name: 'H18 南楼大道', code: 'H18',
+    difficulty: 'easy', halfWidth: 26, startLift: 'B索 · 南楼山 1404.8m 顶峰',
+    targetBase: 'Base-1 · C索平台 → 奥体中心', finishElevM: 695, minSlopeFrac: 0.085,
+    tagline: '从北大湖最高峰南楼山盘山而下的超长观光初级大道',
+  },
+  {
+    id: 'yangguang', wayIds: [917201341], name: '阳光大道', code: '阳光',
+    difficulty: 'intermediate', halfWidth: 38, startLift: 'C索上站半山平台',
+    targetBase: 'Base-1 · 奥体中心主广场', finishElevM: 552, minSlopeFrac: 0.08,
+    tagline: '超宽刻滑大道，紧邻奥体轻量地形公园与综合服务中心',
+  },
+  {
+    id: 'd13-shandian', wayIds: [917201355], name: 'D13 闪电道', code: 'D13',
+    difficulty: 'easy', halfWidth: 22, startLift: 'G索顶门 (大顶子山)',
+    targetBase: 'Base-1 · 衔接 D15 回奥体', finishElevM: 840, minSlopeFrac: 0.075,
+    tagline: '大顶子山顶出发的趣味多弯绿道，穿梭雾凇林间绕行下山',
+  },
+  {
+    id: 'd26-mvalley', wayIds: [1313129886], name: 'D26 远端山谷道', code: 'D26',
+    difficulty: 'intermediate', halfWidth: 22, startLift: 'H索枢纽左切 / M索',
+    targetBase: 'Base-4 · M索远端山谷', finishElevM: 632, minSlopeFrac: 0.085,
+    tagline: 'J3 枢纽左拐切入的 M索谷底线，体验「滑错山脚回不去大厅」痛点',
   },
 ];
 
 const FEATURED_WAY_IDS = new Set(FEATURED_SPECS.flatMap((s) => s.wayIds));
 const PRIORITY_BRANCH_NAMES = new Set([
-  'D17', 'D18', 'D12', 'D13闪电道', 'D11', 'D10', 'D25', 'D26', 'D27', 'D28',
-  '挑战者之路', '直9', '林海雪原', '阳光大道', 'H16暮雪道', 'H10追风大道', 'H18南楼大道',
+  'D17', 'D18', 'D12', 'D11', 'D10', 'D25', 'D27', 'D28',
+  '挑战者之路', '直9', '林海雪原', 'H16暮雪道', 'H10追风大道', '公园雪道',
 ]);
 
 function normalizeDiff(diff) {
@@ -242,8 +224,8 @@ function normalizeDiff(diff) {
 }
 
 function trailHalfWidth(name, diff) {
-  if (/阳光大道/.test(name)) return 38;
-  if (/南楼大道|D17/.test(name)) return 23;
+  if (/公园雪道/.test(name)) return 20;
+  if (/D17/.test(name)) return 23;
   if (diff === 'easy') return 21;
   if (diff === 'advanced') return 18;
   return 21;
@@ -334,7 +316,6 @@ function inferTargetBase(name, endX, endZ) {
 
 const rawTrails = [];
 
-// 先构建 6 条 V0.2 核心招牌道
 for (const spec of FEATURED_SPECS) {
   let nodeIds = [];
   for (let wi = 0; wi < spec.wayIds.length; wi++) {
@@ -366,7 +347,6 @@ for (const spec of FEATURED_SPECS) {
   });
 }
 
-// 解析其余全山雪道
 for (const el of osm.elements) {
   if (el.type !== 'way' || !el.tags?.['piste:type']) continue;
   if (FEATURED_WAY_IDS.has(el.id)) continue;
@@ -407,8 +387,8 @@ for (const el of osm.elements) {
   });
 }
 
-// 4. 在 2049x2049 精度下采用 IDW 加权无缝雕刻全部 6 条核心道与全山雪道网络
-console.log(`4/7 高精雕刻 6 条核心招牌道 + 其余全山雪道（共 ${rawTrails.length} 条, IDW 无缝融合）...`);
+// 4. 在 2049x2049 精度下 IDW 无缝雕刻全部 10 条核心主干道 + 其余雪道 + 地形公园专属 260m 平顺走廊
+console.log(`4/7 高精雕刻 10 条核心精修道 + 其余全山雪道（共 ${rawTrails.length} 条, IDW 无缝融合）...`);
 const carveAccH = new Float64Array(HM_SIZE * HM_SIZE);
 const carveAccW = new Float64Array(HM_SIZE * HM_SIZE);
 const trailMask = new Float32Array(HM_SIZE * HM_SIZE);
@@ -419,12 +399,38 @@ function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+// 奥体轻量地形公园走廊：紧邻 OSM 真实「公园雪道」(way 1313129882) 延伸的 280m × 36m 宽缓直道
+const parkStart = llToXZ(43.4126, 126.6164); // ~602m
+const parkEnd = llToXZ(43.4152, 126.6156);   // ~552m (长约 295m, 坡度 ~9.5°，非常适合三连跳台与双箱)
+const parkCorridorPts = buildSmoothProfile(
+  resamplePolyline([parkStart, parkEnd], 8),
+  true,
+  0.145
+);
+rawTrails.push({
+  id: 'zone-park',
+  osmId: 1313129882,
+  name: '⚡ 奥体轻量地形公园',
+  code: '公园',
+  difficulty: 'intermediate',
+  isHero: false,
+  isFeatured: true,
+  isPark: true,
+  isBranch: false,
+  carvePriority: 3,
+  halfWidth: 19,
+  startLift: 'C / E 索下段宽道旁',
+  targetBase: 'Base-1 · 奥体中心主广场',
+  tagline: '295m 独立公园走廊：3 连递增跳台（S/M/L）+ 平箱/彩虹弧箱特技刷分',
+  finishElevM: 556,
+  densePts: parkCorridorPts,
+});
+
 for (const tr of rawTrails) {
   const hw = tr.halfWidth;
   const blendOut = tr.isFeatured ? 24 : tr.carvePriority === 2 ? 18 : 14;
   const maxR = hw + blendOut + 36;
   const pts = tr.densePts;
-  // 同级别核心道权重接近，交叉口自然 IDW 平滑融合、不产生硬台阶
   const prioWeight = tr.isFeatured ? 6.0 : tr.carvePriority === 2 ? 2.6 : 1.0;
 
   for (let i = 0; i < pts.length - 1; i++) {
@@ -433,11 +439,8 @@ for (const tr of rawTrails) {
     const abLen2 = abx * abx + abz * abz;
     if (abLen2 < 1e-4) continue;
 
-    const minX = Math.min(a.x, b.x) - maxR;
-    const maxX = Math.max(a.x, b.x) + maxR;
-    const minZ = Math.min(a.z, b.z) - maxR;
-    const maxZ = Math.max(a.z, b.z) + maxR;
-
+    const minX = Math.min(a.x, b.x) - maxR, maxX = Math.max(a.x, b.x) + maxR;
+    const minZ = Math.min(a.z, b.z) - maxR, maxZ = Math.max(a.z, b.z) + maxR;
     const gx0 = Math.max(0, Math.floor(((minX + HALF_WORLD) / WORLD_SIZE) * (HM_SIZE - 1)));
     const gx1 = Math.min(HM_SIZE - 1, Math.ceil(((maxX + HALF_WORLD) / WORLD_SIZE) * (HM_SIZE - 1)));
     const gz0 = Math.max(0, Math.floor(((minZ + HALF_WORLD) / WORLD_SIZE) * (HM_SIZE - 1)));
@@ -449,10 +452,8 @@ for (const tr of rawTrails) {
       for (let gx = gx0; gx <= gx1; gx++) {
         const wx = -HALF_WORLD + (gx / (HM_SIZE - 1)) * WORLD_SIZE;
         let t = ((wx - a.x) * abx + (wz - a.z) * abz) / abLen2;
-        if (t < 0) t = 0;
-        else if (t > 1) t = 1;
-        const cx = a.x + abx * t;
-        const cz = a.z + abz * t;
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        const cx = a.x + abx * t, cz = a.z + abz * t;
         const dist = Math.hypot(wx - cx, wz - cz);
         if (dist > maxR) continue;
 
@@ -465,7 +466,6 @@ for (const tr of rawTrails) {
 
         if (dist < hw + blendOut) {
           const targetY = a.y + (b.y - a.y) * t;
-          // 柔和道边雪埂（仅在外缘抬起，交叉口因内侧距离更小自动平滑压平）
           const berm =
             tr.isFeatured || tr.carvePriority === 2
               ? Math.exp(-Math.pow((dist - (hw + 3.2)) / 3.8, 2)) * (tr.isFeatured ? 0.9 : 0.55)
@@ -500,7 +500,7 @@ for (let gz = 0; gz < HM_SIZE; gz++) {
     if (df > 12) {
       const wx = -HALF_WORLD + (gx / (HM_SIZE - 1)) * WORLD_SIZE;
       const blend = Math.min(1, (df - 12) / 28);
-      h += ridgeFbm(wx, wz) * 2.8 * blend;
+      h += ridgeFbm(wx, wz) * 3.0 * blend;
     }
     bakedHeight[idx] = h;
   }
@@ -530,6 +530,7 @@ const exportedTrails = rawTrails.map((tr) => {
     difficulty: tr.difficulty,
     isHero: tr.isHero,
     isFeatured: tr.isFeatured,
+    isPark: Boolean(tr.isPark),
     isBranch: tr.isBranch,
     halfWidth: tr.halfWidth,
     lengthM: Math.round(totalLen),
@@ -544,30 +545,11 @@ const exportedTrails = rawTrails.map((tr) => {
   };
 });
 
-// 逐条输出 6 条核心招牌道质量自检
-console.log('  6 条核心招牌道地形质量自检:');
+console.log('  10+1 条核心精修道（含地形公园）质量自检:');
 for (const ft of exportedTrails.filter((t) => t.isFeatured)) {
-  let minS = 90, maxS = 0, maxC = 0;
-  for (let i = 1; i < ft.points.length; i++) {
-    const a = ft.points[i - 1], b = ft.points[i];
-    const ds = Math.hypot(b[0] - a[0], b[2] - a[2]);
-    if (ds < 1) continue;
-    const sDeg = (Math.atan2(a[1] - b[1], ds) * 180) / Math.PI;
-    if (sDeg < minS) minS = sDeg;
-    if (sDeg > maxS) maxS = sDeg;
-    const rx = -(b[2] - a[2]) / ds, rz = (b[0] - a[0]) / ds;
-    const mx = (a[0] + b[0]) * 0.5, mz = (a[2] + b[2]) * 0.5;
-    const hl = sampleGrid(bakedHeight, mx - rx * 10, mz - rz * 10);
-    const hr = sampleGrid(bakedHeight, mx + rx * 10, mz + rz * 10);
-    const cDeg = (Math.atan2(Math.abs(hr - hl), 20) * 180) / Math.PI;
-    if (cDeg > maxC) maxC = cDeg;
-  }
-  console.log(
-    `    • ${ft.name.padEnd(12)} ${String(ft.lengthM).padStart(4)}m | ${ft.elevStart}→${ft.elevEnd}m (落差${ft.verticalDrop}m) | 纵坡 ${minS.toFixed(1)}°~${maxS.toFixed(1)}° | 最大横坡 ${maxC.toFixed(1)}°`
-  );
+  console.log(`    • ${ft.name.padEnd(14)} ${String(ft.lengthM).padStart(4)}m | ${ft.elevStart}→${ft.elevEnd}m (落差${ft.verticalDrop}m)`);
 }
 
-// 构建全山核心岔口与招牌道起点/分流路牌（D14 J0-J5 + D9/D15/D16/H6/星光 关键路牌）
 function pointAtTrailDist(trail, targetDist) {
   const pts = trail.points;
   let acc = 0;
@@ -597,10 +579,10 @@ const d14Junctions = [
     signHeader: '顶门驿站 · G索 / M索上站 (1205m)',
     branches: [
       { dir: 'straight', label: 'D14 青云大道', level: 'intermediate', dest: '直行主干 → H索枢纽 / 奥体中心', recommended: true },
-      { dir: 'right', label: 'D13 闪电道 / F索引线', level: 'easy', dest: '右切绿道绕行或跨区去大顶子山' },
+      { dir: 'right', label: 'D13 闪电道 / 🌲树林粉雪区', level: 'easy', dest: '右切绿道或钻入顶门粉雪林带' },
       { dir: 'left', label: 'D28 → M索山谷', level: 'intermediate', dest: '左侧下往 Base-4 M索底站' },
     ],
-    hudHint: '大顶子山顶门出发！顺两侧橙红防护网滑行，注意「靠右回奥体大厅、靠左去北美时光/M索」。',
+    hudHint: '大顶子山顶门出发！右侧可切入树林粉雪区或 D13 闪电道，顺两侧橙红防护网直下 D14 青云大道。',
   },
   {
     id: 'J1', code: 'J1', trailId: 'd14-qingyun', name: '高位分流口（D9 黑道 / K索）', distM: 515,
@@ -609,10 +591,10 @@ const d14Junctions = [
     signHeader: '高位分流口 · 海拔 1119m',
     branches: [
       { dir: 'straight', label: 'D14 青云大道', level: 'intermediate', dest: '保持直行主道', recommended: true },
-      { dir: 'right', label: '⚠ D9 九号道 (黑 · 已精修可滑)', level: 'advanced', dest: '高级陡坡直冲奥体中心 G索' },
+      { dir: 'right', label: '⚠ D9 九号道 (黑 · 陡坡)', level: 'advanced', dest: '高级陡坡直冲奥体中心 G索' },
       { dir: 'left', label: 'K索上站汇入', level: 'lift', dest: '左侧缆车来人注意避让' },
     ],
-    hudHint: '前方高位岔口！右侧开口可直接切入已精修的 D9 九号道（高级陡坡），直行留在 D14 青云大道。',
+    hudHint: '前方高位岔口！右侧开口切入 D9 九号道（高级陡坡），直行留在 D14 青云大道。',
   },
   {
     id: 'J2', code: 'J2', trailId: 'd14-qingyun', name: '中上段岔口（D12 分流）', distM: 755,
@@ -632,10 +614,10 @@ const d14Junctions = [
     signHeader: 'H索超级枢纽 · 认路关键口',
     branches: [
       { dir: 'straight', label: 'D14 青云大道主线', level: 'intermediate', dest: '继续直行 → 前方分流 D16/奥体', recommended: true },
-      { dir: 'right', label: '★ D15 逍遥大道 (绿 · 可畅滑)', level: 'easy', dest: '平缓林间绿道回奥体中心' },
-      { dir: 'left', label: '⚠ D25/D26/D27 → M索', level: 'advanced', dest: '滑入 M索山谷无法平滑回大厅！' },
+      { dir: 'right', label: '★ D15 逍遥大道 (绿)', level: 'easy', dest: '平缓林间绿道安全回奥体中心' },
+      { dir: 'left', label: '⚠ D26 → M索远端山谷', level: 'advanced', dest: '滑入 M索谷底无法平滑回大厅！' },
     ],
-    hudHint: '核心枢纽！右侧开口切入 D15 逍遥绿道缓坡回大厅；左侧开口通往 D25/D26/D27 去 M索山谷，注意别走错！',
+    hudHint: '核心枢纽！右侧开口切 D15 逍遥绿道回大厅；左侧开口通往 D26 去 M索谷底，注意别走错！',
   },
   {
     id: 'J4', code: 'J4', trailId: 'd14-qingyun', name: '青云大弯分流口（奥体 vs 北美时光）', distM: 1565,
@@ -644,9 +626,9 @@ const d14Junctions = [
     signHeader: '山脚方向总分流 · 823m',
     branches: [
       { dir: 'right', label: '★ D14 下段 → 奥体中心', level: 'intermediate', dest: '顺大弯右转直回 Base-1 G索大厅', recommended: true },
-      { dir: 'left', label: '★ D16 北美大道 (已精修可滑)', level: 'intermediate', dest: '左切直达 Base-2 北美时光 / J索' },
+      { dir: 'left', label: '★ D16 北美大道', level: 'intermediate', dest: '左切直达 Base-2 北美时光 / J索' },
     ],
-    hudHint: '山脚总分流口！顺拦网大右弯回「奥体中心 G索大厅」；左侧开口切入 D16 北美大道直抵北美时光酒店群！',
+    hudHint: '山脚总分流口！顺拦网大右弯回「奥体中心」；左侧开口切入 D16 去「北美时光 / J索」！',
   },
   {
     id: 'J5', code: 'J5', trailId: 'd14-qingyun', name: '末段汇流与奥体冲线区', distM: 2530,
@@ -659,7 +641,6 @@ const d14Junctions = [
     ],
     hudHint: '进入奥体中心末段！稳住速度冲向 G索下站与奥体雪具大厅主广场！',
   },
-  // 额外 4 处其他招牌道关键路牌（D9 入口黑道警示、D16/D17 分流口、H6 岗梁山脊起点、星光大道起点）
   {
     id: 'S-D9', code: 'D9', trailId: 'd9-jiuhao', name: 'D9 九号道高级陡坡入口', distM: 115,
     openSides: [], splitterSide: 'right', isWarningGate: true,
@@ -667,7 +648,7 @@ const d14Junctions = [
     signHeader: '⚠ D9 九号道 · 高级陡道 (1119m)',
     branches: [
       { dir: 'straight', label: '⚠ D9 九号道 (黑道陡坡)', level: 'advanced', dest: '全程大坡度俯冲 → 奥体中心 G索', recommended: true },
-      { dir: 'left', label: '左侧邻近 D14 青云大道', level: 'intermediate', dest: '高坡控速请善用 S 搓雪与走刃' },
+      { dir: 'left', label: '左侧邻近 D14 青云大道', level: 'intermediate', dest: '高坡控速善用 S 搓雪与走刃' },
     ],
     hudHint: '⚠ 进入 D9 九号道（高级黑道）！坡度陡峭，善用走刃压弯与 S 键搓雪控速，直冲奥体中心！',
   },
@@ -680,7 +661,7 @@ const d14Junctions = [
       { dir: 'straight', label: 'D16 主道 → 北美时光 H索', level: 'intermediate', dest: '顺主道直达北美时光度假小镇', recommended: true },
       { dir: 'right', label: 'D17 分支 → H/K索核心区', level: 'intermediate', dest: '右切快速进入酒店群广场' },
     ],
-    hudHint: '前方抵达北美时光山脚分流！直行沿 D16 冲进北美时光小镇（H/K索下站），右切可走 D17。',
+    hudHint: '前方抵达北美时光山脚分流！直行沿 D16 冲进北美时光小镇，右切可走 D17。',
   },
   {
     id: 'S-H6', code: 'H6', trailId: 'h6-gangliang', name: 'H6 岗梁道 · 南楼山脊发车台', distM: 45,
@@ -689,9 +670,30 @@ const d14Junctions = [
     signHeader: '南楼山 D索上站 · 岗梁山脊 (1213m)',
     branches: [
       { dir: 'straight', label: '★ H6 岗梁道 (南楼山脊蓝道)', level: 'intermediate', dest: '雾凇山脊长弯 → C/D索平台', recommended: true },
-      { dir: 'left', label: '抬头可望南楼山 1404.8m 顶峰', level: 'lift', dest: '北大湖山脊全景风光带' },
+      { dir: 'left', label: '南楼山 1404.8m 顶峰观景', level: 'lift', dest: '北大湖山脊雾凇全景带' },
     ],
     hudHint: '欢迎来到南楼山 H6 岗梁道！两侧雾凇山脊与大落差长弯，一路畅滑至 C/D索山腰平台！',
+  },
+  {
+    id: 'S-H18', code: 'H18', trailId: 'h18-nanlou', name: 'H18 南楼大道 · 1404.8m 顶峰起滑', distM: 45,
+    openSides: ['right'], splitterSide: 'right',
+    ...pointAtTrailDist(byId['h18-nanlou'], 45),
+    signHeader: '南楼山顶峰 1404.8m · B索上站',
+    branches: [
+      { dir: 'straight', label: '★ H18 南楼大道 (超长观光绿道)', level: 'easy', dest: '全山最高点盘山顺滑 → C索/阳光大道', recommended: true },
+    ],
+    hudHint: '你正站在北大湖最高峰南楼山（1404.8m）！沿 H18 南楼大道一路赏雾凇盘山而下！',
+  },
+  {
+    id: 'S-YG', code: '阳光', trailId: 'yangguang', name: '阳光大道 · C索超宽刻滑道', distM: 45,
+    openSides: ['right'], splitterSide: 'right',
+    ...pointAtTrailDist(byId['yangguang'], 45),
+    signHeader: 'C索上站平台 · 阳光大道 (712m)',
+    branches: [
+      { dir: 'straight', label: '★ 阳光大道 (超宽蓝道)', level: 'intermediate', dest: '直通奥体中心主广场', recommended: true },
+      { dir: 'right', label: '⚡ 奥体地形公园入口', level: 'easy', dest: '3连跳台 + 2组箱子特技区' },
+    ],
+    hudHint: '欢迎来到阳光大道！超宽压雪面放肆大回转刻滑，右侧可接入奥体地形公园！',
   },
   {
     id: 'S-XG', code: '星光', trailId: 'xingguang', name: '星光大道 · E索高山起点', distM: 45,
@@ -701,26 +703,19 @@ const d14Junctions = [
     branches: [
       { dir: 'straight', label: '★ 星光大道 (高山初级绿道)', level: 'easy', dest: '宽阔平缓笔直下行 → Base-1 奥体中心', recommended: true },
     ],
-    hudHint: '欢迎来到星光大道（初级宽道）！视野笔直开阔，放心练连续换刃，直通奥体中心主广场！',
+    hudHint: '欢迎来到星光大道（初级宽道）！视野笔直开阔，放心练连续换刃直通奥体中心！',
   },
 ];
 
-// 5. 解析缆车与四大标志性地标（严格 1:1 真实经纬度坐标）
+// 5. 索道、山峰、四大山脚、四大标志性地标、树林粉雪区与地形公园精确参数
 const exportedLifts = [];
 for (const el of osm.elements) {
   if (el.type !== 'way' || !el.tags?.aerialway) continue;
   const type = el.tags.aerialway;
   if (type === 'station') continue;
-  const rawPts = (el.nodes || [])
-    .map((id) => nodeMap.get(id))
-    .filter(Boolean)
-    .map((nd) => llToXZ(nd.lat, nd.lon));
+  const rawPts = (el.nodes || []).map((id) => nodeMap.get(id)).filter(Boolean).map((nd) => llToXZ(nd.lat, nd.lon));
   if (rawPts.length < 2) continue;
-  const pts = rawPts.map((p) => [
-    +p.x.toFixed(1),
-    +sampleGrid(bakedHeight, p.x, p.z).toFixed(2),
-    +p.z.toFixed(1),
-  ]);
+  const pts = rawPts.map((p) => [+p.x.toFixed(1), +sampleGrid(bakedHeight, p.x, p.z).toFixed(2), +p.z.toFixed(1)]);
   if (pts[0][1] > pts[pts.length - 1][1]) pts.reverse();
   exportedLifts.push({
     id: `lift-${el.id}`,
@@ -734,43 +729,69 @@ for (const el of osm.elements) {
 
 const peaks = [
   { name: '南楼山 1404.8m', ...llToXZ(43.411858, 126.654279), elev: 1405 },
-  { name: '大顶子山 1200m', ...llToXZ(43.398453, 126.606595), elev: 1214 },
-  { name: '顶门驿站 (G/M索)', ...llToXZ(43.3996, 126.6046), elev: 1207 },
-].map((pk) => ({
-  name: pk.name,
-  x: +pk.x.toFixed(1),
-  y: +sampleGrid(bakedHeight, pk.x, pk.z).toFixed(1),
-  z: +pk.z.toFixed(1),
-  elev: pk.elev,
-}));
+  { name: '中部峰区 1211m', ...llToXZ(43.4035, 126.6203), elev: 1211 },
+  { name: '大顶子山 1200m / 顶门', ...llToXZ(43.3994, 126.6048), elev: 1207 },
+].map((pk) => ({ name: pk.name, x: +pk.x.toFixed(1), y: +sampleGrid(bakedHeight, pk.x, pk.z).toFixed(1), z: +pk.z.toFixed(1), elev: pk.elev }));
 
 const baseAreas = [
-  { id: 'base-1', name: 'Base-1 奥体中心 (G/E/C索)', ...llToXZ(43.4173, 126.6140) },
+  { id: 'base-1', name: 'Base-1 奥体中心 (C/E/G索)', ...llToXZ(43.4173, 126.6140) },
   { id: 'base-2', name: 'Base-2 北美时光 (H/K索)', ...llToXZ(43.4196, 126.6085) },
-  { id: 'base-3', name: 'Base-3 J索酒店群', ...llToXZ(43.4235, 126.6019) },
-  { id: 'base-4', name: 'Base-4 M索山谷', ...llToXZ(43.4167, 126.5878) },
-].map((b) => ({
-  id: b.id,
-  name: b.name,
-  x: +b.x.toFixed(1),
-  y: +sampleGrid(bakedHeight, b.x, b.z).toFixed(1),
-  z: +b.z.toFixed(1),
-}));
+  { id: 'base-3', name: 'Base-3 南侧酒店 (J索)', ...llToXZ(43.4235, 126.6019) },
+  { id: 'base-4', name: 'Base-4 远端山谷 (M索)', ...llToXZ(43.4167, 126.5878) },
+].map((b) => ({ id: b.id, name: b.name, x: +b.x.toFixed(1), y: +sampleGrid(bakedHeight, b.x, b.z).toFixed(1), z: +b.z.toFixed(1) }));
 
 const landmarks = [
   { id: 'summit-chalet', name: '大顶子山顶门小木屋', ...llToXZ(43.3994, 126.6049) },
   { id: 'nanlou-deck', name: '南楼山 1404.8m 顶峰观景台', ...llToXZ(43.411858, 126.654279) },
   { id: 'olympic-lodge', name: '奥体中心滑雪综合服务中心', ...llToXZ(43.4179, 126.6147) },
   { id: 'beimei-village', name: '北美时光度假小镇', ...llToXZ(43.4198, 126.6088) },
-].map((lm) => ({
-  id: lm.id,
-  name: lm.name,
-  x: +lm.x.toFixed(1),
-  y: +sampleGrid(bakedHeight, lm.x, lm.z).toFixed(1),
-  z: +lm.z.toFixed(1),
-}));
+].map((lm) => ({ id: lm.id, name: lm.name, x: +lm.x.toFixed(1), y: +sampleGrid(bakedHeight, lm.x, lm.z).toFixed(1), z: +lm.z.toFixed(1) }));
 
-// 6. 编码 heightmap.png (2049x2049), normalmap.png (1024x1024), splatmap.png (1024x1024)
+// 大顶子山顶树林粉雪区（位于顶门小木屋后侧/D14 与 D9 上段之间自然林带）
+const powderCenter = llToXZ(43.4018, 126.6062);
+const powderStart = llToXZ(43.4002, 126.6058);
+const powderZone = {
+  id: 'zone-powder',
+  name: '🌲 大顶子山树林粉雪区',
+  center: [+powderCenter.x.toFixed(1), +sampleGrid(bakedHeight, powderCenter.x, powderCenter.z).toFixed(1), +powderCenter.z.toFixed(1)],
+  start: [+powderStart.x.toFixed(1), +sampleGrid(bakedHeight, powderStart.x, powderStart.z).toFixed(1), +powderStart.z.toFixed(1)],
+  radiusX: 165,
+  radiusZ: 210,
+  yaw: Math.atan2(powderCenter.x - powderStart.x, powderCenter.z - powderStart.z),
+};
+
+// 奥体轻量地形公园（295m 独立走廊：3 连跳台 S/M/L + 2 组箱子 Flat / Rainbow）
+const parkTrail = byId['zone-park'];
+const parkPts = parkTrail.points;
+const p0 = parkPts[0], pEnd = parkPts[parkPts.length - 1];
+const parkDx = pEnd[0] - p0[0], parkDz = pEnd[2] - p0[2];
+const parkLen = Math.hypot(parkDx, parkDz) || 1;
+const parkDirX = parkDx / parkLen, parkDirZ = parkDz / parkLen;
+const parkYaw = Math.atan2(parkDirX, parkDirZ);
+
+function parkFeatureAt(distM) {
+  const x = p0[0] + parkDirX * distM;
+  const z = p0[2] + parkDirZ * distM;
+  return { x: +x.toFixed(1), y: +sampleGrid(bakedHeight, x, z).toFixed(2), z: +z.toFixed(1), yaw: +parkYaw.toFixed(3) };
+}
+
+const parkZone = {
+  id: 'zone-park',
+  name: '⚡ 奥体轻量地形公园',
+  trailId: 'zone-park',
+  start: [p0[0], p0[1], p0[2]],
+  end: [pEnd[0], pEnd[1], pEnd[2]],
+  yaw: +parkYaw.toFixed(3),
+  features: [
+    { type: 'jump', size: 'S', label: '小跳台 S (18°)', height: 1.4, length: 6.5, width: 7.5, boostVel: 7.2, ...parkFeatureAt(48) },
+    { type: 'box', style: 'flat', label: '平直宽箱 Flat Box', height: 0.55, length: 10.5, width: 2.3, ...parkFeatureAt(100) },
+    { type: 'jump', size: 'M', label: '中跳台 M (22°)', height: 2.2, length: 8.5, width: 8.5, boostVel: 9.2, ...parkFeatureAt(152) },
+    { type: 'box', style: 'rainbow', label: '彩虹弧箱 Rainbow Box', height: 1.15, length: 12.0, width: 2.1, ...parkFeatureAt(202) },
+    { type: 'jump', size: 'L', label: '大跳台 L (26°)', height: 3.0, length: 10.5, width: 9.5, boostVel: 11.4, ...parkFeatureAt(248) },
+  ],
+};
+
+// 6. 编码 heightmap.png, normalmap.png, splatmap.png
 console.log('5/7 编码 2049×2049 高度图、1024×1024 烘焙法线阴影图与权重图...');
 const hmRgb = new Uint8Array(HM_SIZE * HM_SIZE * 3);
 for (let i = 0; i < HM_SIZE * HM_SIZE; i++) {
@@ -798,7 +819,7 @@ for (let gz = 0; gz < NORMAL_SIZE; gz++) {
 
     const dhdx = (hR - hL) / (2 * cellM);
     const dhdz = (hD - hU) / (2 * cellM);
-    const boost = trailMask[idx] > 0.2 ? 1.0 : 1.48;
+    const boost = trailMask[idx] > 0.2 ? 1.0 : 1.52;
     let nx = -dhdx * boost, ny = 1.0, nz = -dhdz * boost;
     const nLen = Math.hypot(nx, ny, nz) || 1;
     nx /= nLen; ny /= nLen; nz /= nLen;
@@ -808,8 +829,7 @@ for (let gz = 0; gz < NORMAL_SIZE; gz++) {
       (bakedHeight[Math.max(0, hRow - rBig) * HM_SIZE + hCol] +
         bakedHeight[Math.min(HM_SIZE - 1, hRow + rBig) * HM_SIZE + hCol] +
         bakedHeight[hRow * HM_SIZE + Math.max(0, hCol - rBig)] +
-        bakedHeight[hRow * HM_SIZE + Math.min(HM_SIZE - 1, hCol + rBig)]) *
-      0.25;
+        bakedHeight[hRow * HM_SIZE + Math.min(HM_SIZE - 1, hCol + rBig)]) * 0.25;
     const cavity = Math.max(-1, Math.min(1, (bakedHeight[idx] - hAvg) / 13));
     const sunDot = Math.max(0, nx * sDirX + ny * sDirY + nz * sDirZ);
     const aoVal = Math.max(0.4, Math.min(1.0, 0.76 + cavity * 0.18 + (sunDot - 0.45) * 0.26));
@@ -831,13 +851,11 @@ for (let gz = 0; gz < SPLAT_SIZE; gz++) {
     const hi = hRow * HM_SIZE + hCol;
     const pm = trailMask[hi];
     const df = distField[hi];
-
     const hx0 = bakedHeight[hRow * HM_SIZE + Math.max(0, hCol - 1)];
     const hx1 = bakedHeight[hRow * HM_SIZE + Math.min(HM_SIZE - 1, hCol + 1)];
     const hz0 = bakedHeight[Math.max(0, hRow - 1) * HM_SIZE + hCol];
     const hz1 = bakedHeight[Math.min(HM_SIZE - 1, hRow + 1) * HM_SIZE + hCol];
     const slope = Math.hypot(hx1 - hx0, hz1 - hz0) / (2 * cellM);
-
     const rock = Math.max(0, Math.min(1, (slope - 0.46) * 2.5)) * (1 - pm);
     const forest = (1 - pm) * (df > 5 ? 1 : df / 5) * (1 - rock);
     const softBoundary = Math.max(0, Math.min(1, 1 - df / 60));
@@ -851,27 +869,57 @@ for (let gz = 0; gz < SPLAT_SIZE; gz++) {
 }
 writeFileSync(path.join(OUT_DIR, 'splatmap.png'), encodePng(SPLAT_SIZE, SPLAT_SIZE, splatRgba, 4));
 
-// 7. 生成全山雾凇林 trees.bin（覆盖大顶子山、中区星光与南楼山 H6 岗梁，全部距雪道 ≥ 9.5m）
-console.log('6/7 生成 13,500 棵全山雾凇林 trees.bin...');
-let seed = 20261222;
+// 7. 生成全山雾凇林 trees.bin（并在大顶子山树林粉雪区适度稀疏均匀分布白桦/雾凇树，确保穿林爽滑不堵死！）
+console.log('6/7 生成 14,000 棵全山雾凇松林与树林粉雪穿林区...');
+let seed = 20261223;
 function rand() {
   seed = (seed * 1664525 + 1013904223) >>> 0;
   return seed / 4294967296;
 }
 const treeRecords = [];
-const MAX_TREES = 13500;
+
+// 先在大顶子山树林粉雪区放置间距 14–22m 的可穿行粉雪林树（留出畅快穿林走线）
+for (let k = 0; k < 220; k++) {
+  const x = powderZone.center[0] + (rand() * 2 - 1) * powderZone.radiusX * 0.9;
+  const z = powderZone.center[2] + (rand() * 2 - 1) * powderZone.radiusZ * 0.9;
+  // 避开起滑点 18m 内
+  if (Math.hypot(x - powderZone.start[0], z - powderZone.start[2]) < 18) continue;
+  const gx = Math.round(((x + HALF_WORLD) / WORLD_SIZE) * (HM_SIZE - 1));
+  const gz = Math.round(((z + HALF_WORLD) / WORLD_SIZE) * (HM_SIZE - 1));
+  if (gx < 2 || gx >= HM_SIZE - 2 || gz < 2 || gz >= HM_SIZE - 2) continue;
+  const idx = gz * HM_SIZE + gx;
+  if (trailMask[idx] > 0.05 || distField[idx] < 6) continue;
+  // 保证树间距 ≥ 11m，方便高速穿林
+  let tooClose = false;
+  for (let j = 0; j < treeRecords.length; j++) {
+    if (Math.hypot(x - treeRecords[j].x, z - treeRecords[j].z) < 11.5) { tooClose = true; break; }
+  }
+  if (tooClose) continue;
+  const y = sampleGrid(bakedHeight, x, z);
+  const scale = Math.round((0.85 + rand() * 0.7) * 100);
+  const rotByte = Math.floor(rand() * 256);
+  const yQuant = Math.max(0, Math.min(65535, Math.round(((y - MIN_ELEV) / ELEV_RANGE) * 65535)));
+  treeRecords.push({ x: Math.round(x), z: Math.round(z), yq: yQuant, scale, rot: rotByte });
+}
+
+const MAX_TREES = 14000;
 let attempts = 0;
-while (treeRecords.length < MAX_TREES && attempts < 160000) {
+while (treeRecords.length < MAX_TREES && attempts < 170000) {
   attempts++;
   let x, z;
   if (rand() < 0.78) {
-    // 覆盖大顶子山 (-2600) 到 南楼山 (+3200) 全部核心雪道群
     x = -2600 + rand() * 5900;
     z = -1800 + rand() * 4000;
   } else {
     x = -3800 + rand() * 7600;
     z = -3800 + rand() * 7600;
   }
+  // 避开粉雪区内重复密植（已由上面专门控制间距）
+  if (
+    Math.abs(x - powderZone.center[0]) < powderZone.radiusX &&
+    Math.abs(z - powderZone.center[2]) < powderZone.radiusZ
+  ) continue;
+
   const gx = Math.round(((x + HALF_WORLD) / WORLD_SIZE) * (HM_SIZE - 1));
   const gz = Math.round(((z + HALF_WORLD) / WORLD_SIZE) * (HM_SIZE - 1));
   if (gx < 2 || gx >= HM_SIZE - 2 || gz < 2 || gz >= HM_SIZE - 2) continue;
@@ -905,9 +953,57 @@ for (let i = 0; i < treeRecords.length; i++) {
 }
 writeFileSync(path.join(OUT_DIR, 'trees.bin'), treeBuf);
 
-// 8. 写出 trails.json, lifts.json, manifest.json
-console.log('7/7 写出 JSON 与元数据...');
-const featuredIds = FEATURED_SPECS.map((s) => s.id);
+// 8. 4 条「全山跨道连滑」认路任务卡 + 12 个沙盘空降点
+const missions = [
+  {
+    id: 'mission-aoti',
+    name: '青云切逍遥回奥体',
+    stars: '进阶必练 ★★☆',
+    startTrailId: 'd14-qingyun',
+    highlightTrailIds: ['d14-qingyun', 'd15-xiaoyao'],
+    targetTrailId: 'd15-xiaoyao',
+    targetBaseKeyword: 'Base-1',
+    routeCue: '顶门 D14 → J1 直行避开 D9 → J3 右切 D15 逍遥大道 → 奥体大厅',
+    offRouteHint: '你已偏离「青云切逍遥」路线！想回奥体中心大厅，按 R 可退回上一岔口切入 D15 逍遥绿道。',
+  },
+  {
+    id: 'mission-rime',
+    name: '南楼雾凇岗梁连滑',
+    stars: '风景观光 ★★☆',
+    startTrailId: 'h6-gangliang',
+    highlightTrailIds: ['h6-gangliang', 'yangguang', 'xingguang'],
+    targetTrailId: 'h6-gangliang',
+    targetBaseKeyword: 'Base-1',
+    routeCue: 'D索南楼观景台 → H6 岗梁道赏雾凇山脊 → 顺接阳光/星光回奥体',
+    offRouteHint: '已偏离南楼回厅主线，注意前方片区切换路牌，按 R 可秒回上一岔口。',
+  },
+  {
+    id: 'mission-d9',
+    name: '顶门挑战 D9 九号道',
+    stars: '高手硬核 ★★★',
+    startTrailId: 'd14-qingyun',
+    highlightTrailIds: ['d14-qingyun', 'd9-jiuhao'],
+    targetTrailId: 'd9-jiuhao',
+    targetBaseKeyword: 'Base-1',
+    routeCue: '顶门 D14 起滑 → J1 主动右切 D9 九号道（黑）→ 高速控速直冲 G索',
+    offRouteHint: '错过 J1 右侧 D9 黑道入口！按 R 秒退回 J1 岔口，体验 30° 真实硬核陡坡！',
+  },
+  {
+    id: 'mission-beimei',
+    name: '北美时光 vs M索防走错',
+    stars: '认路实战 ★★★',
+    startTrailId: 'd14-qingyun',
+    highlightTrailIds: ['d14-qingyun', 'd16-beimei'],
+    targetTrailId: 'd16-beimei',
+    targetBaseKeyword: 'Base-2',
+    routeCue: '顶门 D14 → J3 枢纽严防左切 D26(M索) → J4 左切 D16 → 北美时光',
+    offRouteHint: '📍 踩坑体验！拐进 D26 会滑入 Base-4 M索远端山谷（无法平滑回大厅），按 R 秒退回 J3！',
+  },
+];
+
+// 写出 trails.json, lifts.json, manifest.json
+console.log('7/7 写出 V0.3 JSON 与元数据...');
+const featuredIds = exportedTrails.filter((t) => t.isFeatured).map((t) => t.id);
 writeFileSync(
   path.join(OUT_DIR, 'trails.json'),
   JSON.stringify({ heroTrailId: 'd14-qingyun', featuredTrailIds: featuredIds, trails: exportedTrails, d14Junctions }),
@@ -916,7 +1012,7 @@ writeFileSync(
 writeFileSync(path.join(OUT_DIR, 'lifts.json'), JSON.stringify({ lifts: exportedLifts }), 'utf8');
 
 const manifest = {
-  version: '0.2.0',
+  version: '0.3.0',
   resort: '北大湖滑雪度假区',
   heroTrailId: 'd14-qingyun',
   featuredTrailIds: featuredIds,
@@ -930,20 +1026,24 @@ const manifest = {
   centerLatLon: [CENTER_LAT, CENTER_LON],
   treeCount: treeRecords.length,
   trailCount: exportedTrails.length,
+  featuredCount: featuredIds.length,
   liftCount: exportedLifts.length,
   peaks,
   baseAreas,
   landmarks,
+  powderZone,
+  parkZone,
+  missions,
   attribution: 'Terrain: AWS Terrain Tiles z14 (Terrarium) · Trails & Lifts: © OpenStreetMap contributors / OpenSkiMap (ODbL)',
 };
 writeFileSync(path.join(OUT_DIR, 'manifest.json'), JSON.stringify(manifest, null, 2), 'utf8');
 
 const outFiles = ['manifest.json', 'heightmap.png', 'normalmap.png', 'splatmap.png', 'trails.json', 'lifts.json', 'trees.bin'];
 let totalBytes = 0;
-console.log('\n✓ V0.2 全山 6 招牌道烘焙完成:');
+console.log('\n✓ V0.3 全山 10+1 精修道、粉雪区与地形公园烘焙完成:');
 for (const f of outFiles) {
   const sz = statSync(path.join(OUT_DIR, f)).size;
   totalBytes += sz;
   console.log(`  - ${f.padEnd(16)} ${(sz / 1024).toFixed(1).padStart(7)} KB`);
 }
-console.log(`  合计原始体积: ${(totalBytes / 1024).toFixed(1)} KB (树木 ${treeRecords.length} 棵 / 雪道 ${exportedTrails.length} 条 / 核心精修 6 条 / 索道 ${exportedLifts.length} 条)`);
+console.log(`  合计原始体积: ${(totalBytes / 1024).toFixed(1)} KB (树木 ${treeRecords.length} 棵 / 全山雪道 ${exportedTrails.length} 条 / 核心精修 ${featuredIds.length} 条 / 索道 ${exportedLifts.length} 条)`);

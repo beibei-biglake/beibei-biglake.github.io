@@ -60,6 +60,10 @@ export class SkiPhysics {
     this.airSpinAngle = 0;
     this.crashTimer = 0;
     this.netBounceTimer = 0;
+    this.inPowderZone = false;
+    this.isGrabbing = false;
+    this.activeMission = null;
+    this.specialZones = null;
     this.speed = 0;
     this.maxSpeedReached = 0;
     this.elapsedSec = 0;
@@ -127,6 +131,27 @@ export class SkiPhysics {
     this.finished = false;
   }
 
+  resetToPowderZone() {
+    const pz = this.world.manifest.powderZone;
+    if (!pz) { this.resetToTrail(this.world.heroTrail.id); return; }
+    this.activeTrail = this.world.heroTrail;
+    this.currentTrail = { id: pz.id, name: pz.name, difficulty: 'easy', targetBase: '汇回 D14 / D9 中段', isFeatured: true };
+    this.spawnAt(pz.start[0], pz.start[2], pz.yaw, 5.0);
+    this.startElev = this.pos.y;
+    this.verticalDrop = 0;
+    this.runDistanceM = 0;
+    this.maxSpeedReached = 0;
+    this.elapsedSec = 0;
+    this.finished = false;
+    this.finishBase = '';
+    this.visitedJunctions.clear();
+    this.routeChain = ['G索顶门小木屋', '🌲 树林粉雪区'];
+    this.breadcrumb = [[this.pos.x, this.pos.z]];
+    this.lastCheckpoint = { x: pz.start[0], z: pz.start[2], yaw: pz.yaw, label: '树林粉雪区入口' };
+    this.offTrailHint = null;
+    this.inPowderZone = true;
+  }
+
   spawnAt(x, z, yaw, initSpeed = 3.5) {
     const y = this.world.getHeight(x, z);
     this.pos.set(x, y, z);
@@ -153,7 +178,12 @@ export class SkiPhysics {
       this.pos.x += this.vel.x * dt;
       this.pos.z += this.vel.z * dt;
       this.pos.y = this.world.getHeight(this.pos.x, this.pos.z);
-      this.speed = Math.hypot(this.vel.x, this.vel.z);
+      // 特色玩法区（粉雪穿林 + 地形公园跳台/箱子/空中转体抓板）
+    if (this.specialZones) {
+      this.specialZones.update(dt, this, input);
+    }
+
+    this.speed = Math.hypot(this.vel.x, this.vel.z);
       return;
     }
 
@@ -164,10 +194,12 @@ export class SkiPhysics {
     this.tuckAmount += (tuck - this.tuckAmount) * Math.min(1, dt * 8);
     this.brakeAmount += (brake - this.brakeAmount) * Math.min(1, dt * 10);
 
-    // 采样脚下坡面法线与雪质
+    // 采样脚下坡面法线、雪质与树林粉雪区状态
     this.world.getNormal(this.pos.x, this.pos.z, this.normal);
     const surf = this.world.getSurfaceInfo(this.pos.x, this.pos.z);
-    const offPisteFactor = 1 - surf.piste; // 0=机压雪道, 1=道外粉雪
+    const offPisteFactor = 1 - surf.piste;
+    this.inPowderZone = Boolean(this.specialZones && this.specialZones.isInPowderZone(this.pos.x, this.pos.z));
+    this.isGrabbing = !this.grounded && Boolean(input.grab);
 
     if (this.grounded) {
       // 转向角速度（高速抱团时转向稍稳重，中速走刃最灵活）
@@ -197,51 +229,47 @@ export class SkiPhysics {
       let vFwd = this.vel.x * fwdX + this.vel.z * fwdZ;
       let vLat = this.vel.x * rightX + this.vel.z * rightZ;
 
-      // 走刃 vs 搓雪核心模型
+      // 走刃 vs 搓雪核心模型（树林粉雪区应用 0.82× 冲浪漂移抓地、1.45×/单板1.32× 深雪阻尼、0.78× 极速上限）
       const isBraking = brake > 0.5;
+      const powderGripMod = this.inPowderZone ? 0.82 : 1.0;
       const latGrip = isBraking
         ? p.brakeLateralDrag
-        : p.lateralGrip * (1 - offPisteFactor * 0.35);
+        : p.lateralGrip * (1 - offPisteFactor * 0.30) * powderGripMod;
 
-      // 侧向速度衰减，并把其中一部分按走刃效率转化为顺板推进力（真实 Carving！）
       const latDamp = Math.exp(-latGrip * dt);
       const shedLat = vLat * (1 - latDamp);
       vLat *= latDamp;
 
       if (!isBraking && vFwd > 1.5) {
-        // 走刃把侧滑动能高效转入新板头方向
         vFwd += Math.abs(shedLat) * p.carveTransfer * 0.58;
       }
 
-      // 纵向雪面阻力 + 空气阻力 + 道外深粉雪阻力 + 主动刹车减速
       const airK = p.airDrag * (1 - this.tuckAmount) + p.tuckAirDrag * this.tuckAmount;
-      const powderDrag = offPisteFactor * 0.42; // 滑出雪道进入深雪自然变慢，不撞硬空气墙
+      const powderDrag = this.inPowderZone
+        ? (this.boardType === 'snowboard' ? 0.34 : 0.48)
+        : offPisteFactor * 0.40;
       const brakeDecel = isBraking ? 11.5 : 0;
       const totalDecel = (p.baseDrag * 12 + powderDrag + airK * Math.abs(vFwd)) * Math.abs(vFwd) + brakeDecel;
 
-      if (vFwd > 0) {
-        vFwd = Math.max(0, vFwd - totalDecel * dt);
-      } else {
-        vFwd = Math.min(0, vFwd + totalDecel * dt);
-      }
+      if (vFwd > 0) vFwd = Math.max(0, vFwd - totalDecel * dt);
+      else vFwd = Math.min(0, vFwd + totalDecel * dt);
 
-      // 极轻度平坡推坡防卡停辅助（按 W 时给一点点蹬雪推力）
-      if (tuck > 0.5 && vFwd < 4.5) {
-        vFwd += 3.6 * dt;
-      }
+      if (tuck > 0.5 && vFwd < 4.5) vFwd += 3.6 * dt;
 
-      // 极速封顶
-      const speedCap = p.maxSpeed * (1 - offPisteFactor * 0.32);
+      const speedCap = this.inPowderZone
+        ? p.maxSpeed * 0.78
+        : p.maxSpeed * (1 - offPisteFactor * 0.30);
       if (vFwd > speedCap) vFwd = speedCap;
 
       this.vel.x = fwdX * vFwd + rightX * vLat;
       this.vel.z = fwdZ * vFwd + rightZ * vLat;
 
-      // 计算雪雾与切雪音效驱动强度
+      // 树林粉雪区 2.5× 浓厚白色粉雪喷溅驱动
+      const sprayBoost = this.inPowderZone ? 2.4 : 1 + offPisteFactor * 0.6;
       this.carveIntensity = Math.min(
-        1,
-        (Math.abs(vLat) * 0.16 + (isBraking && this.speed > 2 ? 0.65 : 0) + Math.abs(steer) * speedRatio * 0.35) *
-          (1 + offPisteFactor * 0.6)
+        1.5,
+        (Math.abs(vLat) * 0.16 + (isBraking && this.speed > 2 ? 0.65 : 0) + Math.abs(steer) * speedRatio * 0.38) *
+          sprayBoost
       );
 
       // 推进位置
@@ -354,16 +382,22 @@ export class SkiPhysics {
         this.pos.z = tr.z + nz * (minR + 0.15);
         this.pos.y = this.world.getHeight(this.pos.x, this.pos.z);
         const impact = -(this.vel.x * nx + this.vel.z * nz);
-        if (impact > 11.5) {
-          // 高速正面撞树：摔倒 1.0s 自动起身
-          this.crashTimer = 1.0;
+        if (impact > 12.5 && !this.inPowderZone) {
+          // 高速正面撞树：摔倒 0.9s 自动起身
+          this.crashTimer = 0.9;
           this.vel.set(nx * 2, 0, nz * 2);
         } else {
-          // 轻擦树干弹开降速
-          this.vel.x = (this.vel.x + nx * Math.max(2, impact * 1.4)) * 0.58;
-          this.vel.z = (this.vel.z + nz * Math.max(2, impact * 1.4)) * 0.58;
+          // 粉雪林区与轻擦柔和弹开 + 降速 60%，不强行锁死或重启
+          this.vel.x = (this.vel.x + nx * Math.max(2.2, impact * 1.35)) * 0.45;
+          this.vel.z = (this.vel.z + nz * Math.max(2.2, impact * 1.35)) * 0.45;
+          this.carveIntensity = 1.2;
         }
       }
+    }
+
+    // 特色玩法区（粉雪穿林 + 地形公园跳台/箱子/空中转体抓板）
+    if (this.specialZones) {
+      this.specialZones.update(dt, this, input);
     }
 
     this.speed = Math.hypot(this.vel.x, this.vel.z);

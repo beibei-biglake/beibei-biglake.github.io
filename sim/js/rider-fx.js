@@ -90,10 +90,10 @@ export class RiderVisuals {
     this.root.position.copy(phys.pos);
     this.root.rotation.y = phys.heading + phys.airSpinAngle;
 
-    // 压弯倾角 + 抱团下蹲 + 摔倒歪斜
+    // 压弯倾角 + 抱团下蹲 + 空中抓板收膝 + 摔倒歪斜
     this.leanGroup.rotation.z = phys.leanAngle;
-    this.leanGroup.rotation.x = phys.grounded ? phys.tuckAmount * 0.28 : -0.18;
-    this.bodyGroup.position.y = -phys.tuckAmount * 0.28;
+    this.leanGroup.rotation.x = phys.grounded ? phys.tuckAmount * 0.28 : phys.isGrabbing ? 0.52 : -0.18;
+    this.bodyGroup.position.y = phys.isGrabbing ? -0.34 : -phys.tuckAmount * 0.28;
     if (phys.crashTimer > 0) {
       this.leanGroup.rotation.z = 1.15;
     }
@@ -262,19 +262,21 @@ export class SnowSprayParticles {
     this.life[i] = 0.45 + Math.random() * 0.35;
   }
 
-  update(dt, phys) {
+  update(dt, phys, densityScale = 1.0) {
     if (phys.grounded && phys.speed > 3 && phys.carveIntensity > 0.12) {
-      const count = Math.ceil(phys.carveIntensity * 6);
+      const baseCnt = phys.inPowderZone ? 12 : 6;
+      const count = Math.max(1, Math.ceil(phys.carveIntensity * baseCnt * densityScale));
       const backX = -Math.sin(phys.heading);
       const backZ = -Math.cos(phys.heading);
+      const loftBoost = phys.inPowderZone ? 1.85 : 1.0;
       for (let k = 0; k < count; k++) {
         this.emit(
-          phys.pos.x + (Math.random() - 0.5) * 0.8,
+          phys.pos.x + (Math.random() - 0.5) * (phys.inPowderZone ? 1.3 : 0.8),
           phys.pos.y + 0.25,
-          phys.pos.z + (Math.random() - 0.5) * 0.8,
-          backX * (2 + Math.random() * 4) + (Math.random() - 0.5) * 3.5,
-          1.4 + Math.random() * 2.8,
-          backZ * (2 + Math.random() * 4) + (Math.random() - 0.5) * 3.5
+          phys.pos.z + (Math.random() - 0.5) * (phys.inPowderZone ? 1.3 : 0.8),
+          backX * (2 + Math.random() * 4.5) + (Math.random() - 0.5) * 4.0,
+          (1.4 + Math.random() * 2.8) * loftBoost,
+          backZ * (2 + Math.random() * 4.5) + (Math.random() - 0.5) * 4.0
         );
       }
     }
