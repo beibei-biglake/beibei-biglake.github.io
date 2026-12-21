@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { buildHighResTrailMeshes, buildSafetyNetting } from './trail-assets.js';
 import { MAJOR_LIFT_EXITS, formatTrailInfo } from './trail-format.js';
+import { buildFullMountainTopology } from './topology.js';
 
 /**
  * V0.2 加载北大湖全山 2049×2049 高精地形、法线阴影、6 条招牌道、13,500 雾凇林、19 条索道与四大标志地标
@@ -140,7 +141,7 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
   }
 
   const featuredTrails = trailsData.trails.filter((t) => t.isFeatured);
-  return {
+  const world = {
     baseUrl,
     manifest,
     trails: trailsData.trails,
@@ -166,6 +167,8 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
     queryNearbyNets: () => [],
     netSegmentCount: 0,
   };
+  buildFullMountainTopology(world);
+  return world;
 }
 
 // V0.85 实拍东北暖灰褐混交冬林 + 71 条耀眼白雪道提亮曲线（通透自然不发脏发黑）
@@ -1363,32 +1366,65 @@ export function buildBeidahuSceneObjects(
     rz: srz,
   };
 
-  // (2) 南楼山 1404.8m 顶峰观景台 + 高清海拔打卡牌 + 打卡门框 + 测风袋
+  // (2) 南楼山 1404.8m 顶峰观景木栈道与「吉林第一峰 1404.8M」主石碑（Blender landmark-nanlou-monument.glb 按 README 下沉 0.4m 埋深防浮空，与 B 索站房错开 16m 零穿插，不重复叠加程序化 1404.8M 牌）
   const nanlouPos = lmMap['nanlou-deck'];
   if (nanlouPos) {
-    const deck = createNanlouViewingDeck();
-    deck.position.set(nanlouPos.x, getHeight(nanlouPos.x, nanlouPos.z) - 0.3, nanlouPos.z);
-    landmarkGroup.add(deck);
+    const bExit = world.liftExits.find((e) => e.id === 'lift-exit-B');
+    const h18Tr = world.trails.find((t) => t.id === 'h18-nanlou');
+    const h18Start = h18Tr?.points?.[0];
+    const h18Next = h18Tr?.points?.[Math.min(3, (h18Tr?.points?.length || 1) - 1)];
+    const nlFwdYaw = bExit
+      ? bExit.exitYaw
+      : h18Start && h18Next
+      ? Math.atan2(h18Next[0] - h18Start[0], h18Next[2] - h18Start[2])
+      : Math.PI - 0.35;
+    const bFwdX = Math.sin(nlFwdYaw), bFwdZ = Math.cos(nlFwdYaw);
+    const bRightX = -bFwdZ, bRightZ = bFwdX;
 
-    const sign1404 = createAltitudeSignboard({
-      eyebrow: 'BEIDAHU SUMMIT · 吉林第一雪峰',
-      title: '南楼山 1404.8M',
-      sub: '吉林第一峰 · 雾凇云海 · 南楼/岗梁起点',
-      accent: '#fbbf24',
-    });
-    sign1404.position.set(nanlouPos.x + 12, getHeight(nanlouPos.x + 12, nanlouPos.z - 8) - 0.15, nanlouPos.z - 8);
-    sign1404.rotation.y = Math.PI - 0.3;
-    landmarkGroup.add(sign1404);
+    // 紧邻 B 索出站广场右侧开放雪坡（距站房中心侧偏 16.5m、前移 8.5m），与红银站房及闸机彻底零穿插
+    const baseX = bExit ? bExit.stationX : (h18Start ? h18Start[0] : nanlouPos.x);
+    const baseZ = bExit ? bExit.stationZ : (h18Start ? h18Start[2] : nanlouPos.z);
+    const nlX = baseX + bRightX * 16.5 + bFwdX * 8.5;
+    const nlZ = baseZ + bRightZ * 16.5 + bFwdZ * 8.5;
+    const nlY = getHeight(nlX, nlZ);
+
+    if (modelSlots?.landmarkNanlouMonument) {
+      const mon = modelSlots.landmarkNanlouMonument.clone();
+      // 严格按 README：总高 4.2m 含 0.4m 埋深，站点高度减 0.4m 放置，栈道面高出雪地 ~0.34m，+Z 铭牌正面朝向起滑广场
+      mon.position.set(nlX, nlY - 0.40, nlZ);
+      mon.rotation.y = nlFwdYaw - 0.38;
+      landmarkGroup.add(mon);
+    } else {
+      const deck = createNanlouViewingDeck();
+      deck.position.set(nlX, nlY - 0.3, nlZ);
+      landmarkGroup.add(deck);
+
+      const sign1404 = createAltitudeSignboard({
+        eyebrow: 'BEIDAHU SUMMIT · 吉林第一雪峰',
+        title: '南楼山 1404.8M',
+        sub: '吉林第一峰 · 雾凇云海 · 南楼/岗梁起点',
+        accent: '#fbbf24',
+      });
+      sign1404.position.set(nlX + 12, getHeight(nlX + 12, nlZ - 8) - 0.15, nlZ - 8);
+      sign1404.rotation.y = Math.PI - 0.3;
+      landmarkGroup.add(sign1404);
+    }
 
     const gate1404 = modelSlots?.landmarkSummitGate ? modelSlots.landmarkSummitGate.clone() : createFallbackSummitGate('1404.8M · 南楼顶峰');
-    gate1404.position.set(nanlouPos.x - 13, getHeight(nanlouPos.x - 13, nanlouPos.z - 6) - 0.12, nanlouPos.z - 6);
-    gate1404.rotation.y = Math.PI + 0.35;
+    const gX = baseX - bRightX * 13.5 + bFwdX * 12.0;
+    const gZ = baseZ - bRightZ * 13.5 + bFwdZ * 12.0;
+    gate1404.position.set(gX, getHeight(gX, gZ) - 0.12, gZ);
+    gate1404.rotation.y = nlFwdYaw + 0.32;
     landmarkGroup.add(gate1404);
 
     const sock1404 = createWindsockMast(0.8);
-    sock1404.group.position.set(nanlouPos.x + 16, getHeight(nanlouPos.x + 16, nanlouPos.z + 6) - 0.1, nanlouPos.z + 6);
+    const sX = nlX + bRightX * 7.8 - bFwdX * 2.5;
+    const sZ = nlZ + bRightZ * 7.8 - bFwdZ * 2.5;
+    sock1404.group.position.set(sX, getHeight(sX, sZ) - 0.1, sZ);
     landmarkGroup.add(sock1404.group);
     animatedFlags.push(sock1404);
+
+    world.nanlouPlaza = { x: nlX, y: nlY, z: nlZ, yaw: nlFwdYaw - 0.38 };
   }
 
   // (3) 奥体中心滑雪综合服务中心（Blender landmark-lodge.glb 1:1 高度 9.5m，正面朝向奥体山脚广场）

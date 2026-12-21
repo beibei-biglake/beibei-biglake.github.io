@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>北大湖 3D 模拟滑雪 · 东北实景与双模式选点版 (V0.85)</title>
-  <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.85：70% 东北白桦混交林、鲜红大吊厢与 7 大索道出站口、丝滑护网碰撞反馈、索道/雪道双模式选点看板与 37 骨高精主角。" />
+  <title>北大湖 3D 模拟滑雪 · 自由雪友与日晨夜三氛围版 (V0.9)</title>
+  <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.9：全山真实拓扑 3D AR 锚点、40 名自由滑行 AI 雪友、晴天日场/雾凇晨光/星光夜场三氛围、全山打卡护照与无 UI 明信片拍照模式。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -17,9 +17,9 @@
   <!-- 加载遮罩 -->
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-card">
-      <div class="loading-badge">BEIDAHU 3D SIM · V0.85</div>
+      <div class="loading-badge">BEIDAHU 3D SIM · V0.9</div>
       <h1>正在铺设北大湖东北实景雪山…</h1>
-      <p id="loading-status">加载 2049 高精地形、4K 暖灰褐冬林、东北白桦混交林、索道站房与 37 骨主角…</p>
+      <p id="loading-status">加载 2049 高精地形、全山拓扑、40 名自由滑行雪友、夜场灯光与 37 骨主角…</p>
       <div class="loading-bar"><div class="loading-bar__fill" id="loading-fill"></div></div>
       <p class="loading-sub" id="loading-meta">1:1 真实高程 · 全山沙盘空降 · 零外链纯静态</p>
     </div>
@@ -29,7 +29,7 @@
   <div class="sandbox-ui" id="sandbox-ui" hidden>
     <div class="sandbox-topbar">
       <div class="sandbox-brand">
-        <span class="chip chip--ice">V0.85 东北实景</span>
+        <span class="chip chip--ice">V0.9 全山自由滑</span>
         <div>
           <strong>北大湖 1:1 真实全山 3D 模拟</strong>
           <span>支持「索道出口出发」与「按雪道出发」 · 拖拽 360° 旋转全山沙盘</span>
@@ -43,6 +43,8 @@
       </div>
 
       <div class="sandbox-controls">
+        <button type="button" class="tool-btn" id="sb-atmo-btn" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">☀️ 日场</button>
+        <button type="button" class="tool-btn" id="sb-passport-btn" title="查看北大湖全山打卡护照">🏅 护照 0/10</button>
         <button type="button" class="tool-btn" id="sb-board-btn" title="切换单/双板">🏂 单板</button>
         <button type="button" class="tool-btn" id="sb-quality-btn" title="切换极致/高/中/省电话质档位">画质: 极致</button>
         <button type="button" class="tool-btn" id="sb-touch-btn" title="预览/开关手机触控模式">📱 触控: 自动</button>
@@ -145,12 +147,15 @@
       <div class="hud-banner__branches" id="hud-banner-branches"></div>
     </div>
 
-    <!-- 特技 / 穿林飘字播报 -->
+    <!-- 特技 / 穿林飘字播报 & 全山打卡徽章解锁轻提示 -->
     <div class="trick-toast" id="trick-toast" hidden></div>
+    <div class="passport-toast" id="passport-toast" hidden></div>
 
     <div class="hud-topright">
       <div class="hud-compact-bar" id="hud-compact-bar">
         <button class="tool-btn tool-btn--accent" id="btn-switcher" type="button" title="滑行中途随时重选雪道 [L / Esc]">🔀 换雪道</button>
+        <button class="tool-btn" id="btn-atmo-quick" type="button" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">☀️ 日场</button>
+        <button class="tool-btn" id="btn-photo-quick" type="button" title="无 UI 拍照与明信片下载 [P]">📸</button>
         <button class="tool-btn" id="btn-sandbox-quick" type="button" title="切回 3D 全山沙盘">🏔 沙盘</button>
         <button class="tool-btn" id="btn-hud-more" type="button" title="展开/收起完整仪表与工具栏 [H]">⚙ 更多</button>
       </div>
@@ -174,10 +179,13 @@
         <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板">🏂 单板</button>
         <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">↺ 回岔口</button>
         <button class="tool-btn" id="btn-wing-pin" type="button" title="开关 3D 空间 AR 雪道悬浮标">📍 AR标: 开</button>
-        <button class="tool-btn" id="btn-npc-toggle" type="button" title="开关雪道 NPC 雪友群">👥 雪友: 开</button>
+        <button class="tool-btn" id="btn-npc-toggle" type="button" title="开关自由滑行 AI 雪友群">👥 雪友: 开</button>
+        <button class="tool-btn" id="btn-atmo-full" type="button" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">☀️ 日场</button>
+        <button class="tool-btn" id="btn-passport-full" type="button" title="打开全山打卡护照">🏅 护照 0/10</button>
+        <button class="tool-btn" id="btn-photo-full" type="button" title="无 UI 拍照模式 [P]">📸 拍照</button>
         <button class="tool-btn" id="btn-map" type="button" title="全山平面拓扑图 [M]">🗺 平面图</button>
         <button class="tool-btn" id="btn-quality" type="button" title="切换极致/高/中/省电话质">极致</button>
-        <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [T]">⬆ 重开</button>
+        <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [Y]">⬆ 重开</button>
         <button class="tool-btn" id="btn-audio" type="button" title="开关雪声风声">🔊</button>
       </div>
     </div>
@@ -223,7 +231,7 @@
     </div>
 
     <div class="hud-bottomright">
-      <div class="micro-keys">AD转向 · W加速 · S搓雪 · Space跳 · V切近/中/远机位 · L换雪道 · H展开HUD · Tab切视角 · R回岔口 · M全山图</div>
+      <div class="micro-keys">AD转向 · W加速 · S搓雪 · Space跳 · T切日/晨/夜氛围 · P无UI拍照 · V切机位 · L换雪道 · H展开HUD · R回岔口 · M全山图</div>
       <div class="attribution" id="hud-attribution">
         Terrain: AWS Terrarium z14 · Trails: © OpenStreetMap / OpenSkiMap (ODbL)
       </div>
@@ -275,9 +283,34 @@
       </div>
       <div class="switcher-foot">
         <button class="btn btn--primary" id="btn-sw-resume" type="button">▶ 继续当前滑行 [Esc]</button>
-        <button class="btn btn--ghost" id="btn-sw-restart" type="button">↺ 重开当前路线 [T]</button>
+        <button class="btn btn--ghost" id="btn-sw-restart" type="button">↺ 重开当前路线 [Y]</button>
         <button class="btn btn--ghost" id="btn-sw-sandbox" type="button">🏔 切回全山 3D 沙盘</button>
       </div>
+    </div>
+  </div>
+
+  <!-- V0.9 全山打卡护照弹窗 -->
+  <div class="switcher-overlay" id="passport-overlay" hidden>
+    <div class="switcher-card passport-card">
+      <div class="switcher-head">
+        <div>
+          <span class="chip chip--ice" id="passport-progress-chip">🏅 已点亮 0 / 10 枚徽章</span>
+          <h2>北大湖全山打卡护照</h2>
+          <p class="switcher-sub">滑经山顶地标、畅滑核心雪道或在星光夜场飞驰即可自动点亮专属徽章（本机持久化保存）。</p>
+        </div>
+        <button class="btn btn--ghost btn--sm" id="btn-passport-close" type="button">✕ 关闭</button>
+      </div>
+      <div class="passport-grid" id="passport-grid"></div>
+    </div>
+  </div>
+
+  <!-- V0.9 P 键无 UI 拍照模式极简底栏 -->
+  <div class="photo-mode-bar" id="photo-mode-bar" hidden>
+    <span class="photo-mode-meta" id="photo-mode-meta">北北的大湖 · D14-青云大道 · 1205m</span>
+    <div class="photo-mode-actions">
+      <button type="button" class="btn btn--primary btn--sm" id="btn-photo-save">📸 下载明信片</button>
+      <button type="button" class="btn btn--ghost btn--sm" id="btn-photo-atmo">☀️ 切换氛围 [T]</button>
+      <button type="button" class="btn btn--ghost btn--sm" id="btn-photo-exit">✕ 退出拍照 [P]</button>
     </div>
   </div>
 

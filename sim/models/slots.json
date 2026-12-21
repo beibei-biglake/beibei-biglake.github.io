@@ -16,5 +16,9 @@
   "landmarkChalet": "landmark-chalet.glb",
   "landmarkLodge": "landmark-lodge.glb",
   "landmarkQingyunStone": "landmark-qingyun-stone.glb",
-  "distantMountains": "distant-mountains.glb"
+  "distantMountains": "distant-mountains.glb",
+  "npcSnowboard": "npc-snowboard.glb",
+  "npcSki": "npc-ski.glb",
+  "landmarkNanlouMonument": "landmark-nanlou-monument.glb",
+  "propFloodlight": "prop-floodlight.glb"
 }

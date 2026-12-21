@@ -175,6 +175,10 @@ export async function loadOptionalModelSlots(basePath = './models') {
     'landmarkLodge',
     'landmarkQingyunStone',
     'distantMountains',
+    'npcSnowboard',
+    'npcSki',
+    'landmarkNanlouMonument',
+    'propFloodlight',
   ];
 
   const loaded = await Promise.all(keys.map((k) => tryLoadGlb(resolveUrl(manifest[k]))));
@@ -202,5 +206,9 @@ export async function loadOptionalModelSlots(basePath = './models') {
     landmarkLodge: raw.landmarkLodge ? normalizeGlbScene(raw.landmarkLodge, 9.5, 0) : null,
     landmarkQingyunStone: raw.landmarkQingyunStone ? prepareOriginPreservedScene(raw.landmarkQingyunStone) : null,
     distantMountains: raw.distantMountains ? prepareDistantMountainsScene(raw.distantMountains) : null,
+    npcSnowboardParts: raw.npcSnowboard ? extractOriginPreservedParts(raw.npcSnowboard) : null,
+    npcSkiParts: raw.npcSki ? extractOriginPreservedParts(raw.npcSki) : null,
+    landmarkNanlouMonument: raw.landmarkNanlouMonument ? prepareOriginPreservedScene(raw.landmarkNanlouMonument) : null,
+    propFloodlightParts: raw.propFloodlight ? extractOriginPreservedParts(raw.propFloodlight) : null,
   };
 }

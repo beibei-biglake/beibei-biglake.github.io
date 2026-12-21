@@ -623,11 +623,11 @@ export class DualCameraRig {
     return CHASE_PRESETS[this.presetIdx];
   }
 
-  snap(phys) {
+  snap(phys, world = null) {
     this.initialized = false;
     this.curRoll = 0;
     this.curSide = 0;
-    this.update(0.016, phys, null);
+    this.update(0.016, phys, world || phys?.world || null);
   }
 
   update(dt, phys, world) {

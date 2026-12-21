@@ -14,7 +14,9 @@ import { MountainSandbox } from './sandbox.js';
 import { SpecialZonesSystem } from './zones.js';
 import { loadOptionalModelSlots } from './model-slots.js';
 import { NpcSkiersSystem } from './npc-skiers.js';
-import { formatTrailInfo, formatBranchDisplay } from './trail-format.js';
+import { formatTrailInfo } from './trail-format.js';
+import { AtmosphereController, buildNightFloodlightSystem } from './atmosphere.js';
+import { PassportSystem, exportPostcardPng } from './passport.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -46,6 +48,8 @@ const ui = {
   sbBoardBtn: $('sb-board-btn'),
   sbQualityBtn: $('sb-quality-btn'),
   sbTouchBtn: $('sb-touch-btn'),
+  sbAtmoBtn: $('sb-atmo-btn'),
+  sbPassportBtn: $('sb-passport-btn'),
 
   chalOverlay: $('challenger-overlay'),
   chalTitle: $('chal-title'),
@@ -68,6 +72,21 @@ const ui = {
   btnWingPin: $('btn-wing-pin'),
   btnNpcToggle: $('btn-npc-toggle'),
   btnCamDist: $('btn-cam-dist'),
+  btnAtmoQuick: $('btn-atmo-quick'),
+  btnAtmoFull: $('btn-atmo-full'),
+  btnPhotoQuick: $('btn-photo-quick'),
+  btnPhotoFull: $('btn-photo-full'),
+  btnPassportFull: $('btn-passport-full'),
+  passportOverlay: $('passport-overlay'),
+  passportGrid: $('passport-grid'),
+  passportProgressChip: $('passport-progress-chip'),
+  btnPassportClose: $('btn-passport-close'),
+  passportToast: $('passport-toast'),
+  photoModeBar: $('photo-mode-bar'),
+  photoModeMeta: $('photo-mode-meta'),
+  btnPhotoSave: $('btn-photo-save'),
+  btnPhotoAtmo: $('btn-photo-atmo'),
+  btnPhotoExit: $('btn-photo-exit'),
   btnSwClose: $('btn-sw-close'),
   btnSwResume: $('btn-sw-resume'),
   btnSwRestart: $('btn-sw-restart'),
@@ -161,109 +180,6 @@ function formatTimeTenths(sec) {
   return `${m}:${s}`;
 }
 
-function createSkyDome(sunDir) {
-  const W = 2048, H = 1024;
-  const c = document.createElement('canvas');
-  c.width = W; c.height = H;
-  const ctx = c.getContext('2d');
-
-  // V0.85 实拍清冽深蓝东北晴空 -> 地平线暖金冬霾层次
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0.0, '#072c69');
-  g.addColorStop(0.20, '#1655ad');
-  g.addColorStop(0.37, '#4692de');
-  g.addColorStop(0.465, '#a8d3f3');
-  g.addColorStop(0.505, '#e8efe9');
-  g.addColorStop(0.555, '#f2efe8');
-  g.addColorStop(1.0, '#dde7f0');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-
-  // 柔和地平线暖阳大气散射（沿太阳方位轻铺一层暖白柔晕）
-  const az = Math.atan2(sunDir.z, sunDir.x);
-  const el = Math.asin(Math.max(-1, Math.min(1, sunDir.y)));
-  const sx = ((az / (Math.PI * 2)) + 1.5) % 1 * W;
-  const sy = (0.5 - el / Math.PI) * H;
-  const horizGlow = ctx.createRadialGradient(sx, H * 0.495, 20, sx, H * 0.495, W * 0.34);
-  horizGlow.addColorStop(0.0, 'rgba(255, 248, 232, 0.52)');
-  horizGlow.addColorStop(0.45, 'rgba(255, 245, 224, 0.18)');
-  horizGlow.addColorStop(1.0, 'rgba(255, 245, 224, 0.0)');
-  ctx.fillStyle = horizGlow;
-  ctx.fillRect(0, 0, W, H);
-
-  // 自然飘逸的 FBM 噪波拉丝卷云（彻底告别规则椭圆块，无缝环绕 360° 天穹）
-  const hash2 = (ix, iy, p) => {
-    const wx = ((ix % p) + p) % p;
-    const h = Math.sin(wx * 127.1 + iy * 311.7) * 43758.5453123;
-    return h - Math.floor(h);
-  };
-  const vnoise = (x, y, period) => {
-    const ix = Math.floor(x), iy = Math.floor(y);
-    const fx = x - ix, fy = y - iy;
-    const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-    const a = hash2(ix, iy, period);
-    const b = hash2(ix + 1, iy, period);
-    const c0 = hash2(ix, iy + 1, period);
-    const d = hash2(ix + 1, iy + 1, period);
-    return (a + (b - a) * ux) * (1 - uy) + (c0 + (d - c0) * ux) * uy;
-  };
-  const fbmCirrus = (u, v) => {
-    let val = 0, amp = 0.52;
-    let fx = u * 8, fy = v * 28, p = 8;
-    for (let oct = 0; oct < 4; oct++) {
-      // 轻度域扭曲产生风吹卷云丝缕感
-      const warp = vnoise(fx * 0.7 + 3.1, fy * 0.5, p) * 1.1;
-      val += vnoise(fx + warp, fy, p) * amp;
-      fx *= 2; fy *= 2.15; p *= 2; amp *= 0.5;
-    }
-    return val;
-  };
-
-  // 将卷云逐像素合成到天穹可见仰角带（0.34H ~ 0.49H），边缘羽化如真丝
-  const yMin = Math.floor(H * 0.34);
-  const yMax = Math.floor(H * 0.495);
-  const img = ctx.getImageData(0, yMin, W, yMax - yMin);
-  const px = img.data;
-  for (let row = 0; row < yMax - yMin; row++) {
-    const vNorm = (yMin + row) / H;
-    // 顶部与地平线平滑渐隐包络
-    const topFade = Math.min(1, Math.max(0, (vNorm - 0.34) / 0.055));
-    const botFade = Math.min(1, Math.max(0, (0.495 - vNorm) / 0.032));
-    const bandMask = topFade * topFade * botFade;
-    if (bandMask <= 0.002) continue;
-
-    for (let col = 0; col < W; col++) {
-      const u = col / W;
-      const n = fbmCirrus(u, vNorm);
-      // 仅保留高分位轻薄云丝，形成通透蓝天间飘逸淡白卷云
-      const wisps = Math.max(0, (n - 0.50) / 0.36);
-      const alpha = Math.min(0.68, wisps * wisps * 0.85 * bandMask);
-      if (alpha <= 0.004) continue;
-      const idx = (row * W + col) * 4;
-      px[idx] = Math.round(px[idx] * (1 - alpha) + 253 * alpha);
-      px[idx + 1] = Math.round(px[idx + 1] * (1 - alpha) + 254 * alpha);
-      px[idx + 2] = Math.round(px[idx + 2] * (1 - alpha) + 255 * alpha);
-    }
-  }
-  ctx.putImageData(img, 0, yMin);
-
-  // 与主光源方向对齐的冬日暖阳晕环
-  const sg = ctx.createRadialGradient(sx, sy, 8, sx, sy, 220);
-  sg.addColorStop(0.0, 'rgba(255,253,242,0.92)');
-  sg.addColorStop(0.16, 'rgba(255,246,222,0.48)');
-  sg.addColorStop(0.50, 'rgba(255,238,200,0.14)');
-  sg.addColorStop(1.0, 'rgba(255,238,200,0)');
-  ctx.fillStyle = sg;
-  ctx.fillRect(0, 0, W, H);
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return new THREE.Mesh(
-    new THREE.SphereGeometry(23500, 40, 26),
-    new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
-  );
-}
-
 const QUALITY_TIERS = [
   { id: 'ultra', label: '极致', terrainSegs: 128, texRes: '4k', dprCap: 2.0, particleScale: 1.15, fogDensity: 0.000095, shadows: true },
   { id: 'high', label: '高画质', terrainSegs: 64, texRes: '2k', dprCap: 1.6, particleScale: 1.0, fogDensity: 0.000105, shadows: true },
@@ -303,11 +219,11 @@ async function init() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9bcdf5);
   scene.fog = new THREE.FogExp2(0xd0e6fa, 0.000095);
-  scene.add(createSkyDome(SUN_DIR));
   ui.wrap.appendChild(renderer.domElement);
 
-  // V0.8 强冬日侧斜暖阳 + 冰蓝冷天光（拉满阳面雪道暖白高光与树影冰蓝冷暖对比）
-  scene.add(new THREE.HemisphereLight(0xcbe6ff, 0x4b77ad, 0.80));
+  // V0.9 强冬日侧斜暖阳 + 冰蓝冷天光（支持日场 / 雾凇晨光 / 星光夜场一键切换）
+  const hemiLight = new THREE.HemisphereLight(0xcbe6ff, 0x4b77ad, 0.80);
+  scene.add(hemiLight);
   const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.22);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
@@ -327,6 +243,17 @@ async function init() {
   fillLight.position.set(-1600, 880, -1400);
   scene.add(fillLight);
 
+  let qualityIdx = 0;
+  const atmosphere = new AtmosphereController({
+    scene,
+    renderer,
+    sunLight,
+    hemiLight,
+    fillLight,
+    sunDirRef: SUN_DIR,
+    getBaseFogDensity: () => QUALITY_TIERS[qualityIdx].fogDensity,
+  });
+
   function updateSunFollow(px, py, pz) {
     const texel = (SHADOW_EXTENT * 2) / SHADOW_MAP_SIZE;
     const sx = Math.round(px / texel) * texel;
@@ -345,8 +272,8 @@ async function init() {
   const isTouchDevice = Boolean(isCoarsePointer && window.innerWidth <= 960);
   const reqQuality = params.get('quality');
   const reqIdx = reqQuality ? QUALITY_TIERS.findIndex((q) => q.id === reqQuality) : -1;
-  let qualityIdx = reqIdx >= 0 ? reqIdx : isTouchDevice ? 2 : 0;
-  let state = 'sandbox'; // sandbox | swoop | playing | switcher | fullmap | finished
+  qualityIdx = reqIdx >= 0 ? reqIdx : isTouchDevice ? 2 : 0;
+  let state = 'sandbox'; // sandbox | swoop | playing | switcher | fullmap | passport | photo | finished
   let sceneAnim = null;
 
   function syncShadowActive() {
@@ -359,7 +286,7 @@ async function init() {
     const q = QUALITY_TIERS[qualityIdx];
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
     renderer.setSize(window.innerWidth, window.innerHeight);
-    if (scene?.fog) scene.fog.density = q.fogDensity;
+    atmosphere.syncFogDensity();
     syncShadowActive();
     ui.sbQualityBtn.textContent = `画质: ${q.label}`;
     ui.btnQuality.textContent = q.label;
@@ -405,7 +332,116 @@ async function init() {
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
   const ghost = new GhostSystem(scene);
-  const npcSkiers = new NpcSkiersSystem(scene, world);
+  const floodlights = buildNightFloodlightSystem(scene, world, modelSlots);
+  atmosphere.attachFloodlights(floodlights);
+  const npcSkiers = new NpcSkiersSystem(scene, world, modelSlots);
+
+  let passportToastTimer = null;
+  function syncPassportButtons() {
+    const s = passport.getSummary();
+    const txt = `🏅 护照 ${s.count}/${s.total}`;
+    if (ui.sbPassportBtn) ui.sbPassportBtn.textContent = txt;
+    if (ui.btnPassportFull) ui.btnPassportFull.textContent = txt;
+    if (ui.passportProgressChip) ui.passportProgressChip.textContent = `🏅 已点亮 ${s.count} / ${s.total} 枚徽章`;
+  }
+  const passport = new PassportSystem(world, (stamp) => {
+    syncPassportButtons();
+    if (ui.passportToast) {
+      ui.passportToast.textContent = `🏅 打卡解锁：${stamp.icon} ${stamp.title}`;
+      ui.passportToast.hidden = false;
+      if (passportToastTimer) clearTimeout(passportToastTimer);
+      passportToastTimer = setTimeout(() => { ui.passportToast.hidden = true; }, 3400);
+    }
+  });
+  syncPassportButtons();
+
+  function syncAtmosphereButtons() {
+    const cur = atmosphere.getCurrent();
+    if (ui.sbAtmoBtn) ui.sbAtmoBtn.textContent = cur.shortLabel;
+    if (ui.btnAtmoQuick) ui.btnAtmoQuick.textContent = cur.shortLabel;
+    if (ui.btnAtmoFull) ui.btnAtmoFull.textContent = cur.label;
+    if (ui.btnPhotoAtmo) ui.btnPhotoAtmo.textContent = `${cur.shortLabel} · 切换 [T]`;
+  }
+  function setAtmosphereMode(modeId) {
+    const p = atmosphere.setMode(modeId);
+    syncAtmosphereButtons();
+    updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
+    floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
+    if (state === 'photo') updatePhotoModeMeta();
+    renderer.render(scene, camera);
+    return p.id;
+  }
+  function cycleAtmosphere() {
+    const p = atmosphere.cycle();
+    syncAtmosphereButtons();
+    updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
+    floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
+    if (state === 'photo') updatePhotoModeMeta();
+    renderer.render(scene, camera);
+    return p.id;
+  }
+  syncAtmosphereButtons();
+  const reqAtmo = params.get('atmo');
+  if (reqAtmo) setAtmosphereMode(reqAtmo);
+
+  let stateBeforePassport = 'sandbox';
+  function openPassport() {
+    if (state === 'passport') return;
+    stateBeforePassport = state;
+    state = 'passport';
+    syncPassportButtons();
+    if (ui.passportGrid) {
+      const s = passport.getSummary();
+      ui.passportGrid.innerHTML = s.stamps
+        .map(
+          (st) => `
+          <div class="passport-stamp${st.unlocked ? ' is-unlocked' : ''}">
+            <div class="passport-stamp__icon">${st.icon}</div>
+            <div class="passport-stamp__body">
+              <strong>${st.title}</strong>
+              <span>${st.desc}</span>
+            </div>
+            <span class="passport-stamp__state">${st.unlocked ? '✓ 已打卡' : '待探索'}</span>
+          </div>`
+        )
+        .join('');
+    }
+    if (ui.passportOverlay) ui.passportOverlay.hidden = false;
+    ui.touchLayer.hidden = true;
+  }
+  function closePassport() {
+    if (state !== 'passport') return;
+    if (ui.passportOverlay) ui.passportOverlay.hidden = true;
+    state = stateBeforePassport;
+    syncTouchUi();
+  }
+
+  let stateBeforePhoto = 'playing';
+  function updatePhotoModeMeta() {
+    if (!ui.photoModeMeta) return;
+    const info = formatTrailInfo(phys.currentTrail || phys.activeTrail, phys.inPowderZone);
+    ui.photoModeMeta.textContent = `北北的大湖 · ${info.display} · ${Math.round(phys.pos.y)}m · ${atmosphere.getCurrent().shortLabel}`;
+  }
+  function enterPhotoMode() {
+    if (state !== 'playing' && state !== 'inspect') return;
+    stateBeforePhoto = state === 'inspect' ? 'playing' : state;
+    state = 'photo';
+    input.left = input.right = input.up = input.down = input.grab = false;
+    ui.hud.hidden = true;
+    ui.touchLayer.hidden = true;
+    if (ui.arTrailLayer) ui.arTrailLayer.hidden = true;
+    if (ui.photoModeBar) ui.photoModeBar.hidden = false;
+    updatePhotoModeMeta();
+    renderer.render(scene, camera);
+  }
+  function exitPhotoMode() {
+    if (state !== 'photo') return;
+    if (ui.photoModeBar) ui.photoModeBar.hidden = true;
+    state = stateBeforePhoto;
+    ui.hud.hidden = false;
+    syncTouchUi();
+    updateArTrailMarkers(0.016, true);
+  }
 
   let selectedDropId = 'd14-qingyun';
   let selectedLiftExitId = world.liftExits?.[0]?.id || 'lift-exit-G';
@@ -557,9 +593,11 @@ async function init() {
 
     phys.resetToLiftExit(ex);
     ghost.startRun(ex.primaryTrailId);
+    npcSkiers.seedAroundPlayer(phys);
     riderVis.snapRig(phys);
     riderVis.update(phys, world, 1 / 60);
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
+    floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
 
     ui.sandboxUi.hidden = true;
     ui.finish.hidden = true;
@@ -610,8 +648,10 @@ async function init() {
       ghost.startRun(dropId);
     }
 
+    npcSkiers.seedAroundPlayer(phys);
     riderVis.update(phys, world);
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
+    floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
     ui.sandboxUi.hidden = true;
     ui.finish.hidden = true;
     ui.fullmap.hidden = true;
@@ -881,6 +921,16 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyT' && state !== 'switcher' && state !== 'fullmap' && state !== 'passport') {
+      e.preventDefault();
+      cycleAtmosphere();
+      return;
+    }
+    if (e.code === 'KeyP' && (state === 'playing' || state === 'photo')) {
+      e.preventDefault();
+      if (state === 'playing') enterPhotoMode(); else exitPhotoMode();
+      return;
+    }
     if (e.code === 'KeyM' && (state === 'playing' || state === 'fullmap')) { e.preventDefault(); toggleFullMap(); return; }
     if (e.code === 'KeyL' && (state === 'playing' || state === 'switcher')) {
       e.preventDefault();
@@ -888,6 +938,8 @@ async function init() {
       return;
     }
     if (e.code === 'Escape') {
+      if (state === 'photo') { e.preventDefault(); exitPhotoMode(); return; }
+      if (state === 'passport') { e.preventDefault(); closePassport(); return; }
       if (state === 'fullmap') { e.preventDefault(); toggleFullMap(); return; }
       if (state === 'switcher') { e.preventDefault(); closeSwitcher(); return; }
       if (state === 'playing') { e.preventDefault(); openSwitcher(); return; }
@@ -897,7 +949,7 @@ async function init() {
     if (e.code === 'KeyV') { e.preventDefault(); cycleCamPreset(); return; }
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
     if (e.code === 'KeyR') { e.preventDefault(); phys.rewindToLastJunction(); ribbon.clear(); camRig.snap(phys); return; }
-    if (e.code === 'KeyT') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
+    if (e.code === 'KeyY') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
     if (e.code === 'Space') { e.preventDefault(); jumpQueued = true; return; }
     const action = keyMap[e.code];
     if (action) { e.preventDefault(); input[action] = true; }
@@ -945,9 +997,24 @@ async function init() {
   ui.btnSwitcher.addEventListener('click', openSwitcher);
   ui.btnSwitcherFull.addEventListener('click', openSwitcher);
   ui.btnHudMore.addEventListener('click', () => setMinimalHud(!minimalHud));
-  if (ui.btnWingPin) ui.btnWingPin.addEventListener('click', () => { setArMarkersEnabled(!arMarkersEnabled); updateArTrailMarkers(); });
+  if (ui.btnWingPin) ui.btnWingPin.addEventListener('click', () => { setArMarkersEnabled(!arMarkersEnabled); updateArTrailMarkers(0.016, true); });
   if (ui.btnNpcToggle) ui.btnNpcToggle.addEventListener('click', () => setNpcEnabled(!npcEnabled));
   if (ui.btnCamDist) ui.btnCamDist.addEventListener('click', cycleCamPreset);
+  if (ui.sbAtmoBtn) ui.sbAtmoBtn.addEventListener('click', cycleAtmosphere);
+  if (ui.btnAtmoQuick) ui.btnAtmoQuick.addEventListener('click', cycleAtmosphere);
+  if (ui.btnAtmoFull) ui.btnAtmoFull.addEventListener('click', cycleAtmosphere);
+  if (ui.sbPassportBtn) ui.sbPassportBtn.addEventListener('click', openPassport);
+  if (ui.btnPassportFull) ui.btnPassportFull.addEventListener('click', openPassport);
+  if (ui.btnPassportClose) ui.btnPassportClose.addEventListener('click', closePassport);
+  if (ui.btnPhotoQuick) ui.btnPhotoQuick.addEventListener('click', enterPhotoMode);
+  if (ui.btnPhotoFull) ui.btnPhotoFull.addEventListener('click', enterPhotoMode);
+  if (ui.btnPhotoAtmo) ui.btnPhotoAtmo.addEventListener('click', cycleAtmosphere);
+  if (ui.btnPhotoExit) ui.btnPhotoExit.addEventListener('click', exitPhotoMode);
+  if (ui.btnPhotoSave) {
+    ui.btnPhotoSave.addEventListener('click', () => {
+      exportPostcardPng(renderer, scene, camera, phys, atmosphere.getCurrent().shortLabel);
+    });
+  }
   ui.btnSwClose.addEventListener('click', closeSwitcher);
   ui.btnSwResume.addEventListener('click', closeSwitcher);
   ui.btnSwRestart.addEventListener('click', () => launchDrop(selectedDropId, activeMission, true));
@@ -1028,9 +1095,14 @@ async function init() {
   // 自动化全量验收探针
   window.__BEIDAHU_SIM__ = {
     getStatus: () => ({
-      version: '0.8.5',
+      version: '0.9.0',
       dataVersion: world.manifest.version,
       state,
+      atmosphere: atmosphere.getCurrent().id,
+      atmosphereLabel: atmosphere.getCurrent().label,
+      floodlights: floodlights.poleCount,
+      topology: world.topologyStats,
+      passport: passport.getSummary(),
       quality: QUALITY_TIERS[qualityIdx].id,
       qualityLabel: QUALITY_TIERS[qualityIdx].label,
       terrain: sceneAnim?.getTerrainStats ? sceneAnim.getTerrainStats() : null,
@@ -1043,6 +1115,7 @@ async function init() {
       arMarkersCount: lastArMarkers.length,
       arMarkers: lastArMarkers,
       arDebug: lastArDebug,
+      blindCrestHint,
       rig: riderVis.getRigInfo(),
       shadowsEnabled: Boolean(renderer.shadowMap.enabled && sunLight.castShadow),
       loadedModels: modelSlots.loadedNames,
@@ -1059,6 +1132,40 @@ async function init() {
       triangles: renderer.info.render.triangles,
       pos: [Math.round(phys.pos.x), Math.round(phys.pos.y), Math.round(phys.pos.z)],
     }),
+    setAtmosphere: (modeId) => setAtmosphereMode(modeId),
+    setPhotoMode: (flag) => {
+      if (flag) enterPhotoMode(); else exitPhotoMode();
+      return state === 'photo';
+    },
+    getPassport: () => passport.getSummary(),
+    openPassport: () => { openPassport(); return state === 'passport'; },
+    inspectNanlou: () => {
+      touchMode = 'off';
+      setAtmosphereMode('day');
+      launchDrop('h18-nanlou', null, true);
+      state = 'inspect';
+      ui.touchLayer.hidden = true;
+      const np = world.nanlouPlaza;
+      if (np) {
+        const fwdX = Math.sin(np.yaw), fwdZ = Math.cos(np.yaw);
+        const rightX = -fwdZ, rightZ = fwdX;
+        // 站在南楼山 1404.8M 石碑与木栈道正前方偏斜 14m，清晰展示 1404.8M 铭牌、双侧积雪原木栈道与贴地支脚
+        const camX = np.x + fwdX * 13.5 + rightX * 3.2;
+        const camZ = np.z + fwdZ * 13.5 + rightZ * 3.2;
+        const camY = world.getHeight(camX, camZ) + 2.85;
+        camera.position.set(camX, camY, camZ);
+        camera.lookAt(np.x, np.y + 1.65, np.z);
+        camera.fov = 54;
+        camera.updateProjectionMatrix();
+        updateSunFollow(np.x, np.y, np.z);
+        sceneAnim.updateAnimated(0.016, 1.2, false);
+        updateArTrailMarkers(0.016, true);
+        updateHud();
+        minimap.drawMini(phys, ghost);
+        renderer.render(scene, camera);
+      }
+      return true;
+    },
     inspectSummit: () => {
       touchMode = 'off';
       launchDrop('d14-qingyun', null, true);
@@ -1275,13 +1382,15 @@ async function init() {
         spray.update(1 / 60, phys, 1.0);
       }
       updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
+      floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
       ghost.update(0.05, phys, phys.runDistanceM);
-      npcSkiers.update(0.05);
+      npcSkiers.seedAroundPlayer(phys);
+      npcSkiers.update(0.08, phys);
       camRig.mode = camMode;
       camRig.snap(phys);
       riderVis.update(phys, world, 1 / 60);
+      updateArTrailMarkers(0.016, true);
       updateHud();
-      updateArTrailMarkers();
       minimap.drawMini(phys, ghost);
       if (freezeFrame) state = 'inspect';
       renderer.render(scene, camera);
@@ -1345,104 +1454,42 @@ async function init() {
 
   let lastArMarkers = [];
   let lastArDebug = { totalBranches: 0, rejectedDist: 0, rejectedCone: 0, rejectedOccluded: 0, rejectedScreen: 0, rejectedOverlap: 0 };
+  let blindCrestHint = null; // 规则 5：前方 40–150m 真实分岔被翻坎遮挡时，顶部中央胶囊给出简短预告
+  const arSmoothAlpha = new Map(); // 规则 4：0.25s 防闪烁阻尼平滑状态表
   const _arCamFwd = new THREE.Vector3();
   const _arProj = new THREE.Vector3();
   const _arToPt = new THREE.Vector3();
 
-  function resolveTrailForBranch(br, currentTrail) {
-    const lbl = br.label || '';
-    const codeMatch = lbl.match(/\b([A-Z]\d+[A-Z]?)\b/);
-    if (codeMatch) {
-      const code = codeMatch[1];
-      const found = world.trails.find(
-        (t) => t.code === code || t.id.startsWith(code.toLowerCase()) || (t.name && t.name.startsWith(code))
-      );
-      if (found) return found;
-    }
-    if (lbl.includes('地形公园')) return world.trails.find((t) => t.isPark) || null;
-    if (lbl.includes('星光')) return world.trails.find((t) => t.id === 'xingguang') || null;
-    if (lbl.includes('阳光')) return world.trails.find((t) => t.id === 'yangguang') || null;
-    if (br.dir === 'straight' && currentTrail) return currentTrail;
-    return null;
-  }
-
   /**
-   * 门禁 1 辅助：沿真连通岔口支道前进 15–25m 取真实入口地表锚点（紧贴 terrainY + 0.35m，不漂浮不插坡）
-   */
-  function sampleBranchEntryPoint(tr, junc, br) {
-    if (tr && tr.points && tr.points.length >= 2) {
-      let bestI = 0, bestD = Infinity;
-      for (let i = 0; i < tr.points.length; i++) {
-        const d = Math.hypot(tr.points[i][0] - junc.x, tr.points[i][2] - junc.z);
-        if (d < bestD) { bestD = d; bestI = i; }
-      }
-      // 若最近点本身已偏离岔口过远（>45m），说明该折线起点未接在岔口处，改用岔口实测方向偏移 20m
-      if (bestD <= 45) {
-        let accD = 0;
-        let targetIdx = bestI;
-        for (let i = bestI + 1; i < tr.points.length; i++) {
-          accD += Math.hypot(tr.points[i][0] - tr.points[i - 1][0], tr.points[i][2] - tr.points[i - 1][2]);
-          targetIdx = i;
-          if (accD >= 20) break;
-        }
-        const p = tr.points[targetIdx];
-        const py = world.getHeight(p[0], p[2]);
-        return [p[0], py, p[2]];
-      }
-    }
-    const rx = -(junc.dz || -1), rz = junc.dx || 0;
-    const sideSign = br.dir === 'left' ? -1 : br.dir === 'right' ? 1 : 0;
-    const ax = junc.x + rx * sideSign * 20 + (junc.dx || 0) * 18;
-    const az = junc.z + rz * sideSign * 20 + (junc.dz || -1) * 18;
-    return [ax, world.getHeight(ax, az), az];
-  }
-
-  /**
-   * 门禁 4：真实地形高度场视线遮挡检测（18 点射线采样，只要被前方山坡/翻坎/山脊遮挡立刻隐藏，杜绝穿山透视）
+   * 规则 2：高位路牌视线遮挡检测（瞄向真实支道入口地表上方 +8.5m，18 点地形高度场射线采样）
+   * - 小波浪雪包/起伏坡不再误杀前方真实路口
+   * - 真正被山体、山脊或急翻坎挡住的背面/对岸雪道依然 100% 拦截，零穿山透视
    */
   function hasTerrainLineOfSight(camPos, tx, ty, tz) {
     const SAMPLES = 18;
+    const targetY = ty + 8.5;
     for (let s = 0; s < SAMPLES; s++) {
       const t = 0.06 + (s / (SAMPLES - 1)) * 0.88; // t = 0.06 .. 0.94
       const rx = camPos.x + (tx - camPos.x) * t;
-      const ry = camPos.y + (ty - camPos.y) * t;
+      const ry = camPos.y + (targetY - camPos.y) * t;
       const rz = camPos.z + (tz - camPos.z) * t;
-      if (ry < world.getHeight(rx, rz) + 0.65) {
+      if (ry < world.getHeight(rx, rz) + 0.55) {
         return false;
       }
     }
     return true;
   }
 
-  function buildArMeta(tr, br, anchorGround, distM, priority) {
-    const levelKey = tr?.isPark ? 'park' : (br?.level || tr?.difficulty || 'intermediate');
-    const fmt = formatBranchDisplay(br?.label || '', tr);
-    const lenM = tr?.lengthM || 1400;
-    const dropM = tr?.verticalDrop || Math.round(lenM * (levelKey === 'advanced' ? 0.27 : levelKey === 'easy' ? 0.12 : 0.19));
-    const slopePct = Math.max(6, Math.min(42, Math.round((dropM / Math.max(100, lenM)) * 100)));
-    const destRaw = (tr?.targetBase || br?.dest || '奥体中心').replace(/^Base-\d\s*·\s*/, '');
-    const detailText = tr
-      ? `坡 ${slopePct}% · ${(lenM / 1000).toFixed(1)}km · 往${destRaw}`
-      : destRaw;
-    return {
-      key: tr?.id || `${fmt.code}:${fmt.name}`,
-      levelKey,
-      code: '',
-      name: fmt.display,
-      distM: Math.round(distM),
-      detail: detailText,
-      anchorGround,
-      priority,
-    };
-  }
-
-  function updateArTrailMarkers() {
+  function updateArTrailMarkers(dt = 0.016, snapAlpha = false) {
     if (!ui.arTrailLayer) return;
     const dbg = { totalBranches: 0, rejectedDist: 0, rejectedCone: 0, rejectedOccluded: 0, rejectedScreen: 0, rejectedOverlap: 0 };
+    blindCrestHint = null;
+
     if (!arMarkersEnabled || (state !== 'playing' && state !== 'inspect') || ui.hud.hidden) {
       ui.arTrailLayer.hidden = true;
       lastArMarkers = [];
       lastArDebug = dbg;
+      arSmoothAlpha.clear();
       return;
     }
     ui.arTrailLayer.hidden = false;
@@ -1451,81 +1498,112 @@ async function init() {
     camera.getWorldDirection(_arCamFwd);
     camera.updateMatrixWorld();
 
+    // 规则 6：严格只跟当前脚下所在雪道 curTrail（彻底清除旧道 activeTrailId 残留，杜绝串标）
     const curTrail = phys.currentTrail;
-    const activeTrailId = phys.activeTrail?.id || curTrail?.id;
-    const riderFwdX = Math.sin(phys.heading);
-    const riderFwdZ = Math.cos(phys.heading);
+    const trailNodes = curTrail ? world.arJunctionsByTrail?.get(curTrail.id) || [] : [];
 
-    // 门禁 1：只从当前所在雪道前方最近 1–2 个真实连通分岔口提取可切入分支（彻底禁止全山无差别扫描）
-    const upcomingJuncs = [];
-    for (const j of world.junctions || []) {
-      const matchesCurrent =
-        (curTrail && j.trailId === curTrail.id) ||
-        (activeTrailId && j.trailId === activeTrailId);
-      if (!matchesCurrent) continue;
-      const dx = j.x - phys.pos.x;
-      const dz = j.z - phys.pos.z;
-      const distToJ = Math.hypot(dx, dz);
-      if (distToJ < 12 || distToJ > 245) continue;
-      // 必须在滑行前进方向前方
-      if (dx * riderFwdX + dz * riderFwdZ <= 0) continue;
-      upcomingJuncs.push({ j, distToJ });
+    // 规则 3：计算当前脚下雪道的下行切线（与滑手 S 弯板头朝向 phys.heading 彻底解耦）
+    let trailFwdX = _arCamFwd.x;
+    let trailFwdZ = _arCamFwd.z;
+    const camHorizLen = Math.hypot(trailFwdX, trailFwdZ) || 1;
+    trailFwdX /= camHorizLen;
+    trailFwdZ /= camHorizLen;
+
+    if (curTrail?.points?.length >= 3) {
+      let bestI = 0;
+      let bestD = Infinity;
+      const pts = curTrail.points;
+      for (let i = 0; i < pts.length; i += 2) {
+        const d = Math.hypot(pts[i][0] - phys.pos.x, pts[i][2] - phys.pos.z);
+        if (d < bestD) { bestD = d; bestI = i; }
+      }
+      const i1 = Math.min(pts.length - 1, bestI + 3);
+      const tdx = pts[i1][0] - pts[bestI][0];
+      const tdz = pts[i1][2] - pts[bestI][2];
+      const tLen = Math.hypot(tdx, tdz);
+      if (tLen > 0.5) {
+        trailFwdX = tdx / tLen;
+        trailFwdZ = tdz / tLen;
+      }
     }
-    upcomingJuncs.sort((a, b) => a.distToJ - b.distToJ);
-    const nearJuncs = upcomingJuncs.slice(0, 2);
 
     const candidates = [];
     const seenKeys = new Set();
+    let bestBlindCrest = null;
 
-    for (const { j } of nearJuncs) {
-      for (const br of j.branches || []) {
-        if (br.dir === 'straight') continue;
-        const tr = resolveTrailForBranch(br, curTrail);
-        if (tr && curTrail && tr.id === curTrail.id) continue;
+    for (const node of trailNodes) {
+      const ndx = node.x - phys.pos.x;
+      const ndz = node.z - phys.pos.z;
+      const distToNode = Math.hypot(ndx, ndz);
+      if (distToNode < 16 || distToNode > 305) continue;
+      // 必须位于雪道下行前方
+      if (ndx * trailFwdX + ndz * trailFwdZ <= -8) continue;
+
+      for (const br of node.branches || []) {
+        // 规则 1：锚点必须 100% 取自真实支道中心线内侧 15–22m 的已核验坐标（彻底删除任何假偏移兜底）
+        if (!br.entryAnchor) continue;
+        if (curTrail && br.targetTrailId === curTrail.id) continue;
         dbg.totalBranches++;
 
-        const ground = sampleBranchEntryPoint(tr, j, br);
-        const ax = ground[0], ay = ground[1], az = ground[2];
-        const dx = ax - phys.pos.x, dz = az - phys.pos.z;
+        const [ax, ay, az] = br.entryAnchor;
+        const dx = ax - phys.pos.x;
+        const dz = az - phys.pos.z;
         const dist = Math.hypot(dx, dz);
 
-        // 门禁 2：严格距离窗口 25m ~ 220m（彻底消灭 >220m 远标）
-        if (dist < 25 || dist > 220) {
+        // 规则 4：严格距离窗口 30m ~ 280m
+        if (dist < 30 || dist > 280) {
           dbg.rejectedDist++;
           continue;
         }
 
-        // 门禁 3a：正前方 ±50° 视野锥过滤（cos 50° ≈ 0.6428）
-        const hDot = (dx * riderFwdX + dz * riderFwdZ) / Math.max(0.001, dist);
-        _arToPt.set(ax - camera.position.x, (ay + 2.2) - camera.position.y, az - camera.position.z).normalize();
+        // 规则 3：视野锥与 S 弯解耦——按相机前向与雪道下行方向 ±62°（cos 62° ≈ 0.469）过滤，压刃画弧绝不闪灭
+        const slopeDot = (dx * trailFwdX + dz * trailFwdZ) / Math.max(0.001, dist);
+        _arToPt.set(ax - camera.position.x, (ay + 3.2) - camera.position.y, az - camera.position.z).normalize();
         const camDot = _arToPt.dot(_arCamFwd);
-        if (hDot < 0.64 || camDot < 0.64) {
+        if (slopeDot < 0.35 || camDot < 0.47) {
           dbg.rejectedCone++;
           continue;
         }
 
-        // 门禁 4：18 点地形高度场视线遮挡检测（被前坡、翻坎或山脊挡住即刻隐藏，严禁穿山透视）
-        if (!hasTerrainLineOfSight(camera.position, ax, ay + 2.2, az)) {
+        // 规则 2：高位路牌（ay + 8.5m）18 点地形高度场视线遮挡检测
+        if (!hasTerrainLineOfSight(camera.position, ax, ay, az)) {
           dbg.rejectedOccluded++;
+          // 规则 5：若前方 40–150m 确有真实分岔但被急翻坎遮挡，触发顶部主胶囊盲坡兜底预告
+          if (dist >= 40 && dist <= 150 && (!bestBlindCrest || dist < bestBlindCrest.distM)) {
+            bestBlindCrest = {
+              distM: Math.round(dist),
+              dir: br.dir,
+              display: br.display,
+              levelKey: br.levelKey,
+            };
+          }
           continue;
         }
 
-        const meta = buildArMeta(tr, br, ground, dist, 1000 - dist);
-        if (seenKeys.has(meta.key)) continue;
-        seenKeys.add(meta.key);
-        candidates.push(meta);
+        const key = `${curTrail.id}::${br.targetTrailId}`;
+        if (seenKeys.has(key)) continue;
+        seenKeys.add(key);
+
+        candidates.push({
+          key,
+          levelKey: br.levelKey,
+          name: br.display,
+          distM: Math.round(dist),
+          detail: br.detailText,
+          anchorGround: br.entryAnchor,
+          priority: (br.isFeaturedTarget ? 40 : 0) + (1000 - dist),
+        });
       }
     }
 
     candidates.sort((a, b) => b.priority - a.priority);
 
-    // 门禁 3b + 门禁 5：屏幕安全内框（横 10%~90%、纵 14%~76%）+ 同屏最多 2 个 + 严格 >=20px 防重叠互斥
+    // 规则 6：放宽合理屏幕安全内框（仅避开顶部主胶囊、左下速度、右下小地图、主角身躯正中）+ 同屏最多 2 标 + 20px 防重叠
     const placed = [];
     for (const cand of candidates) {
       if (placed.length >= 2) break;
       const [ax, ay, az] = cand.anchorGround;
-      // 垂直引导光针底部锚点精准贴在真实地表 terrainY + 0.35m
-      _arProj.set(ax, ay + 0.35, az).project(camera);
+      _arProj.set(ax, ay + 0.45, az).project(camera);
       if (_arProj.z >= 1 || _arProj.z < -1) {
         dbg.rejectedScreen++;
         continue;
@@ -1533,26 +1611,25 @@ async function init() {
       const sx = (_arProj.x * 0.5 + 0.5) * w;
       const sy = (-_arProj.y * 0.5 + 0.5) * h;
 
-      const isFar = cand.distM > 175;
-      const stemH = isFar ? 44 : 56;
-      const cardH = isFar ? 32 : 50;
-      const cardHalfW = isFar ? 78 : 112;
+      // 规则 4：30–280m 三段式缩放（200–280m 紧凑小胶囊预览；50–200m 黄金区完整信息；30–50m 提前淡出）
+      const isFar = cand.distM > 200;
+      const stemH = isFar ? 44 : 58;
+      const cardH = isFar ? 32 : 52;
+      const cardHalfW = isFar ? 78 : 114;
       const topY = sy - stemH - cardH;
 
-      // 严格屏幕安全内框（横 10%~90%，纵 14%~76%）+ 顶部中央胶囊/底部速度/右下小地图/主角中心安全隔离
       if (
-        sx < w * 0.10 || sx > w * 0.90 ||
-        sy < h * 0.14 || sy > h * 0.76 ||
-        topY < Math.max(88, h * 0.12) ||
-        (sx > w - 215 && sy > h - 245) ||
-        (sx < 265 && sy > h - 145) ||
-        (Math.abs(sx - w * 0.5) < 76 && sy > h * 0.52)
+        sx < w * 0.04 || sx > w * 0.96 ||
+        sy < h * 0.10 || sy > h * 0.88 ||
+        topY < 72 ||
+        (sx > w - 205 && sy > h - 228) ||
+        (sx < 235 && sy > h - 122) ||
+        (Math.abs(sx - w * 0.5) < 40 && sy > h * 0.62 && sy < h * 0.84)
       ) {
         dbg.rejectedScreen++;
         continue;
       }
 
-      // 门禁 5：任意两个 AR 标包围盒至少保留 20px 净空，绝不上下叠罗汉
       let collided = false;
       for (const prev of placed) {
         const horizGap = Math.abs(sx - prev.sx) - (cardHalfW + prev.cardHalfW);
@@ -1567,22 +1644,39 @@ async function init() {
         continue;
       }
 
-      // 门禁 2 平滑淡入淡出：180–220m 淡入 (0→1)，25–45m 淡出 (0→1)
-      let alpha = 1.0;
-      if (cand.distM > 180) alpha = Math.max(0, Math.min(1, (220 - cand.distM) / 40));
-      else if (cand.distM < 45) alpha = Math.max(0, Math.min(1, (cand.distM - 25) / 20));
-      if (alpha <= 0.04) {
+      // 分段目标透明度：280→225m 平滑淡入，50→30m 入弯前平滑淡出
+      let targetAlpha = 1.0;
+      if (cand.distM > 225) targetAlpha = Math.max(0, Math.min(1, (280 - cand.distM) / 55));
+      else if (cand.distM < 50) targetAlpha = Math.max(0, Math.min(1, (cand.distM - 30) / 20));
+      if (targetAlpha <= 0.04) {
         dbg.rejectedDist++;
         continue;
       }
 
+      // 0.25s 防闪烁阻尼平滑
+      const prevAlpha = arSmoothAlpha.get(cand.key) ?? 0;
+      const smoothFactor = snapAlpha ? 1 : Math.min(1, 1 - Math.exp(-Math.max(0.008, dt) / 0.25));
+      const alpha = prevAlpha + (targetAlpha - prevAlpha) * smoothFactor;
+      arSmoothAlpha.set(cand.key, alpha);
+
       placed.push({ ...cand, sx, sy, topY, stemH, cardH, cardHalfW, isFar, alpha });
     }
 
+    // 清理未出现的旧 key 阻尼缓存
+    const activeKeys = new Set(placed.map((p) => p.key));
+    for (const [k, v] of arSmoothAlpha.entries()) {
+      if (!activeKeys.has(k)) {
+        const nextV = snapAlpha ? 0 : v * Math.exp(-Math.max(0.008, dt) / 0.25);
+        if (nextV <= 0.02) arSmoothAlpha.delete(k);
+        else arSmoothAlpha.set(k, nextV);
+      }
+    }
+
+    // 仅当当前无可见 AR 标时启用顶部盲坡翻坎预告，避免信息重复
+    blindCrestHint = placed.length === 0 ? bestBlindCrest : null;
     lastArDebug = dbg;
     lastArMarkers = placed.map((p) => ({
       key: p.key,
-      code: p.code,
       name: p.name,
       distM: p.distM,
       sx: Math.round(p.sx),
@@ -1601,8 +1695,7 @@ async function init() {
       slot.el.hidden = false;
       slot.el.className = `ar-pin ar-pin--${item.levelKey}${item.isFar ? ' is-far' : ' is-near'}`;
       slot.dot.className = `tw-dot tw-dot--${item.levelKey === 'lift' ? 'intermediate' : item.levelKey}`;
-      slot.code.hidden = !item.code;
-      slot.code.textContent = item.code;
+      slot.code.hidden = true;
       slot.name.textContent = item.name;
       slot.dist.textContent = `${item.distM}m`;
       slot.detail.textContent = item.detail;
@@ -1632,14 +1725,21 @@ async function init() {
     }
 
     if (hasOffTrail) {
+      ui.hudTrailHero.classList.remove('is-blind-cue');
       const shortBase = (phys.offTrailHint.targetBase || destText).replace(/^Base-\d\s*·\s*/, '');
       ui.hudHeroMeta.textContent = isMissionWrong
         ? `${activeMission.offRouteHint}`
         : `将滑向「${shortBase}」 · 坡度 ${slopeDisplay}° · 按 R 退回上一路口`;
+    } else if (blindCrestHint) {
+      ui.hudTrailHero.classList.add('is-blind-cue');
+      const sideCn = blindCrestHint.dir === 'left' ? '左侧' : '右侧';
+      ui.hudHeroMeta.textContent = `前方 ${blindCrestHint.distM}m 翻坎后${sideCn}分岔 ${blindCrestHint.display} · 坡度 ${slopeDisplay}°`;
     } else if (phys.upcomingJunction) {
+      ui.hudTrailHero.classList.remove('is-blind-cue');
       const j = phys.upcomingJunction.junction;
       ui.hudHeroMeta.textContent = `实时坡度 ${slopeDisplay}° · 距 ${j.code} ${j.name.split('（')[0]} ${phys.upcomingJunction.distM}m`;
     } else {
+      ui.hudTrailHero.classList.remove('is-blind-cue');
       const shortBase = destText.replace(/^Base-\d\s*·\s*/, '');
       ui.hudHeroMeta.textContent = `${info.diffText} · 实时坡度 ${slopeDisplay}° · 往 ${shortBase}`;
     }
@@ -1811,12 +1911,14 @@ async function init() {
       }
       riderVis.update(phys, world, rawDt);
       updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
+      floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
       ribbon.update(phys);
       spray.update(rawDt, phys, QUALITY_TIERS[qualityIdx].particleScale);
       ghost.update(rawDt, phys, phys.runDistanceM);
-      npcSkiers.update(rawDt);
+      npcSkiers.update(rawDt, phys);
+      passport.update(rawDt, phys, atmosphere.getCurrent().id);
       camRig.update(rawDt, phys, world);
-      updateArTrailMarkers();
+      updateArTrailMarkers(rawDt, false);
       audio.update(phys, true);
 
       hudAcc += rawDt;
