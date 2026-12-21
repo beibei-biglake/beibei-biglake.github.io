@@ -4,7 +4,8 @@
 
 纯静态、零依赖、零构建：所有内容都在 `data/*.json` 里，改数据即改页面；代码只负责渲染和交互。托管在 GitHub，通过 GitHub Pages 自动部署，也方便不懂前端的伙伴直接在 GitHub 网页上提 PR 贡献内容。
 
-> 在线地址：部署 Pages 后填在这里（形如 `https://<你的GitHub用户名>.github.io/beibei-big-lake/`）
+> 在线地址：[https://beibei-biglake.github.io/](https://beibei-biglake.github.io/)  
+> GitHub 仓库：[https://github.com/beibei-biglake/beibei-biglake.github.io](https://github.com/beibei-biglake/beibei-biglake.github.io)
 
 ## 功能一览
 
@@ -77,41 +78,22 @@ node scripts/build-pages.mjs
 
 字段说明与示例见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
-## 推送到 GitHub 并开启 Pages
+## 部署与 GitHub Pages 说明
 
-项目已执行过 `git init -b main`，但**尚未 commit**（等产品文档齐备后统一提交）。准备好后按下面操作：
+本项目托管在组织仓库 [`beibei-biglake/beibei-biglake.github.io`](https://github.com/beibei-biglake/beibei-biglake.github.io)，已开启 **GitHub Actions → GitHub Pages** 自动部署，线上访问地址为 [https://beibei-biglake.github.io/](https://beibei-biglake.github.io/)。
 
-### 第 1 步：建仓库并推送
-
-1. 在 GitHub 上新建一个空仓库（建议仓库名 `beibei-big-lake`，不要勾选 Add a README / .gitignore，默认分支 `main`）。
-2. 进入项目目录，关联远程仓库并推送：
+如需重新关联本地仓库远端：
 
 ```bash
-cd beibei-big-lake
-git remote add origin https://github.com/<你的GitHub用户名>/beibei-big-lake.git
-git add .
-git commit -m "chore: 初始化北北的大湖首版框架与数据"
+git remote set-url origin https://github.com/beibei-biglake/beibei-biglake.github.io.git
 git push -u origin main
 ```
-
-### 第 2 步：开启 GitHub Pages（一次性设置）
-
-1. 打开仓库的 **Settings → Pages**。
-2. **Build and deployment → Source** 选择 **GitHub Actions**。
-3. 打开仓库的 **Actions** 页面，确认「校验数据并部署 Pages」工作流运行成功（`validate-data` 通过后 `deploy-pages` 才会执行）。
-4. 回到 **Settings → Pages**（或刚才那次部署的页面），拿到访问地址，形如 `https://<你的GitHub用户名>.github.io/beibei-big-lake/`。
-
-> 说明：免费 GitHub 账号的 Pages 只对 **Public（公开）仓库**开放；如果仓库设为 Private，需要相应套餐才能开 Pages。
-
-### 第 3 步：把地址填回来
-
-把 Pages 地址填到本 README 顶部「在线地址」一行，提一个 PR 即可。
 
 **说明与排查**
 
 - `.github/workflows/pages.yml` 用 `ubuntu-latest` + `setup-node`（Node 20）跑校验和构建，没有任何第三方依赖。如果所在网络访问 GitHub Actions 较慢，属于网络环境问题，不是脚本问题。
 - 工作流触发时机：**提 PR 或推送分支** → 跑 `validate-data` 数据校验；**推送到 `main`** → 校验通过后打包并部署 Pages。PR 上的校验没通过前建议不要合并。
-- GitHub Pages 默认部署在项目子路径下，页面内全部使用相对路径（`assets/...`、`data/...`），无需额外配置子路径。
+- 页面内全部使用相对路径（`assets/...`、`data/...`），在组织根域名与子路径下均可直接运行。
 - 提交前自查：仓库公开后任何人都能看到内容，不要提交账号密码、Token、真实手机号等敏感信息；`public/`、`node_modules/`、`.env` 已在 `.gitignore` 中忽略。
 
 ## 协作约定
