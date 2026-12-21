@@ -1,7 +1,8 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { RiderRigController } from './rider-rig.js';
 
 /**
- * V0.4 纵向画质升级版角色表现 + 立体双缘凹槽雪痕 + 软云雾双层雪浪粒子 + 压低电影追尾机位 + 程序化雪声风声
+ * V0.7 19骨骼物理实时动作滑手 + 贴地双缘凹槽雪痕 + 软云雾双层雪浪粒子 + 压低电影追尾机位 + 程序化雪声风声
  */
 
 export class RiderVisuals {
@@ -24,8 +25,16 @@ export class RiderVisuals {
 
     this.customSnowboardGroup = new THREE.Group();
     this.customSkiGroup = new THREE.Group();
-    if (this.hasCustomSnowboard) this.customSnowboardGroup.add(modelSlots.riderSnowboard);
-    if (this.hasCustomSki) this.customSkiGroup.add(modelSlots.riderSki);
+    this.snowboardRig = null;
+    this.skiRig = null;
+    if (this.hasCustomSnowboard) {
+      this.customSnowboardGroup.add(modelSlots.riderSnowboard);
+      this.snowboardRig = new RiderRigController(modelSlots.riderSnowboard, 'rider-snowboard', modelSlots.rigSpec);
+    }
+    if (this.hasCustomSki) {
+      this.customSkiGroup.add(modelSlots.riderSki);
+      this.skiRig = new RiderRigController(modelSlots.riderSki, 'rider-ski', modelSlots.rigSpec);
+    }
     this.leanGroup.add(this.customSnowboardGroup, this.customSkiGroup);
 
     // V0.4 升级版关节屈膝风格化低模滑手（珊瑚红连帽雪服 + 护目镜 + 屈膝双腿 + 张臂平衡 + 双色涂装单板）
@@ -145,20 +154,48 @@ export class RiderVisuals {
     this.bodyGroup.rotation.y = type === 'snowboard' ? -0.78 : 0;
   }
 
-  update(phys, world) {
-    this.root.position.set(phys.pos.x, phys.pos.y + 0.26, phys.pos.z);
-    this.root.rotation.y = phys.heading + phys.airSpinAngle;
+  snapRig(phys) {
+    if (this.snowboardRig?.ready) this.snowboardRig.snapFromPhysics(phys);
+    if (this.skiRig?.ready) this.skiRig.snapFromPhysics(phys);
+  }
 
-    // 立体深压弯倾角 + 屈膝缓冲 + 平衡臂动态展开
-    this.leanGroup.rotation.z = phys.leanAngle * 1.15;
-    this.leanGroup.rotation.x = phys.grounded ? phys.tuckAmount * 0.32 : phys.isGrabbing ? 0.56 : -0.18;
-    this.bodyGroup.position.y = phys.isGrabbing ? -0.34 : -phys.tuckAmount * 0.22 - Math.abs(phys.leanAngle) * 0.14;
-    if (this.upperGroup) {
-      this.upperGroup.rotation.x = 0.15 + phys.tuckAmount * 0.42 + Math.abs(phys.leanAngle) * 0.22;
-      this.armL.rotation.z = phys.leanAngle * 0.75;
-      this.armR.rotation.z = phys.leanAngle * 0.75;
+  getRigInfo() {
+    const activeRig = this.currentBoard === 'ski' ? this.skiRig : this.snowboardRig;
+    return {
+      rigActive: Boolean(activeRig?.ready),
+      boneCount: activeRig ? Object.keys(activeRig.bones).length : 0,
+      smLean: activeRig ? +activeRig.smLean.toFixed(2) : 0,
+      smTuck: activeRig ? +activeRig.smTuck.toFixed(2) : 0,
+      smBrake: activeRig ? +activeRig.smBrake.toFixed(2) : 0,
+      landSquash: activeRig ? +activeRig.landSquash.toFixed(2) : 0,
+    };
+  }
+
+  update(phys, world, dt = 1 / 60) {
+    this.root.position.set(phys.pos.x, phys.pos.y + 0.27, phys.pos.z);
+    // 搓雪横板刹停时略微偏转板身，增强雪板切雪手感
+    const skidYaw = (phys.brakeAmount || 0) * (phys.leanAngle >= 0 ? 0.36 : -0.36);
+    this.root.rotation.y = phys.heading + phys.airSpinAngle + skidYaw;
+
+    const activeRig = this.currentBoard === 'ski' ? this.skiRig : this.snowboardRig;
+    if (activeRig?.ready) {
+      // 绑骨精模：由 19 根骨骼驱动真实屈膝/扭转/抱团/张臂动作，根节点仅施加真实雪板立刃倾角
+      this.leanGroup.rotation.z = phys.leanAngle * 0.62;
+      this.leanGroup.rotation.x = phys.grounded ? 0 : (phys.isGrabbing ? 0.14 : -0.10);
+      if (phys.crashTimer > 0) this.leanGroup.rotation.z = 1.05;
+      activeRig.update(dt, phys);
+    } else {
+      // 降级占位低模动作
+      this.leanGroup.rotation.z = phys.leanAngle * 1.15;
+      this.leanGroup.rotation.x = phys.grounded ? phys.tuckAmount * 0.32 : phys.isGrabbing ? 0.56 : -0.18;
+      this.bodyGroup.position.y = phys.isGrabbing ? -0.34 : -phys.tuckAmount * 0.22 - Math.abs(phys.leanAngle) * 0.14;
+      if (this.upperGroup) {
+        this.upperGroup.rotation.x = 0.15 + phys.tuckAmount * 0.42 + Math.abs(phys.leanAngle) * 0.22;
+        this.armL.rotation.z = phys.leanAngle * 0.75;
+        this.armR.rotation.z = phys.leanAngle * 0.75;
+      }
+      if (phys.crashTimer > 0) this.leanGroup.rotation.z = 1.15;
     }
-    if (phys.crashTimer > 0) this.leanGroup.rotation.z = 1.15;
 
     const gy = world.getHeight(phys.pos.x, phys.pos.z);
     const airH = Math.max(0, phys.pos.y - gy);

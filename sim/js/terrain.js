@@ -140,6 +140,7 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
 
   const featuredTrails = trailsData.trails.filter((t) => t.isFeatured);
   return {
+    baseUrl,
     manifest,
     trails: trailsData.trails,
     featuredTrails,
@@ -148,6 +149,12 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
     lifts: liftsData.lifts,
     trees,
     treeCount,
+    heights,
+    hmSize,
+    normSize,
+    normData: normPixels.data,
+    splatSize,
+    splatData: splatPixels.data,
     normImg,
     splatImg,
     getHeight,
@@ -160,136 +167,466 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
   };
 }
 
-export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, modelSlots = null) {
-  const { manifest, normImg, getHeight, getNormal, getBakedAO, getSurfaceInfo } = world;
+// 共享的晴日冬山色调提亮曲线：核心区 4K 林雪底色与 18km 外围群山环严格共用，确保 4096m 边界零色差、无脏灰暗色
+const ALPINE_WINTER_LIFT_GLSL = `
+vec3 liftAlpineWinter(vec3 cLin) {
+  vec3 g = pow(clamp(cLin, 0.0, 1.0), vec3(0.56));
+  return mix(vec3(0.44, 0.56, 0.67), vec3(1.01, 1.02, 1.04), g);
+}
+`;
+
+export function loadCyclesTerrainTextures(baseUrl, texRes = '4k', maxAniso = 8) {
+  const resTag = texRes === '4k' ? '4k' : '2k';
+  const tl = new THREE.TextureLoader();
+  const loadTex = (file, colorSpace, aniso) =>
+    new Promise((resolve) => {
+      tl.load(
+        `${baseUrl}/${file}`,
+        (tex) => {
+          tex.colorSpace = colorSpace;
+          tex.flipY = true;
+          tex.wrapS = THREE.ClampToEdgeWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.anisotropy = Math.min(maxAniso, aniso);
+          tex.needsUpdate = true;
+          resolve(tex);
+        },
+        undefined,
+        () => resolve(null)
+      );
+    });
+
+  return Promise.all([
+    loadTex(`mountain-normal-${resTag}.webp`, THREE.NoColorSpace, 8),
+    loadTex(`mountain-lightmap-cycles-${resTag}.webp`, THREE.SRGBColorSpace, 4),
+    loadTex(`mountain-albedo-detail-${resTag}.webp`, THREE.SRGBColorSpace, 8),
+  ]).then(([normalTex, lightmapTex, albedoTex]) => ({
+    resTag,
+    normalTex,
+    lightmapTex,
+    albedoTex,
+  }));
+}
+
+export function buildBeidahuSceneObjects(
+  scene,
+  world,
+  onProgress = () => {},
+  modelSlots = null,
+  terrainOpts = {}
+) {
+  const { manifest, normImg, getHeight, getNormal, heights, hmSize, normData, normSize, splatData, splatSize } = world;
   const worldSize = manifest.worldSizeM;
   const halfWorld = worldSize * 0.5;
+  const initialSegs = terrainOpts.terrainSegs || 128;
+  const initialCycles = terrainOpts.cyclesTextures || null;
+  const maxAniso = terrainOpts.maxAniso || 8;
 
-  onProgress(56, '构建 16×16 全三区高精雪山（南楼山 + 中区 + 大顶子山）...');
+  onProgress(56, '构建 8×8 高密雪山网格与 Cycles 4K 离线光追材质...');
   const terrainGroup = new THREE.Group();
 
-  const mountainNormTex = new THREE.Texture(normImg);
-  mountainNormTex.needsUpdate = true;
-  mountainNormTex.flipY = false;
-  mountainNormTex.anisotropy = 4;
+  const fallbackNormTex = new THREE.Texture(normImg);
+  fallbackNormTex.needsUpdate = true;
+  fallbackNormTex.flipY = true;
+  fallbackNormTex.colorSpace = THREE.NoColorSpace;
+  fallbackNormTex.anisotropy = 4;
 
+  // 近景道外细雪微纹（按世界坐标平铺，解决近处地面清晰度）
   const snowCanvas = document.createElement('canvas');
   snowCanvas.width = 128; snowCanvas.height = 128;
   const sctx = snowCanvas.getContext('2d');
-  sctx.fillStyle = '#f1f7fd';
+  sctx.fillStyle = '#f2f7fd';
   sctx.fillRect(0, 0, 128, 128);
   let seed = 4242;
   const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 1600; i++) {
-    sctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.38)' : 'rgba(148,184,218,0.24)';
+  for (let i = 0; i < 1800; i++) {
+    sctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.42)' : 'rgba(155,190,224,0.22)';
     sctx.fillRect(rnd() * 128, rnd() * 128, 2, 2);
   }
   const offPisteTex = new THREE.CanvasTexture(snowCanvas);
+  offPisteTex.colorSpace = THREE.SRGBColorSpace;
   offPisteTex.wrapS = offPisteTex.wrapT = THREE.RepeatWrapping;
+
+  const fallbackWhiteTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  fallbackWhiteTex.needsUpdate = true;
+  const fallbackCyclesTex = new THREE.DataTexture(new Uint8Array([178, 178, 178, 255]), 1, 1);
+  fallbackCyclesTex.colorSpace = THREE.SRGBColorSpace;
+  fallbackCyclesTex.needsUpdate = true;
+
+  const terrainUniforms = {
+    uCyclesLightmap: { value: initialCycles?.lightmapTex || fallbackCyclesTex },
+    uAlbedoDetail: { value: initialCycles?.albedoTex || fallbackWhiteTex },
+    uDetailSnowMap: { value: offPisteTex },
+    uUseCyclesTex: { value: initialCycles?.albedoTex ? 1.0 : 0.0 },
+    uCyclesMix: { value: initialCycles?.lightmapTex ? 0.40 : 0.0 },
+  };
 
   const terrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
-    roughness: 0.85,
+    roughness: 0.86,
     metalness: 0.02,
-    normalMap: mountainNormTex,
-    normalScale: new THREE.Vector2(1.7, 1.7),
-    map: offPisteTex,
+    normalMap: initialCycles?.normalTex || fallbackNormTex,
+    normalScale: new THREE.Vector2(initialCycles?.normalTex ? 1.25 : 1.5, initialCycles?.normalTex ? 1.25 : 1.5),
     flatShading: false,
   });
 
-  // 8×8 分块（每块 1024m）：三大雪道区 96×96 高密加密（10.6m/格），外围远山 32×32，严控 Draw Calls < 95
+  terrainMat.onBeforeCompile = (shader) => {
+    shader.uniforms.uCyclesLightmap = terrainUniforms.uCyclesLightmap;
+    shader.uniforms.uAlbedoDetail = terrainUniforms.uAlbedoDetail;
+    shader.uniforms.uDetailSnowMap = terrainUniforms.uDetailSnowMap;
+    shader.uniforms.uUseCyclesTex = terrainUniforms.uUseCyclesTex;
+    shader.uniforms.uCyclesMix = terrainUniforms.uCyclesMix;
+
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vTerrainWorldPos;
+        varying vec2 vTerrainWorldUv;`
+      )
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vTerrainWorldUv = uv;`
+      );
+
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform sampler2D uCyclesLightmap;
+        uniform sampler2D uAlbedoDetail;
+        uniform sampler2D uDetailSnowMap;
+        uniform float uUseCyclesTex;
+        uniform float uCyclesMix;
+        varying vec3 vTerrainWorldPos;
+        varying vec2 vTerrainWorldUv;
+        ${ALPINE_WINTER_LIFT_GLSL}`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        // 1. 近景道外压雪/粉雪细纹（世界坐标平铺），避免近距离糊斑
+        vec3 nearDetail = texture2D(uDetailSnowMap, vTerrainWorldPos.xz * 0.085).rgb;
+        vec3 nearSnowCol = diffuseColor.rgb * mix(vec3(1.0), nearDetail * 1.05, 0.55);
+
+        if (uUseCyclesTex > 0.5) {
+          // 2. 4K/2K 林海+71条雪道+32°裸岩底色，经统一晴冬曲线提亮为明快雾凇蓝白
+          vec3 rawAlbedo = texture2D(uAlbedoDetail, vTerrainWorldUv).rgb;
+          vec3 alpineAlbedo = liftAlpineWinter(rawAlbedo);
+
+          // 近景（<160m）平滑淡出宏观测绘林色、保留清透道外雪面与 3D 树木护栏；中远景及沙盘鸟瞰全量展示 71 条雪道与雾凇林海
+          float camDist = length(cameraPosition - vTerrainWorldPos);
+          float distBlend = smoothstep(55.0, 210.0, camDist);
+          // 靠核心区 4096m 外缘 550m 内始终切到 alpineAlbedo，确保与 18km 外围群山环色温 100% 无缝衔接
+          float edgeDist = min(4096.0 - abs(vTerrainWorldPos.x), 4096.0 - abs(vTerrainWorldPos.z));
+          float edgeForce = 1.0 - smoothstep(0.0, 560.0, edgeDist);
+          float albWeight = clamp(max(distBlend, edgeForce), 0.16, 1.0);
+          diffuseColor.rgb = mix(nearSnowCol, alpineAlbedo, albWeight);
+        } else {
+          diffuseColor.rgb = nearSnowCol;
+        }
+
+        if (uCyclesMix > 0.01) {
+          // 3. Blender Cycles 离线光追 GI/AO（按 README 0.44 线性亮度归一 + 冷冰蓝天光间接漫反射阴影）
+          vec3 cycTex = texture2D(uCyclesLightmap, vTerrainWorldUv).rgb;
+          float cycLum = dot(cycTex, vec3(0.2126, 0.7152, 0.0722));
+          float cycRatio = clamp(cycLum / 0.44, 0.44, 1.38);
+          float cycShadow = clamp(1.0 - cycRatio, 0.0, 0.56);
+          vec3 cycCoolBounce = mix(vec3(1.0), vec3(0.84, 0.93, 1.06), cycShadow * 1.15);
+          float cycGain = mix(1.0, cycRatio, uCyclesMix);
+          // 核心区外缘 520m 渐隐 Cycles 调制，使未单独烘焙 GI 的 18km 外围环山无缝过渡
+          float edgeDist2 = min(4096.0 - abs(vTerrainWorldPos.x), 4096.0 - abs(vTerrainWorldPos.z));
+          float cycBorderFade = smoothstep(0.0, 520.0, edgeDist2);
+          diffuseColor.rgb *= mix(vec3(1.0), cycCoolBounce * cycGain, cycBorderFade);
+        }`
+      );
+  };
+  terrainMat.customProgramCacheKey = () => 'beidahu-cycles-terrain-v07';
+
+  // 高速内联采样构建 8×8 均匀分块地形（0 T-Junction 裂缝，支持实时按画质档重切 128/64/48/32 细分）
   const CHUNKS = 8;
   const chunkSpan = worldSize / CHUNKS;
-  const tmpN = new THREE.Vector3();
+  const hmMax = hmSize - 1;
+  const normMax = normSize - 1;
+  const splatMax = splatSize - 1;
+  const invWorld = 1 / worldSize;
+  const inv255 = 1 / 255;
 
-  for (let cz = 0; cz < CHUNKS; cz++) {
-    for (let cx = 0; cx < CHUNKS; cx++) {
-      const x0 = -halfWorld + cx * chunkSpan;
-      const z0 = -halfWorld + cz * chunkSpan;
-      const centerX = x0 + chunkSpan * 0.5;
-      const centerZ = z0 + chunkSpan * 0.5;
+  let currentTerrainSegs = 0;
+  let currentTerrainTexRes = initialCycles?.resTag || '4k';
+  let coreTerrainTriangles = 0;
+  const cyclesCache = new Map();
+  if (initialCycles?.resTag) cyclesCache.set(initialCycles.resTag, initialCycles);
 
-      const inSkiZone = centerX > -2600 && centerX < 3400 && centerZ > -1600 && centerZ < 2200;
-      const segs = inSkiZone ? 96 : 32;
-      const vertsPerRow = segs + 1;
-      const positions = new Float32Array(vertsPerRow * vertsPerRow * 3);
-      const normals = new Float32Array(vertsPerRow * vertsPerRow * 3);
-      const colors = new Float32Array(vertsPerRow * vertsPerRow * 3);
-      const uvs = new Float32Array(vertsPerRow * vertsPerRow * 2);
+  function sampleHeightFast(wx, wz) {
+    const u = (wx + halfWorld) * invWorld * hmMax;
+    const v = (wz + halfWorld) * invWorld * hmMax;
+    const ix = u < 0 ? 0 : u >= hmMax ? hmMax - 1 : u | 0;
+    const iz = v < 0 ? 0 : v >= hmMax ? hmMax - 1 : v | 0;
+    const fx = u - ix;
+    const fz = v - iz;
+    const i00 = iz * hmSize + ix;
+    const h0 = heights[i00] + (heights[i00 + 1] - heights[i00]) * fx;
+    const h1 = heights[i00 + hmSize] + (heights[i00 + hmSize + 1] - heights[i00 + hmSize]) * fx;
+    return h0 + (h1 - h0) * fz;
+  }
 
-      let vi = 0;
-      for (let iz = 0; iz <= segs; iz++) {
-        const wz = z0 + (iz / segs) * chunkSpan;
-        for (let ix = 0; ix <= segs; ix++) {
-          const wx = x0 + (ix / segs) * chunkSpan;
-          const wy = getHeight(wx, wz);
-          getNormal(wx, wz, tmpN);
-          const surf = getSurfaceInfo(wx, wz);
-          const ao = getBakedAO(wx, wz);
+  function rebuildTerrainChunks(segs) {
+    if (segs === currentTerrainSegs && terrainGroup.children.length > 0) return;
+    while (terrainGroup.children.length > 0) {
+      const child = terrainGroup.children[terrainGroup.children.length - 1];
+      terrainGroup.remove(child);
+      child.geometry?.dispose();
+    }
 
-          const p3 = vi * 3;
-          positions[p3] = wx; positions[p3 + 1] = wy; positions[p3 + 2] = wz;
-          normals[p3] = tmpN.x; normals[p3 + 1] = tmpN.y; normals[p3 + 2] = tmpN.z;
-          uvs[vi * 2] = (wx + halfWorld) / worldSize;
-          uvs[vi * 2 + 1] = (wz + halfWorld) / worldSize;
+    const vertsPerRow = segs + 1;
+    const gridVertCount = vertsPerRow * vertsPerRow;
+    const needSkirt = segs < 128; // 极致档 128×8=1024 与 18km 外围环山逐顶点咬合；中低档加 18m 外缘裙边防任何缝隙
+    const invSegs = 1 / segs;
 
-          const slope = 1 - tmpN.y;
-          let r = 0.88, g = 0.94, b = 1.0; // 通透明亮雪山基底
-
-          if (surf.piste > 0.08) {
-            const pm = Math.min(1, surf.piste * 1.45);
-            r = r * (1 - pm) + 1.0 * pm;
-            g = g * (1 - pm) + 0.995 * pm;
-            b = b * (1 - pm) + 0.99 * pm;
-          } else if (surf.forest > 0.2) {
-            const fm = surf.forest * 0.72;
-            r = r * (1 - fm) + 0.68 * fm;
-            g = g * (1 - fm) + 0.81 * fm;
-            b = b * (1 - fm) + 0.92 * fm;
-          }
-
-          // 陡崖与山脊裸露花岗岩深灰青色
-          const rockFactor = Math.max(surf.rock, slope > 0.14 && surf.piste < 0.12 ? (slope - 0.14) * 3.8 : 0);
-          if (rockFactor > 0.02 && surf.piste < 0.14) {
-            const rk = Math.min(0.92, rockFactor);
-            r = r * (1 - rk) + 0.34 * rk;
-            g = g * (1 - rk) + 0.42 * rk;
-            b = b * (1 - rk) + 0.53 * rk;
-          }
-
-          const shade = 0.72 + ao * 0.34;
-          colors[p3] = Math.min(1, Math.max(0, r * shade));
-          colors[p3 + 1] = Math.min(1, Math.max(0, g * shade));
-          colors[p3 + 2] = Math.min(1, Math.max(0, b * (0.76 + ao * 0.28)));
-          vi++;
-        }
+    // 预建共用网格索引（64 块结构相同）
+    const baseIdxCount = segs * segs * 6;
+    const baseIndices = new Uint32Array(baseIdxCount);
+    let ii = 0;
+    for (let iz = 0; iz < segs; iz++) {
+      const row0 = iz * vertsPerRow;
+      const row1 = row0 + vertsPerRow;
+      for (let ix = 0; ix < segs; ix++) {
+        const a = row0 + ix;
+        const b = a + 1;
+        const c = row1 + ix;
+        const d = c + 1;
+        baseIndices[ii++] = a; baseIndices[ii++] = c; baseIndices[ii++] = b;
+        baseIndices[ii++] = b; baseIndices[ii++] = c; baseIndices[ii++] = d;
       }
+    }
 
-      const indices = [];
-      for (let iz = 0; iz < segs; iz++) {
-        for (let ix = 0; ix < segs; ix++) {
-          const a = iz * vertsPerRow + ix;
-          const b = a + 1;
-          const c = (iz + 1) * vertsPerRow + ix;
-          const d = c + 1;
-          indices.push(a, c, b, b, c, d);
+    let totalTris = 0;
+    for (let cz = 0; cz < CHUNKS; cz++) {
+      for (let cx = 0; cx < CHUNKS; cx++) {
+        const x0 = -halfWorld + cx * chunkSpan;
+        const z0 = -halfWorld + cz * chunkSpan;
+
+        const isNorth = cz === 0;
+        const isSouth = cz === CHUNKS - 1;
+        const isWest = cx === 0;
+        const isEast = cx === CHUNKS - 1;
+        const borderEdges = needSkirt ? (isNorth + isSouth + isWest + isEast) : 0;
+        const skirtVerts = borderEdges * vertsPerRow;
+        const totalVerts = gridVertCount + skirtVerts;
+
+        const positions = new Float32Array(totalVerts * 3);
+        const normals = new Float32Array(totalVerts * 3);
+        const colors = new Float32Array(totalVerts * 3);
+        const uvs = new Float32Array(totalVerts * 2);
+
+        let vi = 0;
+        for (let iz = 0; iz <= segs; iz++) {
+          const wz = z0 + iz * invSegs * chunkSpan;
+          const vUv = 0.5 - wz * invWorld; // +V 朝北，严格对齐 Cycles 4K 贴图与 OpenGL 切线法线
+          const ngz = Math.max(0, Math.min(normMax, ((wz + halfWorld) * invWorld * normMax + 0.5) | 0));
+          const sgz = Math.max(0, Math.min(splatMax, ((wz + halfWorld) * invWorld * splatMax + 0.5) | 0));
+          const nRowOff = ngz * normSize;
+          const sRowOff = sgz * splatSize;
+
+          for (let ix = 0; ix <= segs; ix++) {
+            const wx = x0 + ix * invSegs * chunkSpan;
+            const wy = sampleHeightFast(wx, wz);
+
+            const hL = sampleHeightFast(wx - 2.5, wz);
+            const hR = sampleHeightFast(wx + 2.5, wz);
+            const hU = sampleHeightFast(wx, wz - 2.5);
+            const hD = sampleHeightFast(wx, wz + 2.5);
+            let nx = hL - hR, ny = 5.0, nz = hU - hD;
+            const invLen = 1 / Math.hypot(nx, ny, nz);
+            nx *= invLen; ny *= invLen; nz *= invLen;
+
+            const ngx = Math.max(0, Math.min(normMax, ((wx + halfWorld) * invWorld * normMax + 0.5) | 0));
+            const sgx = Math.max(0, Math.min(splatMax, ((wx + halfWorld) * invWorld * splatMax + 0.5) | 0));
+            const ao = normData[(nRowOff + ngx) * 4 + 3] * inv255;
+            const sIdx = (sRowOff + sgx) * 4;
+            const piste = splatData[sIdx] * inv255;
+            const forest = splatData[sIdx + 1] * inv255;
+            const rock = splatData[sIdx + 2] * inv255;
+
+            const p3 = vi * 3;
+            positions[p3] = wx; positions[p3 + 1] = wy; positions[p3 + 2] = wz;
+            normals[p3] = nx; normals[p3 + 1] = ny; normals[p3 + 2] = nz;
+            uvs[vi * 2] = 0.5 + wx * invWorld; // +U 朝东
+            uvs[vi * 2 + 1] = vUv;
+
+            // 明快通透的近景雪山底色（当 Cycles 底色在近景淡出时兜底道外新鲜雪面）
+            const slope = 1 - ny;
+            let r = 0.90, g = 0.95, b = 1.0;
+            if (piste > 0.08) {
+              const pm = piste * 1.45 > 1 ? 1 : piste * 1.45;
+              r = r * (1 - pm) + 1.0 * pm;
+              g = g * (1 - pm) + 0.996 * pm;
+              b = b * (1 - pm) + 0.992 * pm;
+            } else if (forest > 0.2) {
+              const fm = forest * 0.52;
+              r = r * (1 - fm) + 0.74 * fm;
+              g = g * (1 - fm) + 0.85 * fm;
+              b = b * (1 - fm) + 0.94 * fm;
+            }
+            const slopeRock = slope > 0.16 && piste < 0.12 ? (slope - 0.16) * 3.2 : 0;
+            const rockFactor = rock > slopeRock ? rock : slopeRock;
+            if (rockFactor > 0.02 && piste < 0.14) {
+              const rk = rockFactor > 0.78 ? 0.78 : rockFactor;
+              r = r * (1 - rk) + 0.44 * rk;
+              g = g * (1 - rk) + 0.53 * rk;
+              b = b * (1 - rk) + 0.64 * rk;
+            }
+            const shade = 0.80 + ao * 0.24;
+            const rOut = r * shade, gOut = g * shade, bOut = b * (0.83 + ao * 0.21);
+            colors[p3] = rOut > 1 ? 1 : rOut;
+            colors[p3 + 1] = gOut > 1 ? 1 : gOut;
+            colors[p3 + 2] = bOut > 1 ? 1 : bOut;
+            vi++;
+          }
         }
+
+        let finalIndices;
+        if (borderEdges > 0) {
+          const skirtIdxCount = borderEdges * segs * 6;
+          finalIndices = new Uint32Array(baseIdxCount + skirtIdxCount);
+          finalIndices.set(baseIndices, 0);
+          let skIdx = baseIdxCount;
+          let skVert = gridVertCount;
+
+          const addSkirt = (getGridIdx, flipWinding) => {
+            const startV = skVert;
+            for (let k = 0; k <= segs; k++) {
+              const src = getGridIdx(k);
+              const s3 = src * 3, d3 = skVert * 3;
+              positions[d3] = positions[s3];
+              positions[d3 + 1] = positions[s3 + 1] - 18;
+              positions[d3 + 2] = positions[s3 + 2];
+              normals[d3] = normals[s3]; normals[d3 + 1] = normals[s3 + 1]; normals[d3 + 2] = normals[s3 + 2];
+              colors[d3] = colors[s3]; colors[d3 + 1] = colors[s3 + 1]; colors[d3 + 2] = colors[s3 + 2];
+              uvs[skVert * 2] = uvs[src * 2]; uvs[skVert * 2 + 1] = uvs[src * 2 + 1];
+              skVert++;
+            }
+            for (let k = 0; k < segs; k++) {
+              const a = getGridIdx(k), b = getGridIdx(k + 1);
+              const c = startV + k, d = startV + k + 1;
+              if (flipWinding) {
+                finalIndices[skIdx++] = a; finalIndices[skIdx++] = b; finalIndices[skIdx++] = c;
+                finalIndices[skIdx++] = b; finalIndices[skIdx++] = d; finalIndices[skIdx++] = c;
+              } else {
+                finalIndices[skIdx++] = a; finalIndices[skIdx++] = c; finalIndices[skIdx++] = b;
+                finalIndices[skIdx++] = b; finalIndices[skIdx++] = c; finalIndices[skIdx++] = d;
+              }
+            }
+          };
+          if (isNorth) addSkirt((k) => k, true);
+          if (isSouth) addSkirt((k) => segs * vertsPerRow + k, false);
+          if (isWest) addSkirt((k) => k * vertsPerRow, false);
+          if (isEast) addSkirt((k) => k * vertsPerRow + segs, true);
+        } else {
+          finalIndices = baseIndices;
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        geo.setIndex(new THREE.BufferAttribute(finalIndices, 1));
+        geo.computeBoundingSphere();
+
+        const mesh = new THREE.Mesh(geo, terrainMat);
+        mesh.receiveShadow = true;
+        terrainGroup.add(mesh);
+        totalTris += finalIndices.length / 3;
       }
+    }
 
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-      geo.setIndex(indices);
-      geo.computeBoundingSphere();
+    currentTerrainSegs = segs;
+    coreTerrainTriangles = Math.round(totalTris);
+  }
 
-      const mesh = new THREE.Mesh(geo, terrainMat);
-      mesh.receiveShadow = true;
-      terrainGroup.add(mesh);
+  rebuildTerrainChunks(initialSegs);
+  scene.add(terrainGroup);
+
+  // 1b. 18km 360° 真实连绵外围群山环（世界原点绝对坐标挂载，共用晴冬提亮曲线 + 外缘天空柔和消融）
+  let distantRingTriangles = 0;
+  if (modelSlots?.distantMountains) {
+    const ringRoot = modelSlots.distantMountains;
+    ringRoot.position.set(0, 0, 0);
+    ringRoot.rotation.set(0, 0, 0);
+    ringRoot.scale.set(1, 1, 1);
+    ringRoot.traverse((obj) => {
+      if (obj.isMesh && obj.geometry) {
+        if (obj.geometry.index) distantRingTriangles += obj.geometry.index.count / 3;
+        else if (obj.geometry.attributes.position) distantRingTriangles += obj.geometry.attributes.position.count / 3;
+        const mat = new THREE.MeshStandardMaterial({
+          vertexColors: true,
+          roughness: 0.90,
+          metalness: 0.02,
+          flatShading: false,
+        });
+        mat.onBeforeCompile = (shader) => {
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nvarying vec3 vRingWorldPos;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRingWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+          shader.fragmentShader = shader.fragmentShader
+            .replace('#include <common>', `#include <common>\nvarying vec3 vRingWorldPos;\n${ALPINE_WINTER_LIFT_GLSL}`)
+            .replace(
+              '#include <color_fragment>',
+              `#include <color_fragment>
+              // 与核心区 4096m 边界使用完全相同的冬日提亮曲线，实现零接缝衔接；远峰高海拔再添一抹纯净雪冠
+              diffuseColor.rgb = liftAlpineWinter(diffuseColor.rgb);
+              float farSnowBoost = smoothstep(820.0, 1280.0, vRingWorldPos.y) * smoothstep(4200.0, 7200.0, length(vRingWorldPos.xz));
+              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.96, 1.00), farSnowBoost * 0.34);`
+            )
+            .replace(
+              '#include <fog_fragment>',
+              `#include <fog_fragment>
+              // 14.5km -> 18km 外缘平滑融入冬日淡蓝天际，杜绝圆盘硬边
+              float radialFade = smoothstep(14200.0, 17900.0, length(vRingWorldPos.xz));
+              gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, radialFade * 0.92);`
+            );
+        };
+        mat.customProgramCacheKey = () => 'beidahu-distant-ring-v07';
+        obj.material = mat;
+        obj.castShadow = false;
+        obj.receiveShadow = false;
+        obj.frustumCulled = false;
+      }
+    });
+    scene.add(ringRoot);
+  }
+
+  let texLoadEpoch = 0;
+  async function setTerrainQuality(segs, texRes = '4k') {
+    rebuildTerrainChunks(segs);
+    const resTag = texRes === '4k' ? '4k' : '2k';
+    if (resTag === currentTerrainTexRes && cyclesCache.has(resTag)) return;
+    const myEpoch = ++texLoadEpoch;
+    let pack = cyclesCache.get(resTag);
+    if (!pack && world.baseUrl) {
+      pack = await loadCyclesTerrainTextures(world.baseUrl, resTag, maxAniso);
+      cyclesCache.set(resTag, pack);
+    }
+    if (myEpoch !== texLoadEpoch || !pack) return;
+    currentTerrainTexRes = resTag;
+    if (pack.normalTex) {
+      terrainMat.normalMap = pack.normalTex;
+      terrainMat.normalScale.set(resTag === '4k' ? 1.25 : 1.12, resTag === '4k' ? 1.25 : 1.12);
+      terrainMat.needsUpdate = true;
+    }
+    if (pack.lightmapTex) {
+      terrainUniforms.uCyclesLightmap.value = pack.lightmapTex;
+      terrainUniforms.uCyclesMix.value = 0.40;
+    }
+    if (pack.albedoTex) {
+      terrainUniforms.uAlbedoDetail.value = pack.albedoTex;
+      terrainUniforms.uUseCyclesTex.value = 1.0;
     }
   }
-  scene.add(terrainGroup);
 
   // 2. 全部 6 条核心招牌道高精度压雪道面
   onProgress(68, '铺设 6 条招牌道 2.5m 高精度压雪道面...');
@@ -861,6 +1198,15 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
   scene.add(signpostGroup);
 
   return {
+    setTerrainQuality,
+    getTerrainStats: () => ({
+      segsPerChunk: currentTerrainSegs,
+      texRes: currentTerrainTexRes,
+      coreTerrainTriangles,
+      distantRingTriangles: Math.round(distantRingTriangles),
+      totalMountainTriangles: coreTerrainTriangles + Math.round(distantRingTriangles),
+      cyclesActive: terrainUniforms.uUseCyclesTex.value > 0.5 && terrainUniforms.uCyclesMix.value > 0.01,
+    }),
     updateAnimated(dt, timeSec, guideEnabled) {
       const safeDt = Math.max(0, dt);
       const cabinYOff = cabinIsGlb ? 3.05 : 2.3;

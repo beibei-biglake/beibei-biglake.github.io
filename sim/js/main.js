@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { loadBeidahuWorld, buildBeidahuSceneObjects } from './terrain.js';
+import { loadBeidahuWorld, loadCyclesTerrainTextures, buildBeidahuSceneObjects } from './terrain.js';
 import { SkiPhysics } from './physics.js';
 import {
   RiderVisuals,
@@ -254,15 +254,16 @@ function createSkyDome(sunDir) {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return new THREE.Mesh(
-    new THREE.SphereGeometry(5800, 36, 24),
+    new THREE.SphereGeometry(23500, 40, 26),
     new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false })
   );
 }
 
 const QUALITY_TIERS = [
-  { id: 'high', label: '高画质', dprCap: 1.75, particleScale: 1.0, fogDensity: 0.00027, shadows: true },
-  { id: 'med', label: '中画质', dprCap: 1.25, particleScale: 0.72, fogDensity: 0.00031, shadows: true },
-  { id: 'low', label: '省电', dprCap: 1.0, particleScale: 0.45, fogDensity: 0.00040, shadows: false },
+  { id: 'ultra', label: '极致', terrainSegs: 128, texRes: '4k', dprCap: 2.0, particleScale: 1.15, fogDensity: 0.000095, shadows: true },
+  { id: 'high', label: '高画质', terrainSegs: 64, texRes: '2k', dprCap: 1.6, particleScale: 1.0, fogDensity: 0.000105, shadows: true },
+  { id: 'med', label: '中画质', terrainSegs: 48, texRes: '2k', dprCap: 1.25, particleScale: 0.72, fogDensity: 0.000125, shadows: true },
+  { id: 'low', label: '省电', terrainSegs: 32, texRes: '2k', dprCap: 1.0, particleScale: 0.45, fogDensity: 0.000155, shadows: false },
 ];
 
 const DIFF_LABELS = {
@@ -295,7 +296,7 @@ async function init() {
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9bcdf5);
-  scene.fog = new THREE.FogExp2(0xcbe4fa, 0.00027);
+  scene.fog = new THREE.FogExp2(0xd0e6fa, 0.000095);
   scene.add(createSkyDome(SUN_DIR));
   ui.wrap.appendChild(renderer.domElement);
 
@@ -329,8 +330,13 @@ async function init() {
     sunLight.target.updateMatrixWorld();
   }
 
-  let qualityIdx = 0;
+  const params = new URLSearchParams(window.location.search);
+  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  const reqQuality = params.get('quality');
+  const reqIdx = reqQuality ? QUALITY_TIERS.findIndex((q) => q.id === reqQuality) : -1;
+  let qualityIdx = reqIdx >= 0 ? reqIdx : isTouchDevice ? 2 : 0;
   let state = 'sandbox'; // sandbox | swoop | playing | switcher | fullmap | finished
+  let sceneAnim = null;
 
   function syncShadowActive() {
     const allow = QUALITY_TIERS[qualityIdx].shadows && state !== 'sandbox';
@@ -346,10 +352,13 @@ async function init() {
     syncShadowActive();
     ui.sbQualityBtn.textContent = `画质: ${q.label}`;
     ui.btnQuality.textContent = q.label;
+    if (sceneAnim?.setTerrainQuality) {
+      sceneAnim.setTerrainQuality(q.terrainSegs, q.texRes);
+    }
   }
-  applyQuality(0);
+  applyQuality(qualityIdx);
 
-  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.6, 7200);
+  const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.65, 26000);
 
   let world;
   try {
@@ -360,9 +369,18 @@ async function init() {
   }
 
   ui.hudAttr.textContent = world.manifest.attribution;
-  setProgress(76, '探测 Tripo GLB 精模插槽与 2048 实时阴影…');
-  const modelSlots = await loadOptionalModelSlots('./models');
-  const sceneAnim = buildBeidahuSceneObjects(scene, world, setProgress, modelSlots);
+  const initQ = QUALITY_TIERS[qualityIdx];
+  setProgress(50, `加载 Blender 精模、18km 外围群山环与 ${initQ.texRes.toUpperCase()} Cycles 光追贴图…`);
+  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 4);
+  const [modelSlots, initialCyclesTex] = await Promise.all([
+    loadOptionalModelSlots('./models'),
+    loadCyclesTerrainTextures('../data/sim/beidahu', initQ.texRes, maxAniso),
+  ]);
+  sceneAnim = buildBeidahuSceneObjects(scene, world, setProgress, modelSlots, {
+    terrainSegs: initQ.terrainSegs,
+    cyclesTextures: initialCyclesTex,
+    maxAniso,
+  });
 
   setProgress(97, '初始化全山 3D 沙盘、粉雪公园与幽灵车系统...');
   const zones = new SpecialZonesSystem(scene, world);
@@ -399,8 +417,6 @@ async function init() {
   let pageHidden = false;
 
   // 触控模式：触屏设备或 URL ?touch=1 自动启用，也支持 PC 手动预览
-  const params = new URLSearchParams(window.location.search);
-  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   let touchMode = params.get('touch') === '1' ? 'on' : isTouchDevice ? 'auto' : 'off';
 
   function syncTouchUi() {
@@ -844,13 +860,16 @@ async function init() {
   // 自动化全量验收探针
   window.__BEIDAHU_SIM__ = {
     getStatus: () => ({
-      version: '0.6.0',
+      version: '0.7.0',
       dataVersion: world.manifest.version,
       state,
       quality: QUALITY_TIERS[qualityIdx].id,
+      qualityLabel: QUALITY_TIERS[qualityIdx].label,
+      terrain: sceneAnim?.getTerrainStats ? sceneAnim.getTerrainStats() : null,
       minimalHud,
       wingPinned,
       triwingExpanded: !ui.hudTriwing.classList.contains('is-cruise'),
+      rig: riderVis.getRigInfo(),
       shadowsEnabled: Boolean(renderer.shadowMap.enabled && sunLight.castShadow),
       loadedModels: modelSlots.loadedNames,
       touchVisible: !ui.touchLayer.hidden,
@@ -896,6 +915,15 @@ async function init() {
       renderer.render(scene, camera);
       return state === 'playing';
     },
+    setQuality: async (id) => {
+      const idx = QUALITY_TIERS.findIndex((q) => q.id === id);
+      if (idx < 0) return false;
+      applyQuality(idx);
+      const q = QUALITY_TIERS[qualityIdx];
+      if (sceneAnim?.setTerrainQuality) await sceneAnim.setTerrainQuality(q.terrainSegs, q.texRes);
+      renderer.render(scene, camera);
+      return QUALITY_TIERS[qualityIdx].id;
+    },
     setMinimalHud: (flag) => {
       setMinimalHud(flag);
       return minimalHud;
@@ -913,7 +941,15 @@ async function init() {
       return true;
     },
     inspectDrop: (dropId, distM = 80, opts = {}) => {
-      const { camMode = 'chase', board = 'snowboard', forceTouch = false, challenger = false, carveSteps = 22 } = opts;
+      const {
+        camMode = 'chase',
+        board = 'snowboard',
+        forceTouch = false,
+        challenger = false,
+        carveSteps = 22,
+        poseInput = null,
+        freezeFrame = false,
+      } = opts;
       touchMode = forceTouch ? 'on' : 'off';
       phys.setBoardType(board);
       riderVis.setBoardType(board);
@@ -942,7 +978,7 @@ async function init() {
           const seg = Math.hypot(b[0] - a[0], b[2] - a[2]);
           if (accD + seg >= distM || i === pts.length - 1) {
             const yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
-            phys.spawnAt(a[0], a[2], yaw, 13.8);
+            phys.spawnAt(a[0], a[2], yaw, 14.5);
             phys.elapsedSec = distM / 15.0 + 0.6;
             phys.runDistanceM = distM;
             break;
@@ -951,8 +987,11 @@ async function init() {
         }
       }
       for (let s = 0; s < carveSteps; s++) {
-        const doLeft = s >= Math.floor(carveSteps * 0.45);
-        phys.step(1 / 60, { left: doLeft, right: false, up: false, down: false, jump: false, grab: false });
+        const stepIn = poseInput
+          ? poseInput
+          : { left: s >= Math.floor(carveSteps * 0.25), right: false, up: false, down: false, jump: false, grab: false };
+        phys.step(1 / 60, stepIn);
+        riderVis.update(phys, world, 1 / 60);
         ribbon.update(phys);
         spray.update(1 / 60, phys, 1.0);
       }
@@ -960,9 +999,10 @@ async function init() {
       ghost.update(0.05, phys, phys.runDistanceM);
       camRig.mode = camMode;
       camRig.snap(phys);
-      riderVis.update(phys, world);
+      riderVis.update(phys, world, 1 / 60);
       updateHud();
       minimap.drawMini(phys, ghost);
+      if (freezeFrame) state = 'inspect';
       renderer.render(scene, camera);
       return true;
     },
@@ -1333,8 +1373,8 @@ async function init() {
     elapsedAnim += rawDt;
 
     if (state === 'playing') {
-      // 移动端低帧率自动降级（连续 3s <25fps 自动切省电画质）
-      if (isTouchDevice && rawDt > 0.04 && qualityIdx < 2) {
+      // 移动端低帧率自动降级（连续 3s <25fps 自动降一档至省电画质）
+      if (isTouchDevice && rawDt > 0.04 && qualityIdx < QUALITY_TIERS.length - 1) {
         lowFpsSec += rawDt;
         if (lowFpsSec >= 3.0) {
           lowFpsSec = 0;
@@ -1351,7 +1391,7 @@ async function init() {
         jumpQueued = false;
         acc -= FIXED_DT;
       }
-      riderVis.update(phys, world);
+      riderVis.update(phys, world, rawDt);
       updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
       ribbon.update(phys);
       spray.update(rawDt, phys, QUALITY_TIERS[qualityIdx].particleScale);

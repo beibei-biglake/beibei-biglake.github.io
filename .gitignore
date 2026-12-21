@@ -23,3 +23,10 @@ Thumbs.db
 
 # 本地内部参考资料（勿推公开仓库）
 .local-ref/
+
+# Blender 地形离线烘焙大体积中间产物（运行时压缩产物保存在 data/sim/ 与 sim/models/）
+sim/models/src/terrain-ultra/*.png
+sim/models/src/terrain-ultra/*.webp
+sim/models/src/terrain-ultra/*.glb
+sim/models/src/terrain-ultra/work/
+sim/models/src/**/__pycache__/

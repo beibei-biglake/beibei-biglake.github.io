@@ -66,13 +66,65 @@ export function extractInstancedParts(root, targetHeight) {
 }
 
 /**
- * 读取 sim/models/slots.json 并行加载已启用的 Blender GLB 精模
+ * 专门预处理绑骨滑手 GLB（保留 board_root 原点 y=0 与 1.72m 原始标尺，绝不破坏 SkinnedMesh 蒙皮与骨骼层级）
+ */
+function prepareRiggedRiderScene(root, targetHeight = 1.72) {
+  let hasSkinned = false;
+  root.traverse((obj) => {
+    if (obj.isSkinnedMesh) hasSkinned = true;
+    if (obj.isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      obj.frustumCulled = false; // 防止骨骼动画变形后被包围盒误裁剪
+      if (obj.geometry?.attributes?.color && obj.material) {
+        obj.material.vertexColors = true;
+      }
+    }
+  });
+  if (hasSkinned) {
+    // 绑骨模型已在 Blender 精确归一化至 1.72m 且 board_root=(0,0,0)，直接包裹防破坏绑定矩阵
+    const wrapper = new THREE.Group();
+    wrapper.add(root);
+    return wrapper;
+  }
+  return normalizeGlbScene(root, targetHeight, 0.0);
+}
+
+/**
+ * 预处理 18km 360° 外围真实群山环（严格按绝对坐标放于世界原点，勿缩放/归零，平滑法线 + 顶点色）
+ */
+function prepareDistantMountainsScene(root) {
+  root.traverse((obj) => {
+    if (obj.isMesh && obj.geometry) {
+      obj.geometry.computeVertexNormals();
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+      obj.frustumCulled = false;
+      if (obj.material) {
+        obj.material.vertexColors = true;
+        obj.material.flatShading = false;
+        obj.material.roughness = 0.92;
+        obj.material.metalness = 0.02;
+        obj.material.needsUpdate = true;
+      }
+    }
+  });
+  return root;
+}
+
+/**
+ * 读取 sim/models/slots.json 并行加载已启用的 Blender GLB 精模与骨骼姿态规范
  */
 export async function loadOptionalModelSlots(basePath = './models') {
   let manifest = {};
+  let rigSpec = null;
   try {
-    const res = await fetch(`${basePath}/slots.json`, { cache: 'no-cache' });
-    if (res.ok) manifest = await res.json();
+    const [mRes, rRes] = await Promise.all([
+      fetch(`${basePath}/slots.json`, { cache: 'no-cache' }),
+      fetch(`${basePath}/rig-spec.json`, { cache: 'no-cache' }).catch(() => null),
+    ]);
+    if (mRes?.ok) manifest = await mRes.json();
+    if (rRes?.ok) rigSpec = await rRes.json();
   } catch {
     manifest = {};
   }
@@ -90,6 +142,7 @@ export async function loadOptionalModelSlots(basePath = './models') {
     landmarkSummitGate,
     landmarkChalet,
     landmarkLodge,
+    distantMountains,
   ] = await Promise.all([
     tryLoadGlb(resolveUrl(manifest.riderSnowboard)),
     tryLoadGlb(resolveUrl(manifest.riderSki)),
@@ -101,6 +154,7 @@ export async function loadOptionalModelSlots(basePath = './models') {
     tryLoadGlb(resolveUrl(manifest.landmarkSummitGate)),
     tryLoadGlb(resolveUrl(manifest.landmarkChalet)),
     tryLoadGlb(resolveUrl(manifest.landmarkLodge)),
+    tryLoadGlb(resolveUrl(manifest.distantMountains)),
   ]);
 
   const loadedNames = [];
@@ -114,11 +168,13 @@ export async function loadOptionalModelSlots(basePath = './models') {
   if (landmarkSummitGate) loadedNames.push(manifest.landmarkSummitGate);
   if (landmarkChalet) loadedNames.push(manifest.landmarkChalet);
   if (landmarkLodge) loadedNames.push(manifest.landmarkLodge);
+  if (distantMountains) loadedNames.push(manifest.distantMountains);
 
   return {
     loadedNames,
-    riderSnowboard: riderSnowboard ? normalizeGlbScene(riderSnowboard, 1.72, 0.0) : null,
-    riderSki: riderSki ? normalizeGlbScene(riderSki, 1.72, 0.0) : null,
+    rigSpec,
+    riderSnowboard: riderSnowboard ? prepareRiggedRiderScene(riderSnowboard, 1.72) : null,
+    riderSki: riderSki ? prepareRiggedRiderScene(riderSki, 1.72) : null,
     pine1Parts: pine1 ? extractInstancedParts(pine1, 11.2) : null,
     pine2Parts: pine2 ? extractInstancedParts(pine2, 11.2) : null,
     liftTowerParts: liftTower ? extractInstancedParts(liftTower, 16.0) : null,
@@ -127,5 +183,6 @@ export async function loadOptionalModelSlots(basePath = './models') {
     landmarkSummitGate: landmarkSummitGate ? normalizeGlbScene(landmarkSummitGate, 4.2, 0) : null,
     landmarkChalet: landmarkChalet ? normalizeGlbScene(landmarkChalet, 6.8, 0) : null,
     landmarkLodge: landmarkLodge ? normalizeGlbScene(landmarkLodge, 9.5, 0) : null,
+    distantMountains: distantMountains ? prepareDistantMountainsScene(distantMountains) : null,
   };
 }

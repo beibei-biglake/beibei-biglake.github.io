@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>北大湖 3D 模拟滑雪 · 顶部三翼雪道 HUD (V0.6)</title>
-  <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.4：压雪面条雪法线与雪晶微闪、2048 实时跟随软阴影、立体雪痕与软雪浪、电影追尾机位、滑行中途随时重选雪道及 Tripo 精模插槽。" />
+  <title>北大湖 3D 模拟滑雪 · 极致群山与19骨动作版 (V0.7)</title>
+  <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.7：Blender Cycles 4K 离线光追群山、18km 360° 真实连绵山脉、19 骨绑骨物理滑手、PC 极致高面数档、风格 A 三翼雪道 HUD 与全山沙盘。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -17,9 +17,9 @@
   <!-- 加载遮罩 -->
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-card">
-      <div class="loading-badge">BEIDAHU 3D SIM · V0.6</div>
+      <div class="loading-badge">BEIDAHU 3D SIM · V0.7</div>
       <h1>正在铺设北大湖高精雪山与光影…</h1>
-      <p id="loading-status">加载 2049 高精地形、2048 实时软阴影、压雪法线与 Tripo 精模插槽…</p>
+      <p id="loading-status">加载 2049 高精地形、Cycles 4K 光追群山、18km 外围山脉与 Blender 精模…</p>
       <div class="loading-bar"><div class="loading-bar__fill" id="loading-fill"></div></div>
       <p class="loading-sub" id="loading-meta">1:1 真实高程 · 全山沙盘空降 · 零外链纯静态</p>
     </div>
@@ -29,7 +29,7 @@
   <div class="sandbox-ui" id="sandbox-ui" hidden>
     <div class="sandbox-topbar">
       <div class="sandbox-brand">
-        <span class="chip chip--ice">V0.6 三翼 HUD</span>
+        <span class="chip chip--ice">V0.7 极致群山</span>
         <div>
           <strong>北大湖 1:1 真实全山 3D 模拟</strong>
           <span>拖拽 360° 旋转 · 滚轮/双指缩放 · 点击任意定位针空降开滑</span>
@@ -43,7 +43,7 @@
 
       <div class="sandbox-controls">
         <button type="button" class="tool-btn" id="sb-board-btn" title="切换单/双板">🏂 单板</button>
-        <button type="button" class="tool-btn" id="sb-quality-btn" title="切换画质档位">画质: 高</button>
+        <button type="button" class="tool-btn" id="sb-quality-btn" title="切换极致/高/中/省电话质档位">画质: 极致</button>
         <button type="button" class="tool-btn" id="sb-touch-btn" title="预览/开关手机触控模式">📱 触控: 自动</button>
         <a class="tool-btn" href="../">🏠 返回小站</a>
       </div>
@@ -210,7 +210,7 @@
         <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">↺ 回岔口</button>
         <button class="tool-btn" id="btn-wing-pin" type="button" title="切换三翼雪道关系 HUD：智能展开 / 常驻显示">🪶 三翼: 智能</button>
         <button class="tool-btn" id="btn-map" type="button" title="全山平面拓扑图 [M]">🗺 平面图</button>
-        <button class="tool-btn" id="btn-quality" type="button" title="切换高/中/省电话质">高画质</button>
+        <button class="tool-btn" id="btn-quality" type="button" title="切换极致/高/中/省电话质">极致</button>
         <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [T]">⬆ 重开</button>
         <button class="tool-btn" id="btn-audio" type="button" title="开关雪声风声">🔊</button>
       </div>

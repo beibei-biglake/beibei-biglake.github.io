@@ -147,14 +147,14 @@ export function buildHighResTrailMeshes(scene, world) {
         `
         float camDistSp = length(cameraPosition - vSnowWorldPos);
         vec3 sViewDir = normalize(cameraPosition - vSnowWorldPos);
-        vec2 cell = floor(vSnowWorldPos.xz * 9.0);
+        vec2 cell = floor(vSnowWorldPos.xz * 42.0);
         float rnd1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
         float rnd2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
-        vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.58, 1.0, (rnd2 - 0.5) * 0.58));
+        vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.55, 1.0, (rnd2 - 0.5) * 0.55));
         vec3 sunDir = normalize(vec3(0.86, 0.34, 0.38));
-        float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 46.0);
-        float distFade = 1.0 - smoothstep(8.0, 58.0, camDistSp);
-        gl_FragColor.rgb += vec3(0.98, 0.99, 1.0) * glint * distFade * 0.55;
+        float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 64.0);
+        float distFade = 1.0 - smoothstep(6.0, 42.0, camDistSp);
+        gl_FragColor.rgb += vec3(0.98, 0.99, 1.0) * glint * distFade * 0.34;
         #include <dithering_fragment>
         `
       );
