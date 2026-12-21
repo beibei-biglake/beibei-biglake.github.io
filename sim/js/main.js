@@ -57,6 +57,7 @@ const ui = {
   btnSwitcherFull: $('btn-switcher-full'),
   btnSandboxQuick: $('btn-sandbox-quick'),
   btnHudMore: $('btn-hud-more'),
+  btnWingPin: $('btn-wing-pin'),
   btnSwClose: $('btn-sw-close'),
   btnSwResume: $('btn-sw-resume'),
   btnSwRestart: $('btn-sw-restart'),
@@ -66,6 +67,14 @@ const ui = {
   hudMiniDrop: $('hud-mini-drop'),
   hudMiniDist: $('hud-mini-dist'),
   hudTrailHero: $('hud-trail-hero'),
+  hudTriwing: $('hud-triwing'),
+  twWingLeft: $('tw-wing-left'),
+  twWingRight: $('tw-wing-right'),
+  twLDir: $('tw-l-dir'), twLBadge: $('tw-l-badge'), twLGlow: $('tw-l-glow'), twLLine: $('tw-l-line'), twLEnd: $('tw-l-end'),
+  twLName: $('tw-l-name'), twLSlope: $('tw-l-slope'), twLLen: $('tw-l-len'), twLDest: $('tw-l-dest'),
+  twRDir: $('tw-r-dir'), twRBadge: $('tw-r-badge'), twRGlow: $('tw-r-glow'), twRLine: $('tw-r-line'), twREnd: $('tw-r-end'),
+  twRName: $('tw-r-name'), twRSlope: $('tw-r-slope'), twRLen: $('tw-r-len'), twRDest: $('tw-r-dest'),
+  twProg: $('tw-prog'), twProgFill: $('tw-prog-fill'),
   hudHeroShape: $('hud-hero-shape'),
   hudHeroCode: $('hud-hero-code'),
   hudHeroSep: $('hud-hero-sep'),
@@ -370,12 +379,19 @@ async function init() {
 
   let selectedDropId = 'd14-qingyun';
   let minimalHud = true;
+  let wingPinned = false;
   function setMinimalHud(flag) {
     minimalHud = Boolean(flag);
     document.body.classList.toggle('hud-minimal', minimalHud);
     ui.btnHudMore.textContent = minimalHud ? '⚙ 更多' : '✕ 精简';
   }
   setMinimalHud(true);
+
+  function setWingPinned(flag) {
+    wingPinned = Boolean(flag);
+    if (ui.btnWingPin) ui.btnWingPin.textContent = wingPinned ? '🪶 三翼: 常驻' : '🪶 三翼: 智能';
+  }
+  setWingPinned(false);
   let selectedMission = world.manifest.missions?.[0] || null;
   let activeMission = null;
   let finishShown = false;
@@ -747,6 +763,7 @@ async function init() {
   ui.btnSwitcher.addEventListener('click', openSwitcher);
   ui.btnSwitcherFull.addEventListener('click', openSwitcher);
   ui.btnHudMore.addEventListener('click', () => setMinimalHud(!minimalHud));
+  if (ui.btnWingPin) ui.btnWingPin.addEventListener('click', () => { setWingPinned(!wingPinned); updateHud(); });
   ui.btnSwClose.addEventListener('click', closeSwitcher);
   ui.btnSwResume.addEventListener('click', closeSwitcher);
   ui.btnSwRestart.addEventListener('click', () => launchDrop(selectedDropId, activeMission, true));
@@ -827,11 +844,13 @@ async function init() {
   // 自动化全量验收探针
   window.__BEIDAHU_SIM__ = {
     getStatus: () => ({
-      version: '0.5.0',
+      version: '0.6.0',
       dataVersion: world.manifest.version,
       state,
       quality: QUALITY_TIERS[qualityIdx].id,
       minimalHud,
+      wingPinned,
+      triwingExpanded: !ui.hudTriwing.classList.contains('is-cruise'),
       shadowsEnabled: Boolean(renderer.shadowMap.enabled && sunLight.castShadow),
       loadedModels: modelSlots.loadedNames,
       touchVisible: !ui.touchLayer.hidden,
@@ -880,6 +899,11 @@ async function init() {
     setMinimalHud: (flag) => {
       setMinimalHud(flag);
       return minimalHud;
+    },
+    setWingPinned: (flag) => {
+      setWingPinned(flag);
+      updateHud();
+      return wingPinned;
     },
     openSandbox: (selectId = 'd14-qingyun') => {
       selectedDropId = selectId;
@@ -972,6 +996,214 @@ async function init() {
     }, 1050);
   }
 
+  // V0.6 风格 A 三翼雪道关系 HUD：真实支道匹配 + 真实坐标采样发光 SVG 曲线生成
+  const WING_STYLE = {
+    easy: { badge: '初级', dot: 'tw-dot--easy', glow: 'rgba(52,211,153,0.30)', line: '#6ee7b7', stroke: '#34d399' },
+    intermediate: { badge: '中级', dot: 'tw-dot--intermediate', glow: 'rgba(56,189,248,0.30)', line: '#7dd3fc', stroke: '#38bdf8' },
+    advanced: { badge: '高级', dot: 'tw-dot--advanced', glow: 'rgba(244,63,94,0.30)', line: '#fda4af', stroke: '#f43f5e' },
+    powder: { badge: '粉雪', dot: 'tw-dot--powder', glow: 'rgba(251,191,36,0.30)', line: '#fde047', stroke: '#f59e0b' },
+    park: { badge: '公园', dot: 'tw-dot--park', glow: 'rgba(192,132,252,0.30)', line: '#d8b4fe', stroke: '#a855f7' },
+    lift: { badge: '索道', dot: 'tw-dot--intermediate', glow: 'rgba(167,139,250,0.28)', line: '#c4b5fd', stroke: '#8b5cf6' },
+  };
+
+  const svgPathCache = new Map();
+
+  function resolveTrailForBranch(br, currentTrail) {
+    const lbl = br.label || '';
+    const codeMatch = lbl.match(/\b([A-Z]\d+[A-Z]?)\b/);
+    if (codeMatch) {
+      const code = codeMatch[1];
+      const found = world.trails.find(
+        (t) => t.code === code || t.id.startsWith(code.toLowerCase()) || (t.name && t.name.startsWith(code))
+      );
+      if (found) return found;
+    }
+    if (lbl.includes('地形公园')) return world.trails.find((t) => t.isPark) || null;
+    if (lbl.includes('星光')) return world.trails.find((t) => t.id === 'xingguang') || null;
+    if (lbl.includes('阳光')) return world.trails.find((t) => t.id === 'yangguang') || null;
+    if (br.dir === 'straight' && currentTrail) return currentTrail;
+    return null;
+  }
+
+  function buildRealBranchSvg(tr, junc, sideHint) {
+    const cacheKey = `${tr?.id || 'none'}:${junc?.id || 'none'}:${sideHint}`;
+    if (svgPathCache.has(cacheKey)) return svgPathCache.get(cacheKey);
+
+    let res;
+    if (tr && tr.points && tr.points.length >= 4 && junc) {
+      // 从岔口最近采样点截取该支道真实下游路径（最多取 28 个采样点），投影到滑行前进局部坐标系
+      let startIdx = 0, bestD = Infinity;
+      for (let i = 0; i < tr.points.length; i++) {
+        const d = Math.hypot(tr.points[i][0] - junc.x, tr.points[i][2] - junc.z);
+        if (d < bestD) { bestD = d; startIdx = i; }
+      }
+      const endIdx = Math.min(tr.points.length - 1, startIdx + Math.max(12, Math.floor((tr.points.length - startIdx) * 0.75)));
+      const slice = [];
+      const steps = 10;
+      for (let s = 0; s <= steps; s++) {
+        const idx = Math.min(endIdx, Math.round(startIdx + ((endIdx - startIdx) * s) / steps));
+        slice.push(tr.points[idx]);
+      }
+
+      const fwdX = junc.dx || 0, fwdZ = junc.dz || -1;
+      const rightX = -fwdZ, rightZ = fwdX;
+      const origin = slice[0];
+      const local = slice.map((p) => {
+        const dx = p[0] - origin[0], dz = p[2] - origin[2];
+        return [dx * rightX + dz * rightZ, dx * fwdX + dz * fwdZ];
+      });
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const [lx, ly] of local) {
+        if (lx < minX) minX = lx; if (lx > maxX) maxX = lx;
+        if (ly < minY) minY = ly; if (ly > maxY) maxY = ly;
+      }
+      const spanX = Math.max(40, maxX - minX);
+      const spanY = Math.max(40, maxY - minY);
+      const scale = Math.min(44 / spanX, 36 / spanY);
+      const midX = (minX + maxX) * 0.5;
+      const pts2d = local.map(([lx, ly]) => [
+        +(32 + (lx - midX) * scale).toFixed(1),
+        +(7 + (ly - minY) * scale).toFixed(1),
+      ]);
+
+      let dStr = `M${pts2d[0][0]} ${pts2d[0][1]}`;
+      for (let i = 1; i < pts2d.length - 1; i++) {
+        const mx = +((pts2d[i][0] + pts2d[i + 1][0]) * 0.5).toFixed(1);
+        const my = +((pts2d[i][1] + pts2d[i + 1][1]) * 0.5).toFixed(1);
+        dStr += ` Q${pts2d[i][0]} ${pts2d[i][1]} ${mx} ${my}`;
+      }
+      const last = pts2d[pts2d.length - 1];
+      dStr += ` L${last[0]} ${last[1]}`;
+      res = { d: dStr, cx: last[0], cy: last[1] };
+    } else if (sideHint === 'left') {
+      res = { d: 'M42 7 Q28 16 34 26 Q22 36 16 44', cx: 16, cy: 44 };
+    } else if (sideHint === 'right') {
+      res = { d: 'M22 7 Q36 16 30 26 Q42 36 48 44', cx: 48, cy: 44 };
+    } else {
+      res = { d: 'M32 7 Q28 20 34 32 L32 44', cx: 32, cy: 44 };
+    }
+
+    svgPathCache.set(cacheKey, res);
+    return res;
+  }
+
+  function formatWingData(br, dirText, junc, sideHint, fallbackTrail) {
+    const tr = br ? resolveTrailForBranch(br, fallbackTrail) : fallbackTrail;
+    const levelKey = tr?.isPark ? 'park' : (br?.level || tr?.difficulty || 'intermediate');
+    const st = WING_STYLE[levelKey] || WING_STYLE.intermediate;
+    const rawName = (tr?.name || (br?.label || '').replace(/^[⚠★⚡]\s*/, '').replace(/\s*\([^)]*\)/g, '')).trim();
+    const lenM = tr?.lengthM || 1400;
+    const dropM = tr?.verticalDrop || Math.round(lenM * (levelKey === 'advanced' ? 0.27 : levelKey === 'easy' ? 0.12 : 0.19));
+    const slopePct = Math.max(6, Math.min(42, Math.round((dropM / Math.max(100, lenM)) * 100)));
+    const destRaw = (tr?.targetBase || br?.dest || '奥体中心').replace(/^Base-\d\s*·\s*/, '');
+    const svg = buildRealBranchSvg(tr, junc, sideHint);
+    return {
+      dirText,
+      style: st,
+      name: rawName || '主道延续',
+      slopeText: `${slopePct}%`,
+      lenText: `${(lenM / 1000).toFixed(1)}km`,
+      destText: `→ ${destRaw}`,
+      svg,
+    };
+  }
+
+  function applyWingDom(prefix, data) {
+    const isL = prefix === 'L';
+    (isL ? ui.twLDir : ui.twRDir).textContent = data.dirText;
+    (isL ? ui.twLBadge : ui.twRBadge).innerHTML = `<i class="tw-dot ${data.style.dot}"></i>${data.style.badge}`;
+    const glow = isL ? ui.twLGlow : ui.twRGlow;
+    const line = isL ? ui.twLLine : ui.twRLine;
+    const end = isL ? ui.twLEnd : ui.twREnd;
+    glow.setAttribute('d', data.svg.d);
+    glow.setAttribute('stroke', data.style.glow);
+    line.setAttribute('d', data.svg.d);
+    line.setAttribute('stroke', data.style.line);
+    end.setAttribute('cx', String(data.svg.cx));
+    end.setAttribute('cy', String(data.svg.cy));
+    end.setAttribute('stroke', data.style.stroke);
+    (isL ? ui.twLName : ui.twRName).textContent = data.name;
+    (isL ? ui.twLSlope : ui.twRSlope).textContent = data.slopeText;
+    (isL ? ui.twLLen : ui.twRLen).textContent = data.lenText;
+    (isL ? ui.twLDest : ui.twRDest).textContent = data.destText;
+  }
+
+  let lastWingJuncKey = '';
+  function updateTriwingHud(slopeDisplay, tr, destText) {
+    const info = parseTrailCodeAndName(tr, phys.inPowderZone);
+    const hasOffTrail = Boolean(phys.offTrailHint);
+    const isMissionWrong = hasOffTrail && activeMission && !activeMission.highlightTrailIds.includes(tr?.id);
+    const jInfo = phys.upcomingJunction || (wingPinned ? phys.lookaheadJunction : null);
+    const expandWings = Boolean(jInfo && (phys.upcomingJunction || wingPinned));
+
+    // 中翼状态与切道微光动效
+    const heroKey = `${info.diffKey}:${info.code}:${info.name}:${hasOffTrail ? 'off' : 'on'}`;
+    if (heroKey !== lastHeroTrailKey) {
+      const isSubsequent = lastHeroTrailKey !== '';
+      lastHeroTrailKey = heroKey;
+      ui.hudTrailHero.className = `tw-center tw-center--${info.diffKey}${hasOffTrail ? ' is-alert' : ''}`;
+      ui.hudHeroShape.className = `tw-dot tw-dot--${info.diffKey}`;
+      ui.hudHeroCode.hidden = !info.code;
+      ui.hudHeroSep.hidden = !info.code;
+      ui.hudHeroCode.textContent = hasOffTrail ? (info.code || '支道') : info.code;
+      ui.hudHeroName.textContent = hasOffTrail ? `已进入 ${info.name}` : info.name;
+      if (isSubsequent) triggerHeroTrailSwitch();
+    }
+
+    if (hasOffTrail) {
+      const shortBase = (phys.offTrailHint.targetBase || destText).replace(/^Base-\d\s*·\s*/, '');
+      ui.hudHeroMeta.textContent = isMissionWrong
+        ? `${activeMission.offRouteHint}`
+        : `将滑向「${shortBase}」 · 坡度 ${slopeDisplay}° · 按 R 退回上一路口`;
+    } else if (phys.upcomingJunction) {
+      const j = phys.upcomingJunction.junction;
+      ui.hudHeroMeta.textContent = `实时坡度 ${slopeDisplay}° · 距 ${j.code} ${j.name.split('（')[0]} ${phys.upcomingJunction.distM}m`;
+    } else {
+      const shortBase = destText.replace(/^Base-\d\s*·\s*/, '');
+      ui.hudHeroMeta.textContent = `${info.diffText} · 实时坡度 ${slopeDisplay}° · 往 ${shortBase}`;
+    }
+
+    // 岔口接近进度细条
+    if (phys.upcomingJunction) {
+      ui.twProg.hidden = false;
+      const pct = Math.max(6, Math.min(100, Math.round((1 - phys.upcomingJunction.distM / 265) * 100)));
+      ui.twProgFill.style.width = `${pct}%`;
+    } else {
+      ui.twProg.hidden = true;
+    }
+
+    // 左右两翼智能展开 / 巡航收起
+    ui.hudTriwing.classList.toggle('is-cruise', !expandWings);
+    if (expandWings && jInfo) {
+      const j = jInfo.junction;
+      const wKey = `${j.id}:${tr?.id || ''}`;
+      if (wKey !== lastWingJuncKey) {
+        lastWingJuncKey = wKey;
+        const leftBr = j.branches.find((b) => b.dir === 'left') || null;
+        const rightBr = j.branches.find((b) => b.dir === 'right') || null;
+        const straightBr = j.branches.find((b) => b.dir === 'straight') || null;
+
+        let leftData, rightData;
+        if (leftBr && rightBr) {
+          leftData = formatWingData(leftBr, '‹ 左侧支道', j, 'left', tr);
+          rightData = formatWingData(rightBr, '右侧支道 ›', j, 'right', tr);
+        } else if (rightBr) {
+          leftData = formatWingData(straightBr, '↑ 直行主道', j, 'straight', tr);
+          rightData = formatWingData(rightBr, '右侧支道 ›', j, 'right', tr);
+        } else if (leftBr) {
+          leftData = formatWingData(leftBr, '‹ 左侧支道', j, 'left', tr);
+          rightData = formatWingData(straightBr, '直行主道 ↑', j, 'straight', tr);
+        } else {
+          leftData = formatWingData(straightBr, '↑ 主道延续', j, 'straight', tr);
+          rightData = formatWingData(null, '前方落点 ›', j, 'right', tr);
+        }
+        applyWingDom('L', leftData);
+        applyWingDom('R', rightData);
+      }
+    }
+  }
+
   // 帧率监控（连续 3 秒 <25fps 自动降级省电模式）
   let lowFpsSec = 0;
   const FIXED_DT = 1 / 60;
@@ -1021,21 +1253,7 @@ async function init() {
         : 'level-dot--blue';
       ui.hudTrailDot.className = `level-dot ${dotCls}`;
 
-      // 更新顶部居中高级感实时雪道 HUD
-      const info = parseTrailCodeAndName(tr, phys.inPowderZone);
-      const heroKey = `${info.diffKey}:${info.code}:${info.name}`;
-      if (heroKey !== lastHeroTrailKey) {
-        const isSubsequent = lastHeroTrailKey !== '';
-        lastHeroTrailKey = heroKey;
-        ui.hudTrailHero.className = `hud-trail-hero hud-trail-hero--${info.diffKey}`;
-        ui.hudHeroShape.textContent = info.diffKey === 'powder' ? '🌲' : info.diffKey === 'park' ? '⚡' : '';
-        ui.hudHeroCode.hidden = !info.code;
-        ui.hudHeroSep.hidden = !info.code;
-        ui.hudHeroCode.textContent = info.code;
-        ui.hudHeroName.textContent = info.name;
-        if (isSubsequent) triggerHeroTrailSwitch();
-      }
-      ui.hudHeroMeta.textContent = `${info.diffText} · 实时坡度 ${slopeDisplay}° · 往 ${destText}`;
+      updateTriwingHud(slopeDisplay, tr, destText);
     }
 
     const endPt = phys.activeTrail.points[phys.activeTrail.points.length - 1];
@@ -1069,37 +1287,13 @@ async function init() {
       ui.hudGhostSplit.hidden = true;
     }
 
-    // 顶部横幅（拦网缓冲 / 任务偏航 / 支道语义提示 / 岔口预告）
+    // 顶部横幅仅在触碰防护网时轻显（岔口预告与切道提醒已由风格 A 三翼 HUD 统一承接，避免重复叠加）
     if (phys.netBounceTimer > 0) {
       ui.hudBanner.hidden = false;
       ui.hudBanner.classList.add('is-warn');
       ui.hudBannerTag.textContent = '🟠 触碰雪道防护拦网 · 已弹性缓冲回道';
-      ui.hudBannerText.textContent = '顺着橙红防护网保持在压雪道内滑行，切道请走前方岔口开口！';
+      ui.hudBannerText.textContent = '顺着透光防护网保持在压雪道内滑行，切道请走前方岔口开口！';
       ui.hudBannerBranches.innerHTML = '';
-    } else if (phys.offTrailHint) {
-      ui.hudBanner.hidden = false;
-      ui.hudBanner.classList.add('is-warn');
-      const isMissionWrong = activeMission && !activeMission.highlightTrailIds.includes(phys.currentTrail?.id);
-      ui.hudBannerTag.textContent = isMissionWrong
-        ? `📍 任务偏航 · 已切入 ${phys.offTrailHint.trailName}`
-        : `📍 已切入 ${phys.offTrailHint.trailName}`;
-      ui.hudBannerText.textContent = isMissionWrong
-        ? activeMission.offRouteHint
-        : `将滑向「${phys.offTrailHint.targetBase}」；按 R 可秒回上一岔口！`;
-      ui.hudBannerBranches.innerHTML = '';
-    } else if (phys.upcomingJunction) {
-      const { junction: j, distM } = phys.upcomingJunction;
-      ui.hudBanner.hidden = false;
-      ui.hudBanner.classList.toggle('is-warn', Boolean(j.isWarningGate));
-      ui.hudBannerTag.textContent = `前方 ${distM}m · ${j.code} ${j.name}`;
-      ui.hudBannerText.textContent = j.hudHint;
-      const dirIcon = { straight: '⬇', right: '➡', left: '⬅' };
-      ui.hudBannerBranches.innerHTML = j.branches
-        .map((br) => {
-          const cls = br.level === 'advanced' ? 'branch-tag branch-tag--warn' : br.recommended ? 'branch-tag branch-tag--rec' : 'branch-tag';
-          return `<span class="${cls}">${dirIcon[br.dir] || '⬇'} ${br.label}</span>`;
-        })
-        .join('');
     } else {
       ui.hudBanner.hidden = true;
     }

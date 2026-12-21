@@ -368,81 +368,125 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
 
   const glbPines = [modelSlots?.pine1Parts, modelSlots?.pine2Parts].filter(Boolean);
   if (glbPines.length > 0) {
-    // V0.4.5 双层 LOD 雾凇松林：
-    // - 近中景滑行走廊（全部核心道 8.5–35m 加密林带 + 近道 95m 内原生林）：100% 使用 Blender pine-1/2.glb 精模并投射 2048 实时阴影
-    // - 远山外围背景林（远离主道 >95m 的全山万棵远林）：使用 40 面超轻量雪松轮廓代理（关闭阴影），把全帧三角面从 4000万压至 ~380万，双端稳帧！
-    const extraCount = extraTrees.length / 5;
-    const nearTreeIndices = [];
+    // V0.6 三层无缝雾凇林带 LOD（彻底根治近中景旧圆锥树穿帮）：
+    // - 近景阴影层（全核心道/支道 ≤115m 内 + 全部道边加密林带）：100% Blender 精模 + 投射 2048 实时阴影
+    // - 中景精模层（115m ~ 260m 可见走廊，按距离优先排序零截断偏置）：100% Blender 精模（免重复阴影 Pass）
+    // - 远山背景层（>260m 外围远峰）：与 pine-1.glb 同色系 3 层交错雪冠低模（亮白积雪为主 + 柔青针叶阴影）
+    const nearShadowIndices = [];
+    const midGlbIndices = [];
     const farTreeIndices = [];
 
-    // 预采样核心雪道骨架点用于快速判断近景归属
     const corridorPts = [];
-    for (const tr of world.featuredTrails) {
-      if (!tr.points) continue;
-      for (let i = 0; i < tr.points.length; i += 4) corridorPts.push(tr.points[i]);
+    for (const tr of world.trails) {
+      if ((!tr.isFeatured && !tr.isBranch) || !tr.points) continue;
+      const stride = tr.isFeatured ? 3 : 5;
+      for (let i = 0; i < tr.points.length; i += stride) corridorPts.push(tr.points[i]);
     }
-    const NEAR_R2 = 88 * 88;
-    const MAX_NATIVE_NEAR = 900;
-    let nativeNearCnt = 0;
+    const SHADOW_R2 = 115 * 115;
+    const MID_R2 = 265 * 265;
+    const midCandidates = [];
 
     for (let i = 0; i < world.treeCount; i++) {
       const ti = i * 5;
       const tx = allTrees[ti], tz = allTrees[ti + 2];
-      let isNear = false;
-      if (nativeNearCnt < MAX_NATIVE_NEAR) {
-        for (let c = 0; c < corridorPts.length; c++) {
-          const dx = tx - corridorPts[c][0], dz = tz - corridorPts[c][2];
-          if (dx * dx + dz * dz < NEAR_R2) { isNear = true; break; }
-        }
+      let minD2 = Infinity;
+      for (let c = 0; c < corridorPts.length; c++) {
+        const dx = tx - corridorPts[c][0], dz = tz - corridorPts[c][2];
+        const d2 = dx * dx + dz * dz;
+        if (d2 < minD2) minD2 = d2;
       }
-      if (isNear) { nearTreeIndices.push(i); nativeNearCnt++; }
-      else farTreeIndices.push(i);
+      if (minD2 <= SHADOW_R2) {
+        nearShadowIndices.push(i);
+      } else if (minD2 <= MID_R2) {
+        midCandidates.push({ idx: i, d2: minD2 });
+      } else {
+        farTreeIndices.push(i);
+      }
     }
-    // 全部道边加密林带（extraTrees）100% 进入 Blender 精模层
-    for (let i = world.treeCount; i < totalTreeCount; i++) nearTreeIndices.push(i);
+    // 全部道边加密林带（extraTrees）100% 进入近景 Blender 精模阴影层
+    for (let i = world.treeCount; i < totalTreeCount; i++) nearShadowIndices.push(i);
 
-    const buckets = glbPines.map(() => []);
-    for (let i = 0; i < nearTreeIndices.length; i++) buckets[i % glbPines.length].push(nearTreeIndices[i]);
-    glbPines.forEach((parts, bIdx) => {
-      const indices = buckets[bIdx];
-      if (!indices.length) return;
-      for (const part of parts) {
-        if (part.geometry?.attributes?.color && part.material) {
-          part.material.vertexColors = true;
-          part.material.color?.setHex(0xffffff);
-          if (typeof part.material.roughness === 'number') part.material.roughness = Math.max(0.68, part.material.roughness);
+    // 中景按由近及远严格优先进入精模层（上限 3200 棵保证双端流畅，超出再平滑落入同色系远山代理）
+    midCandidates.sort((a, b) => a.d2 - b.d2);
+    const MAX_MID_GLB = 3200;
+    for (let k = 0; k < midCandidates.length; k++) {
+      if (k < MAX_MID_GLB) midGlbIndices.push(midCandidates[k].idx);
+      else farTreeIndices.push(midCandidates[k].idx);
+    }
+
+    const spawnGlbTreeBatch = (idxList, castShadowFlag) => {
+      if (!idxList.length) return;
+      const buckets = glbPines.map(() => []);
+      for (let i = 0; i < idxList.length; i++) buckets[i % glbPines.length].push(idxList[i]);
+      glbPines.forEach((parts, bIdx) => {
+        const indices = buckets[bIdx];
+        if (!indices.length) return;
+        for (const part of parts) {
+          if (part.geometry?.attributes?.color && part.material) {
+            part.material.vertexColors = true;
+            part.material.color?.setHex(0xffffff);
+            if (typeof part.material.roughness === 'number') part.material.roughness = Math.max(0.68, part.material.roughness);
+          }
+          const inst = new THREE.InstancedMesh(part.geometry, part.material, indices.length);
+          inst.castShadow = castShadowFlag;
+          inst.receiveShadow = true;
+          inst.frustumCulled = false;
+          indices.forEach((treeIdx, k) => {
+            const ti = treeIdx * 5;
+            const sc = allTrees[ti + 3];
+            dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.25, allTrees[ti + 2]);
+            dummy.rotation.set(0, allTrees[ti + 4], 0);
+            dummy.scale.set(sc, sc * (0.92 + (treeIdx % 5) * 0.04), sc);
+            dummy.updateMatrix();
+            inst.setMatrixAt(k, dummy.matrix);
+            const tint = treeIdx % 4;
+            colorTmp.setHex(tint === 0 ? 0xffffff : tint === 1 ? 0xf7fbff : tint === 2 ? 0xf4f8ff : 0xfcfdff);
+            inst.setColorAt(k, colorTmp);
+          });
+          inst.instanceMatrix.needsUpdate = true;
+          if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+          scene.add(inst);
         }
-        const inst = new THREE.InstancedMesh(part.geometry, part.material, indices.length);
-        inst.castShadow = true;
-        inst.receiveShadow = true;
-        inst.frustumCulled = false;
-        indices.forEach((treeIdx, k) => {
-          const ti = treeIdx * 5;
-          const sc = allTrees[ti + 3];
-          dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.25, allTrees[ti + 2]);
-          dummy.rotation.set(0, allTrees[ti + 4], 0);
-          dummy.scale.set(sc, sc * (0.92 + (treeIdx % 5) * 0.04), sc);
-          dummy.updateMatrix();
-          inst.setMatrixAt(k, dummy.matrix);
-          // 仅做极轻微冷暖白微调（#f4f8ff ~ #ffffff），绝不把白雪染灰
-          const tint = (treeIdx % 4);
-          colorTmp.setHex(tint === 0 ? 0xffffff : tint === 1 ? 0xf7fbff : tint === 2 ? 0xf4f8ff : 0xfcfdff);
-          inst.setColorAt(k, colorTmp);
-        });
-        inst.instanceMatrix.needsUpdate = true;
-        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-        scene.add(inst);
-      }
-    });
+      });
+    };
 
-    // 远山背景万棵松林轻量代理（2 Draw Calls，总面数极低且与近景白雪色调统一）
+    spawnGlbTreeBatch(nearShadowIndices, true);
+    spawnGlbTreeBatch(midGlbIndices, false);
+
+    // 远山背景万棵松林：升级为与 Blender pine-1.glb 同色系 3 层交错亮白雪冠低模（彻底告别深绿尖圆锥）
     if (farTreeIndices.length > 0) {
-      const farPineGeo = new THREE.ConeGeometry(2.8, 9.6, 5);
-      farPineGeo.translate(0, 5.2, 0);
-      const farSnowGeo = new THREE.ConeGeometry(2.55, 6.2, 5);
-      farSnowGeo.translate(0, 7.2, 0);
-      const farPineInst = new THREE.InstancedMesh(farPineGeo, new THREE.MeshLambertMaterial({ color: 0x2c5756 }), farTreeIndices.length);
-      const farSnowInst = new THREE.InstancedMesh(farSnowGeo, new THREE.MeshLambertMaterial({ color: 0xf0f7ff }), farTreeIndices.length);
+      const mergeFarCones = (specs) => {
+        const pos = [], norm = [], idx = [];
+        let base = 0;
+        for (const [r, h, y, rotY] of specs) {
+          const g = new THREE.ConeGeometry(r, h, 5);
+          g.rotateY(rotY);
+          g.translate(0, y, 0);
+          const p = g.attributes.position.array;
+          const n = g.attributes.normal.array;
+          for (let k = 0; k < p.length; k++) { pos.push(p[k]); norm.push(n[k]); }
+          if (g.index) for (let k = 0; k < g.index.count; k++) idx.push(g.index.array[k] + base);
+          base += g.attributes.position.count;
+        }
+        const out = new THREE.BufferGeometry();
+        out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        out.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+        out.setIndex(idx);
+        return out;
+      };
+      // 柔和灰青松针底层（大幅缩小露出比例，与精模色调一致）+ 3 层饱满交错冰白雾凇雪冠
+      const farPineGeo = mergeFarCones([
+        [2.65, 2.8, 3.1, 0.0],
+        [2.10, 2.5, 5.5, 0.52],
+        [1.45, 2.2, 7.6, 1.04],
+      ]);
+      const farSnowGeo = mergeFarCones([
+        [2.75, 2.7, 3.7, 0.0],
+        [2.22, 2.6, 6.0, 0.52],
+        [1.55, 2.9, 8.3, 1.04],
+      ]);
+      const farPineInst = new THREE.InstancedMesh(farPineGeo, new THREE.MeshLambertMaterial({ color: 0x456b73 }), farTreeIndices.length);
+      const farSnowInst = new THREE.InstancedMesh(farSnowGeo, new THREE.MeshLambertMaterial({ color: 0xeef6ff }), farTreeIndices.length);
       farTreeIndices.forEach((treeIdx, k) => {
         const ti = treeIdx * 5;
         const sc = allTrees[ti + 3];

@@ -1966,3 +1966,347 @@ body:not(.hud-minimal) .hud-compact-bar #btn-sandbox-quick {
   .hero-meta-row { font-size: 10.5px; }
   .hud-banner { top: 76px; }
 }
+
+
+/* ==================== V0.6 风格 A · 极简通透冰玻顶部三翼 HUD + 防碰撞重排 ==================== */
+.hud-triwing {
+  position: absolute;
+  top: 16px;
+  left: 20px;
+  right: 20px;
+  z-index: 23;
+  display: grid;
+  grid-template-columns: minmax(216px, 266px) minmax(280px, 1fr) minmax(216px, 266px);
+  align-items: start;
+  gap: 16px;
+  pointer-events: none;
+}
+
+.tw-wing,
+.tw-center {
+  color: #f8fbff;
+  background: rgba(11, 22, 38, 0.46);
+  backdrop-filter: blur(22px) saturate(165%);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 12px 32px rgba(8, 19, 36, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  transition: opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+              transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 0.3s ease,
+              box-shadow 0.3s ease;
+}
+
+.tw-wing {
+  border-radius: 18px;
+  padding: 11px 14px;
+}
+
+.hud-triwing.is-cruise .tw-wing {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.96);
+}
+
+.tw-center {
+  position: relative;
+  justify-self: center;
+  width: 100%;
+  max-width: 416px;
+  padding: 10px 22px 11px;
+  border-radius: 999px;
+  text-align: center;
+  background: rgba(10, 21, 36, 0.56);
+  overflow: hidden;
+}
+
+.tw-center::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20%;
+  right: 20%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--hero-accent, #38bdf8), transparent);
+  opacity: 0.9;
+}
+
+.tw-center--easy { --hero-accent: #34d399; }
+.tw-center--intermediate { --hero-accent: #38bdf8; }
+.tw-center--advanced { --hero-accent: #f8fafc; }
+.tw-center--powder { --hero-accent: #fbbf24; }
+.tw-center--park { --hero-accent: #c084fc; }
+.tw-center.is-alert {
+  --hero-accent: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.55);
+  background: rgba(16, 26, 44, 0.68);
+}
+
+.tw-center.is-switching {
+  border-color: var(--hero-accent, rgba(125, 211, 252, 0.85));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 0 24px color-mix(in srgb, var(--hero-accent, #38bdf8) 38%, transparent),
+    0 14px 34px rgba(4, 12, 26, 0.38);
+  animation: twCenterPop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tw-center.is-switching .hero-shimmer {
+  opacity: 1;
+  animation: hudHeroShimmer 0.9s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes twCenterPop {
+  0% { transform: scale(0.96); }
+  45% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+
+.tw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  color: rgba(226, 240, 255, 0.88);
+  margin-bottom: 7px;
+}
+
+.tw-dir {
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.tw-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 700;
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  white-space: nowrap;
+}
+
+.tw-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.tw-dot--easy { background: #34d399; box-shadow: 0 0 8px #34d399; }
+.tw-dot--intermediate { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; border-radius: 2px; }
+.tw-dot--advanced { background: #0f172a; border: 1.8px solid #f8fafc; transform: rotate(45deg); border-radius: 1.5px; box-shadow: 0 0 8px rgba(255,255,255,0.75); }
+.tw-dot--powder { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+.tw-dot--park { background: #c084fc; box-shadow: 0 0 8px #c084fc; }
+
+.tw-body {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  align-items: center;
+  gap: 10px;
+}
+
+.tw-path {
+  width: 64px;
+  height: 50px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.tw-info { min-width: 0; }
+
+.tw-name {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: #ffffff;
+  line-height: 1.22;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tw-metrics {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tw-metric {
+  font-size: 11.5px;
+  color: rgba(219, 234, 254, 0.86);
+}
+
+.tw-metric strong {
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+  margin-left: 2px;
+}
+
+.tw-dest {
+  font-size: 11px;
+  color: rgba(191, 219, 254, 0.85);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tw-center-top {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  max-width: 100%;
+}
+
+.tw-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 1.5px 7px;
+  border-radius: 6px;
+  background: rgba(56, 189, 248, 0.22);
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
+}
+
+.tw-center.is-alert .tw-code {
+  background: rgba(251, 191, 36, 0.24);
+  border-color: rgba(253, 224, 71, 0.55);
+  color: #fef08a;
+}
+
+.tw-sep {
+  color: rgba(255, 255, 255, 0.35);
+  font-weight: 700;
+}
+
+.tw-title {
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tw-center-sub {
+  margin-top: 3px;
+  font-size: 11.8px;
+  color: rgba(224, 242, 254, 0.88);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tw-center.is-alert .tw-center-sub {
+  color: #fde68a;
+  font-weight: 600;
+}
+
+.tw-prog {
+  margin: 6px auto 0;
+  width: 68%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+
+.tw-prog > i {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #e0f2fe);
+  transition: width 0.14s linear;
+}
+
+/* ===== 顶部完整留给三翼 HUD：右下角优雅停靠工具条与紧凑小地图（100% 零碰撞！） ===== */
+body.hud-minimal .hud-topright {
+  top: auto;
+  bottom: 24px;
+  right: 20px;
+  align-items: flex-end;
+}
+
+body.hud-minimal .minimap-box {
+  top: auto;
+  bottom: 62px;
+  right: 20px;
+  left: auto;
+  padding: 5px;
+  background: rgba(11, 22, 38, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  border-radius: 14px;
+  backdrop-filter: blur(14px);
+}
+
+body.hud-minimal .hud-bottomright {
+  bottom: 6px;
+  right: 20px;
+}
+
+body.hud-minimal .hud-topleft {
+  top: auto;
+  bottom: 84px;
+  left: 20px;
+}
+
+/* 展开完整工具栏（按 H / 点 ⚙ 更多）时停靠在右侧中下，仍不与顶部三翼打架 */
+body:not(.hud-minimal) .hud-topright {
+  top: auto;
+  bottom: 50px;
+  right: 20px;
+}
+
+body:not(.hud-minimal) .hud-topleft {
+  top: auto;
+  bottom: 250px;
+  left: 20px;
+}
+
+body:not(.hud-minimal) .minimap-box {
+  bottom: 18px;
+  left: 20px;
+  right: auto;
+  top: auto;
+}
+
+/* 仅保留非岔口类紧急横幅（如触碰拦网）置于中翼正下方且不遮两翼 */
+.hud-banner {
+  top: 96px;
+  width: min(410px, calc(100vw - 580px));
+}
+
+@media (max-width: 960px) {
+  .hud-triwing {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    grid-template-columns: minmax(145px, 1fr) minmax(190px, 1.3fr) minmax(145px, 1fr);
+    gap: 8px;
+  }
+  .tw-wing { padding: 8px 9px; border-radius: 14px; }
+  .tw-body { grid-template-columns: 42px 1fr; gap: 6px; }
+  .tw-path { width: 42px; height: 34px; }
+  .tw-name { font-size: 12px; }
+  .tw-metric { font-size: 10.5px; }
+  .tw-metric strong { font-size: 12px; }
+  .tw-dest { display: none; }
+  .tw-center { padding: 8px 12px; }
+  .tw-title { font-size: 13.5px; }
+  .tw-center-sub { font-size: 10.5px; }
+  .hud-banner { width: min(320px, calc(100vw - 24px)); top: 82px; }
+}

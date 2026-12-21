@@ -1,0 +1,534 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>北北的大湖 · V0.6 → V1.0 施工与目标确认表</title>
+  <style>
+    :root {
+      --bg: #f3f7fc;
+      --surface: #ffffff;
+      --soft: #edf4fc;
+      --ink: #0f2136;
+      --muted: #50667f;
+      --line: #d5e2f0;
+      --primary: #1463c6;
+      --deep: #0b3a75;
+      --accent: #f26430;
+      --green: #15803d;
+      --shadow: 0 12px 30px rgba(15, 33, 54, 0.08);
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.65;
+    }
+    .hero {
+      background: linear-gradient(135deg, #0b2447 0%, #14498a 58%, #2674be 100%);
+      color: #fff;
+      padding: 42px 24px 50px;
+    }
+    .hero-inner, .container { max-width: 1180px; margin: 0 auto; }
+    .eyebrow {
+      display: inline-block; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
+      background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.24);
+      padding: 4px 12px; border-radius: 999px; margin-bottom: 12px;
+    }
+    .hero h1 { margin: 0 0 10px; font-size: clamp(25px, 3.6vw, 38px); line-height: 1.2; }
+    .hero p { margin: 0; max-width: 820px; font-size: 15px; color: rgba(255,255,255,0.9); }
+
+    .container { padding: 24px 24px 68px; }
+    section { margin-top: 34px; }
+    .sec-tag { font-size: 12px; font-weight: 700; color: var(--primary); letter-spacing: 0.08em; text-transform: uppercase; }
+    h2 { margin: 4px 0 8px; font-size: 22px; }
+    .sec-desc { margin: 0 0 16px; color: var(--muted); font-size: 14.5px; }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+      padding: 20px 22px; box-shadow: var(--shadow);
+    }
+
+    /* Live HUD Showcase Stage (Real CSS over V0.5 real screenshot) */
+    .hud-toolbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .hud-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .hud-tab {
+      border: 1px solid var(--line); background: var(--soft); color: var(--ink);
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer;
+      transition: all 0.16s ease;
+    }
+    .hud-tab:hover { border-color: var(--primary); color: var(--primary); }
+    .hud-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 6px 14px rgba(20,99,198,0.22); }
+    .hud-state-toggle {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 700;
+      color: var(--deep); background: #e8f2fd; border: 1px solid #c3dcf7; border-radius: 999px;
+      padding: 6px 12px; cursor: pointer;
+    }
+    .hud-preview-stage {
+      position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden;
+      background: #0c223d; border: 1px solid var(--line);
+      background-image: url('assets/stage-v05-ski.jpg');
+      background-size: cover; background-position: center;
+      user-select: none;
+    }
+    /* Soft mask over old screenshot HUD so new top HUD stands cleanly */
+    .hud-preview-stage::before {
+      content: ""; position: absolute; inset: 0 0 auto 0; height: 26%;
+      background: linear-gradient(180deg, rgba(114, 174, 232, 0.96) 0%, rgba(132, 188, 238, 0.85) 56%, rgba(132, 188, 238, 0) 100%);
+      pointer-events: none; z-index: 1;
+    }
+    .hud-layer {
+      position: absolute; inset: 18px 22px auto 22px; z-index: 3;
+      display: grid; grid-template-columns: minmax(210px, 260px) minmax(260px, 1fr) minmax(210px, 260px);
+      align-items: start; gap: 16px;
+      transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @media (max-width: 860px) {
+      .hud-layer { grid-template-columns: 1fr; gap: 8px; inset: 10px 12px auto 12px; }
+    }
+    .hud-preview-stage.cruise .wing {
+      opacity: 0; transform: translateY(-10px) scale(0.96); pointer-events: none;
+    }
+    .hud-preview-stage.cruise .wing-center { transform: translateY(0); }
+
+    .wing, .wing-center {
+      transition: all 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+      color: #f8fbff;
+    }
+    .hud-desc-bar {
+      margin-top: 12px; padding: 12px 16px; border-radius: 12px;
+      background: var(--soft); border: 1px solid var(--line); font-size: 13.5px; color: var(--ink);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    }
+
+    /* === STYLE A: VisionOS Alpine Glass (Recommended) === */
+    .style-a .wing, .style-a .wing-center {
+      background: rgba(11, 22, 38, 0.46);
+      backdrop-filter: blur(22px) saturate(165%);
+      -webkit-backdrop-filter: blur(22px) saturate(165%);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow: 0 12px 32px rgba(8, 19, 36, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+      border-radius: 18px;
+    }
+    .style-a .wing { padding: 11px 14px; }
+    .style-a .wing-center {
+      justify-self: center; width: 100%; max-width: 390px;
+      padding: 11px 20px; border-radius: 999px; text-align: center;
+      background: rgba(10, 21, 36, 0.56);
+    }
+
+    /* === STYLE B: Frameless AR Alpine Typography (Steep / Car AR-HUD) === */
+    .style-b::before {
+      background: linear-gradient(180deg, rgba(12, 34, 62, 0.62) 0%, rgba(16, 46, 82, 0.28) 65%, rgba(16, 46, 82, 0) 100%);
+    }
+    .style-b .wing, .style-b .wing-center {
+      background: transparent; border: none; box-shadow: none; backdrop-filter: none;
+      text-shadow: 0 2px 10px rgba(7, 19, 36, 0.58);
+      padding: 6px 10px;
+    }
+    .style-b .wing {
+      border-top: 1.5px solid rgba(255, 255, 255, 0.55);
+      background: linear-gradient(180deg, rgba(9, 24, 44, 0.34), rgba(9, 24, 44, 0));
+      border-radius: 4px;
+    }
+    .style-b .wing-center {
+      justify-self: center; width: 100%; max-width: 400px; text-align: center;
+      border-bottom: 1.5px solid rgba(125, 211, 252, 0.72);
+      padding-bottom: 10px;
+    }
+
+    /* === STYLE C: Refined Sport Goggle AR (Slim Beveled Dark Carbon) === */
+    .style-c .wing, .style-c .wing-center {
+      background: linear-gradient(180deg, rgba(13, 24, 40, 0.76) 0%, rgba(10, 19, 33, 0.62) 100%);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(148, 197, 255, 0.28);
+      box-shadow: 0 10px 26px rgba(5, 14, 28, 0.32), inset 0 -1.5px 0 rgba(56, 189, 248, 0.65);
+    }
+    .style-c .wing.left {
+      padding: 10px 14px;
+      clip-path: polygon(0 0, 93% 0, 100% 24%, 95% 100%, 6% 100%, 0 82%);
+    }
+    .style-c .wing.right {
+      padding: 10px 14px;
+      clip-path: polygon(7% 0, 100% 0, 100% 82%, 94% 100%, 5% 100%, 0 24%);
+    }
+    .style-c .wing-center {
+      justify-self: center; width: 100%; max-width: 390px;
+      padding: 10px 26px 12px; text-align: center;
+      clip-path: polygon(0 0, 100% 0, 94% 100%, 6% 100%);
+    }
+
+    /* Shared Inner Typography (Crisp & Airy) */
+    .w-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      font-size: 11.5px; letter-spacing: 0.04em; color: rgba(226, 240, 255, 0.85);
+      margin-bottom: 7px;
+    }
+    .w-dir { font-weight: 800; color: #fff; display: inline-flex; align-items: center; gap: 5px; }
+    .w-badge {
+      display: inline-flex; align-items: center; gap: 5px; font-weight: 700; font-size: 11px;
+      padding: 2px 7px; border-radius: 999px; background: rgba(255,255,255,0.12);
+    }
+    .w-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+    .w-dot.green { background: #34d399; box-shadow: 0 0 8px #34d399; }
+    .w-dot.blue { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+    .w-dot.black { background: #e2e8f0; transform: rotate(45deg); border-radius: 1px; box-shadow: 0 0 6px #fff; }
+    .w-body { display: grid; grid-template-columns: 64px 1fr; align-items: center; gap: 10px; }
+    .w-path { width: 64px; height: 50px; display: block; }
+    .w-name { font-size: 14px; font-weight: 800; letter-spacing: 0.01em; color: #fff; line-height: 1.2; }
+    .w-metrics {
+      display: flex; align-items: baseline; gap: 10px; margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .w-metric { font-size: 12px; color: rgba(219, 234, 254, 0.85); }
+    .w-metric strong { font-size: 14.5px; font-weight: 800; color: #fff; margin-left: 2px; }
+    .w-dest { font-size: 11px; color: rgba(191, 219, 254, 0.82); margin-top: 3px; }
+
+    .c-top {
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      font-size: 16px; font-weight: 800; letter-spacing: 0.02em; color: #fff;
+    }
+    .c-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; font-weight: 800;
+      padding: 2px 7px; border-radius: 6px; background: rgba(56, 189, 248, 0.22);
+      border: 1px solid rgba(125, 211, 252, 0.45); color: #e0f2fe;
+    }
+    .c-sub {
+      margin-top: 4px; font-size: 12px; color: rgba(224, 242, 254, 0.88);
+      display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+    }
+    .c-alert {
+      color: #fde68a; font-weight: 700;
+    }
+    .c-prog {
+      margin: 7px auto 0; width: 68%; height: 2.5px; border-radius: 999px;
+      background: rgba(255,255,255,0.16); overflow: hidden;
+    }
+    .c-prog > i {
+      display: block; height: 100%; width: 64%; border-radius: 999px;
+      background: linear-gradient(90deg, #38bdf8, #e0f2fe);
+    }
+
+    .table-wrap {
+      overflow-x: auto; background: var(--surface); border: 1px solid var(--line);
+      border-radius: var(--radius); box-shadow: var(--shadow);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.8px; }
+    th, td { padding: 14px 15px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+    th { background: #eef5fc; color: var(--deep); font-weight: 700; white-space: nowrap; }
+    tr:last-child td { border-bottom: none; }
+    .ver {
+      display: inline-block; font-weight: 800; font-size: 13px; padding: 4px 10px; border-radius: 999px;
+      background: #e6f0fc; color: var(--deep); margin-bottom: 6px;
+    }
+    .ver.next { background: #fff1eb; color: #c2410c; }
+    .ver.final { background: #e6f7ef; color: #166534; }
+    .role {
+      display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px;
+      background: #edf2f7; color: #334155; margin-right: 4px;
+    }
+    .role-dev { background: #e0f2fe; color: #0369a1; }
+    .role-art { background: #fef3c7; color: #92400e; }
+    .role-pm { background: #f3e8ff; color: #6b21a8; }
+
+    ul.tight { margin: 0; padding-left: 17px; }
+    ul.tight li { margin-bottom: 5px; }
+
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+    .mini-card {
+      background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+      padding: 16px 18px; box-shadow: var(--shadow);
+    }
+    .mini-card h3 { margin: 0 0 8px; font-size: 15.5px; color: var(--deep); }
+    .mini-card p { margin: 0; font-size: 13.5px; color: var(--muted); }
+
+    .note {
+      margin-top: 16px; padding: 14px 18px; border-left: 4px solid var(--accent);
+      background: #fff7f3; border-radius: 0 12px 12px 0; font-size: 13.8px; color: #7c2d12;
+    }
+    footer {
+      text-align: center; padding: 28px 24px 44px; color: var(--muted); font-size: 13px;
+      border-top: 1px solid var(--line); margin-top: 36px;
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="hero-inner">
+      <span class="eyebrow">BEIDAHU 3D · V0.6 → V1.0 EXECUTION PLAN</span>
+      <h1>北大湖 3D 模拟滑雪 · V0.6 → V1.0 施工与目标确认表</h1>
+      <p>基于已上线的 V0.5（10/10 Blender 精模 + 顶部基础雪道 HUD + 95 Draw Calls），聚焦三大纵向主线：<strong>① 顶部三翼「雪道关系 HUD」</strong>、<strong>② Blender 骨架人物动态动作</strong>、<strong>③ 地形与远山林海高精度打磨</strong>。所有验收项均按不美颜 WebGL2 实机标准制定。</p>
+    </div>
+  </header>
+
+  <main class="container">
+
+    <!-- 1. V0.6 顶部三翼雪道关系 HUD 实时样式预览（叠加在真实 V0.5 画面上） -->
+    <section>
+      <div class="sec-tag">01 · V0.6 Live CSS HUD Proposals (On Real V0.5 Frame)</div>
+      <h2>顶部三翼「雪道关系 HUD」3 套高级感方案实时对比</h2>
+      <p class="sec-desc">告别简陋粗线条示意：以下直接用<strong>可 1:1 放进游戏的真实 HTML/CSS</strong> 叠加在 V0.5 实机画面上，点上方按钮即可秒切 3 套审美风格与「岔口展开 / 巡航收起」状态。</p>
+      <div class="card">
+        <div class="hud-toolbar">
+          <div class="hud-tabs" role="tablist">
+            <button class="hud-tab active" onclick="setHudStyle('style-a', 0, this)">风格 A · 极简通透冰玻（首推）</button>
+            <button class="hud-tab" onclick="setHudStyle('style-b', 1, this)">风格 B · 无框悬浮 AR 排版</button>
+            <button class="hud-tab" onclick="setHudStyle('style-c', 2, this)">风格 C · 瘦身精致运动斜切</button>
+          </div>
+          <button class="hud-state-toggle" id="hud-mode-btn" onclick="toggleHudCruise()">🔀 当前：距岔口 140m 展开态（点此预览巡航态）</button>
+        </div>
+
+        <div class="hud-preview-stage style-a" id="hud-stage">
+          <div class="hud-layer">
+            <!-- Left Branch -->
+            <div class="wing left">
+              <div class="w-head">
+                <span class="w-dir">‹ 左侧支道</span>
+                <span class="w-badge"><i class="w-dot green"></i>初级</span>
+              </div>
+              <div class="w-body">
+                <svg class="w-path" viewBox="0 0 64 50" fill="none">
+                  <path d="M22 6 C36 14, 14 26, 30 36 C38 41, 44 43, 48 45" stroke="rgba(52,211,153,0.28)" stroke-width="6" stroke-linecap="round"/>
+                  <path d="M22 6 C36 14, 14 26, 30 36 C38 41, 44 43, 48 45" stroke="#6ee7b7" stroke-width="2.4" stroke-linecap="round"/>
+                  <circle cx="48" cy="45" r="3" fill="#fff" stroke="#34d399" stroke-width="1.6"/>
+                </svg>
+                <div>
+                  <div class="w-name">D15 逍遥大道</div>
+                  <div class="w-metrics">
+                    <span class="w-metric">坡<strong>12%</strong></span>
+                    <span class="w-metric">长<strong>1.8km</strong></span>
+                  </div>
+                  <div class="w-dest">→ 奥体中心大厅</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Center Current / Alert -->
+            <div class="wing-center">
+              <div class="c-top">
+                <i class="w-dot blue"></i>
+                <span class="c-code">D14</span>
+                <span>青云大道</span>
+              </div>
+              <div class="c-sub">
+                <span>实时坡度 15°</span>
+                <span>·</span>
+                <span class="c-alert">140m 后 J2 分岔 · 按 R 回上口</span>
+              </div>
+              <div class="c-prog"><i></i></div>
+            </div>
+
+            <!-- Right Branch -->
+            <div class="wing right">
+              <div class="w-head">
+                <span class="w-badge"><i class="w-dot black"></i>高级</span>
+                <span class="w-dir">右侧支道 ›</span>
+              </div>
+              <div class="w-body">
+                <svg class="w-path" viewBox="0 0 64 50" fill="none">
+                  <path d="M36 6 C46 18, 22 26, 34 38 C38 42, 30 44, 24 46" stroke="rgba(148,163,184,0.32)" stroke-width="6" stroke-linecap="round"/>
+                  <path d="M36 6 C46 18, 22 26, 34 38 C38 42, 30 44, 24 46" stroke="#e2e8f0" stroke-width="2.4" stroke-linecap="round"/>
+                  <circle cx="24" cy="46" r="3" fill="#fff" stroke="#94a3b8" stroke-width="1.6"/>
+                </svg>
+                <div>
+                  <div class="w-name">D9 九号道</div>
+                  <div class="w-metrics">
+                    <span class="w-metric">坡<strong>26%</strong></span>
+                    <span class="w-metric">长<strong>1.9km</strong></span>
+                  </div>
+                  <div class="w-dest">→ G索下站（陡坡）</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-desc-bar" id="hud-desc">
+          <span><strong>风格 A · 极简通透冰玻（首推）：</strong>VisionOS / 高端运动表盘美学，去掉生硬斜角与粗蓝边，高模糊通透冰玻 + 发丝高光，高级耐看不抢雪山风景。</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. V0.6 - V1.0 施工与目标总表 -->
+    <section>
+      <div class="sec-tag">02 · V0.6 → V1.0 Master Schedule &amp; Acceptance Matrix</div>
+      <h2>V0.6 – V1.0 逐版本施工项、分工与精准验收目标</h2>
+      <p class="sec-desc">每个版本聚焦 1–2 个肉眼可见的核心跃升，验收标准全部基于真实 Three.js WebGL2 实机截屏与操作体感，拒绝虚标。</p>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:115px;">版本 &amp; 周期</th>
+              <th style="width:155px;">核心主题</th>
+              <th>具体施工项与团队分工</th>
+              <th style="width:270px;">精准实机验收目标（不美颜）</th>
+              <th style="width:140px;">明确不做边界</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="ver next">V0.6</span><br><strong>1 轮</strong><br><span style="color:var(--muted);font-size:12px;">约 1–2 小时</span></td>
+              <td><strong>顶部三翼雪道关系 HUD + 近景圆锥树清零</strong></td>
+              <td>
+                <ul class="tight">
+                  <li><span class="role role-dev">雪场全栈</span> 实现<strong>顶部三段式冰蓝斜切玻璃 HUD</strong>：中翼播报当前雪道/切道落点与 `R` 键回退；左右两翼动态绘制前方分支雪道的<strong>真实发光拓扑曲线 + 难度徽章 + 坡度 % + 长度 km + 山脚落点</strong>（巡航自动轻隐，距岔口 ≤250m 丝滑展开）。</li>
+                  <li><span class="role role-dev">雪场全栈</span> 根除你截图右侧暴露的<strong>近景旧圆锥代理树穿帮</strong>：扩大 Blender 精模雾凇树覆盖半径，并将远山代理树升级为与精模同轮廓/同雪色的多层低模，彻底消除远近割裂感。</li>
+                  <li><span class="role role-pm">雪场产品</span> 核校全山全部岔口的左/右支道真实坡度 %、长度与山脚去向数据表。</li>
+                </ul>
+              </td>
+              <td>
+                <ul class="tight">
+                  <li>滑近任意岔口，顶部左右两翼准确显示真实分支曲线、坡度与落点，拐错道中翼即时播报；</li>
+                  <li>雪道两侧 250m 视野内<strong>零旧圆锥树穿帮</strong>；</li>
+                  <li>0 Console Error，PC 稳 60fps。</li>
+                </ul>
+              </td>
+              <td>本版暂不动人物骨架与远山高程重烘焙（留 V0.7/V0.8 集中打透）。</td>
+            </tr>
+
+            <tr>
+              <td><span class="ver">V0.7</span><br><strong>2 轮</strong><br><span style="color:var(--muted);font-size:12px;">约 0.5–1 天</span></td>
+              <td><strong>Blender 骨架绑骨 + 60Hz 物理人物动作</strong></td>
+              <td>
+                <ul class="tight">
+                  <li><span class="role role-art">雪场建模师</span> 在 Blender 5.3.1 为 <code>rider-snowboard.glb</code> 与 <code>rider-ski.glb</code> 绑定精简 <strong>18–22 根骨架（<code>SkinnedMesh</code>）</strong> 与平滑蒙皮权重（面数 ≤4,500，单文件 &lt;320 KB）。</li>
+                  <li><span class="role role-dev">雪场全栈</span> 60Hz 物理实时驱动人物姿态融合：<strong>深压立刃屈膝 + 换刃起身释压节奏 + 双臂自然张开平衡 + 头部转向看弯心 + <code>W</code> 抱团躬身（双板夹杖）+ <code>S</code> 拧胯横板搓雪 + 起跳收腿抓板 + 落地屈膝缓冲</strong>。</li>
+                  <li><span class="role role-pm">雪场产品</span> 验收 7 种动作幅度与切换阻尼手感，避免鬼畜抖动。</li>
+                </ul>
+              </td>
+              <td>
+                <ul class="tight">
+                  <li>连续 S 弯肉眼可见<strong>膝盖伸缩起伏、转腰看弯、抱团缩身与落地缓冲</strong>，彻底告别“硬雕像歪着滑”；</li>
+                  <li>关节处无明显破面或衣摆穿模；</li>
+                  <li>单/双板姿态辨识度鲜明，维持 60fps。</li>
+                </ul>
+              </td>
+              <td>不做复杂离线动作捕捉库或花式街舞庆祝动作。</td>
+            </tr>
+
+            <tr>
+              <td><span class="ver">V0.8</span><br><strong>2 轮</strong><br><span style="color:var(--muted);font-size:12px;">约 1 天</span></td>
+              <td><strong>高精度 1:1 地形精修 + 远山林海脉络</strong></td>
+              <td>
+                <ul class="tight">
+                  <li><span class="role role-dev">雪场全栈</span> <span class="role role-art">雪场建模师</span> 高程融合 <strong>Terrarium z15（~3.4m）+ Copernicus GLO-30 原生 GeoTIFF</strong>，引入 <strong>Blender 无头地形细分与 2K 法线/山脊曲率 AO 烘焙</strong>，拉高坡折、山脊刃线与陡坡精度。</li>
+                  <li><span class="role role-dev">雪场全栈</span> 重构远山 Splatmap 与远景林带覆盖：在正前方大远山（南楼山/中峰）清晰呈现<strong>深青针叶林海 + 洁白雪道切口脉络 + 裸岩陡壁阴影</strong>，消灭“一片空白光秃远山”。</li>
+                  <li><span class="role role-dev">雪场全栈</span> 补齐剩余关键连接引线（Link Trails）精修道面与护栏平滑度收口。</li>
+                </ul>
+              </td>
+              <td>
+                <ul class="tight">
+                  <li>抬头远眺南楼山/对岸主峰，清晰可见<strong>林海暗纹、条条白色雪道切口与山脊折痕</strong>，不再是一大块空白；</li>
+                  <li>变坡点「翻坎感」与道面顺滑度再升一档，护栏陡坡零折角浮空；</li>
+                  <li>全山总包 ≤ 8.5 MB，Draw Calls &lt; 130。</li>
+                </ul>
+              </td>
+              <td>不做实时流式动态 GIS 瓦片下载（坚持纯静态离线烘焙保稳定）。</td>
+            </tr>
+
+            <tr>
+              <td><span class="ver">V0.9</span><br><strong>1–2 轮</strong><br><span style="color:var(--muted);font-size:12px;">约 0.5–1 天</span></td>
+              <td><strong>北大湖招牌氛围 + 多时段光影 + 山顶打卡</strong></td>
+              <td>
+                <ul class="tight">
+                  <li><span class="role role-art">雪场建模师</span> 补齐南楼山 1404.8M 顶峰观景木栈道/海拔石碑、雪场压雪车与造雪炮等环境点缀 GLB。</li>
+                  <li><span class="role role-dev">雪场全栈</span> 上线 <strong>3 套光影氛围一键切换</strong>：<strong>晴天日场 / 吉林雾凇晨光（低金太阳+冷蓝长影+轻雾） / 星光大道夜场灯光（雪道探照灯+星夜天穹）</strong>。</li>
+                  <li><span class="role role-dev">雪场全栈</span> <span class="role role-pm">雪场产品</span> 落地<strong>全山打卡护照</strong>（靠近顶门白狐/1200M/1404.8M/核心道自动点亮徽章）+ 按 <code>P</code> 一键隐身拍北大湖明信片。</li>
+                </ul>
+              </td>
+              <td>
+                <ul class="tight">
+                  <li>3 套时段氛围肉眼差异强烈，夜场雪道照明清晰可爽滑；</li>
+                  <li>顶门/山顶地标打卡触发轻提示并本地存档，<code>P</code> 键干净出图；</li>
+                  <li>切换氛围无卡顿、无内存增长。</li>
+                </ul>
+              </td>
+              <td>不做实时动态雪崩或物理流体降雪堆积模拟。</td>
+            </tr>
+
+            <tr>
+              <td><span class="ver final">V1.0</span><br><strong>1 轮</strong><br><span style="color:var(--muted);font-size:12px;">约 0.5 天</span></td>
+              <td><strong>主站融合 + 手机端精调 + 封板上线</strong></td>
+              <td>
+                <ul class="tight">
+                  <li><span class="role role-dev">雪场全栈</span> <span class="role role-pm">雪场产品</span> 主站 <code>data/resorts.json</code> 同步纠偏为真实北大湖底数（1404.8m / 870m 落差），攻略页每条雪道挂「<strong>3D 实景试滑</strong>」深链直达对应起点。</li>
+                  <li><span class="role role-dev">雪场全栈</span> 手机端横/竖屏双区触控 + 顶部三翼 HUD 紧凑适配 + 自动帧率三档画质降级实测；冲线支持 Canvas 2D 纯前端导出「北大湖战报分享图」。</li>
+                  <li><span class="role role-dev">雪场全栈</span> 全量开源署名合规页 + 15 分钟连续滑行稳定性与防内存泄漏验收。</li>
+                </ul>
+              </td>
+              <td>
+                <ul class="tight">
+                  <li>主站攻略 ↔ 3D 模拟双向闭环 100% 畅通；</li>
+                  <li>PC 稳 60fps、主流手机稳 30fps，15 分钟长滑无掉帧崩溃；</li>
+                  <li>雪友点开链接 5 秒内可认路开滑并一键晒战报/幽灵车。</li>
+                </ul>
+              </td>
+              <td>不做付费后端服务器、重度商业化商城或实时多人 MMORPG 大厅。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="note">
+        <strong>诚实补记两处我们从你实机截图里顺手发现的隐患（已直接排进 V0.6 与 V0.8 根治）：</strong>
+        ① 你截图右侧雪道旁冒出了几棵旧简模圆锥树（LOD 过渡圈偏近所致），<strong>V0.6 立刻顺手清零</strong>；
+        ② 正前方大远山显得偏白、缺少林海与对岸雪道切口纹理，<strong>V0.8 融合 z15 高程 + Blender 烘焙法线与高反差林海贴图一起彻底解决</strong>。
+      </div>
+    </section>
+
+    <!-- 3. 分工总览 -->
+    <section>
+      <div class="sec-tag">03 · Team Collaboration Cadence</div>
+      <h2>三专职并行分工原则</h2>
+      <div class="grid-3">
+        <div class="mini-card">
+          <h3>🧭 雪场产品</h3>
+          <p>负责全部岔口左右支道坡度/长度/落点真值校对、动作手感验收标准、打卡护照徽章体系与主站真实数据纠偏。</p>
+        </div>
+        <div class="mini-card">
+          <h3>🧊 雪场建模师（Blender 5.3.1）</h3>
+          <p>负责单/双板滑手 18–22 根骨架绑骨（V0.7）、无头地形细分与 2K 法线/AO 烘焙（V0.8）、以及南楼栈道/压雪车等环境精模（V0.9）。</p>
+        </div>
+        <div class="mini-card">
+          <h3>⚡ 雪场全栈</h3>
+          <p>负责顶部三翼雪道关系 HUD（V0.6）、60Hz 骨架物理动作驱动（V0.7）、远山林海与高精地形渲染（V0.8）、多时段氛围与主站融合（V0.9–V1.0）。</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    北北的大湖 · V0.6 → V1.0 施工与目标确认表 ｜ 每版均以真实 WebGL2 无滤镜实机截图验收后再推上线
+  </footer>
+
+  <script>
+    const HUD_DESCS = [
+      '<strong>风格 A · 极简通透冰玻（首推）：</strong>VisionOS / 瑞士运动表盘美学，去掉笨重斜角与粗蓝边，高模糊通透冰玻 + 发丝级顶边高光，高级耐看不抢雪山风景。',
+      '<strong>风格 B · 无框悬浮 AR 排版：</strong>彻底去掉大块色块底框，只留极细标线与克制排版直接悬浮在晴空之上，视野最通透、电影感拉满（对标 Steep / 车载抬头显示）。',
+      '<strong>风格 C · 瘦身精致运动斜切：</strong>保留你原参考图的三翼斜切动感，但大幅收薄边框与高度，用深炭磨砂 + 极细冰蓝底刃线替代厚重蓝框，既有运动张力又告别页游感。'
+    ];
+    function setHudStyle(cls, idx, btn) {
+      const stage = document.getElementById('hud-stage');
+      stage.classList.remove('style-a', 'style-b', 'style-c');
+      stage.classList.add(cls);
+      document.querySelectorAll('.hud-tab').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('hud-desc').innerHTML = '<span>' + HUD_DESCS[idx] + '</span>';
+    }
+    function toggleHudCruise() {
+      const stage = document.getElementById('hud-stage');
+      const isCruise = stage.classList.toggle('cruise');
+      document.getElementById('hud-mode-btn').textContent = isCruise
+        ? '🏔 当前：直道巡航收起态（点此预览岔口展开）'
+        : '🔀 当前：距岔口 140m 展开态（点此预览巡航态）';
+    }
+  </script>
+</body>
+</html>

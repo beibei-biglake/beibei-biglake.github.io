@@ -425,11 +425,18 @@ export class SkiPhysics {
     const x = this.pos.x;
     const z = this.pos.z;
 
-    // 1. 检测前方/正在经过的 D14 核心岔口 J0–J5
+    // 1. 检测前方/正在经过的核心岔口（支持 ≤260m 展开三翼 HUD + 前方 900m 内常驻预读）
+    const fwdX = Math.sin(this.heading);
+    const fwdZ = Math.cos(this.heading);
     let closestUpcoming = null;
-    let bestUpcomingDist = Infinity;
+    let bestUpcomingScore = Infinity;
+    let closestLookahead = null;
+    let bestLookaheadScore = Infinity;
+
     for (const j of this.world.junctions) {
-      const d = Math.hypot(x - j.x, z - j.z);
+      const dxJ = j.x - x;
+      const dzJ = j.z - z;
+      const d = Math.hypot(dxJ, dzJ);
       if (d < 68) {
         if (!this.visitedJunctions.has(j.id)) {
           this.visitedJunctions.add(j.id);
@@ -447,13 +454,25 @@ export class SkiPhysics {
           label: j.name,
         };
       }
-      // 预告 20m ~ 190m 内的前方岔口
-      if (d < 190 && d < bestUpcomingDist) {
-        bestUpcomingDist = d;
+
+      // 判断岔口是否位于滑行前方（忽略已滑过身后的旧岔口）
+      const aheadDot = dxJ * fwdX + dzJ * fwdZ;
+      const isSameTrail = j.trailId === (this.currentTrail?.id || this.activeTrail?.id);
+      const isAhead = aheadDot > -22 || d < 36;
+      if (!isAhead) continue;
+
+      const score = d - (isSameTrail ? 55 : 0);
+      if (d <= 265 && score < bestUpcomingScore) {
+        bestUpcomingScore = score;
         closestUpcoming = { junction: j, distM: Math.round(d) };
+      }
+      if (d <= 950 && score < bestLookaheadScore) {
+        bestLookaheadScore = score;
+        closestLookahead = { junction: j, distM: Math.round(d) };
       }
     }
     this.upcomingJunction = closestUpcoming;
+    this.lookaheadJunction = closestUpcoming || closestLookahead;
 
     // 2. 检测当前距离最近的真实 OSM 雪道（判断玩家是否已切入 D16 / D15 / D9 / D12 / D26 等支道）
     let bestTrail = null;

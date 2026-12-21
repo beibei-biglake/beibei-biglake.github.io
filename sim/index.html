@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>北大湖 3D 模拟滑雪 · 高级雪道 HUD 版 (V0.5)</title>
+  <title>北大湖 3D 模拟滑雪 · 顶部三翼雪道 HUD (V0.6)</title>
   <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.4：压雪面条雪法线与雪晶微闪、2048 实时跟随软阴影、立体雪痕与软雪浪、电影追尾机位、滑行中途随时重选雪道及 Tripo 精模插槽。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
@@ -17,7 +17,7 @@
   <!-- 加载遮罩 -->
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-card">
-      <div class="loading-badge">BEIDAHU 3D SIM · V0.5</div>
+      <div class="loading-badge">BEIDAHU 3D SIM · V0.6</div>
       <h1>正在铺设北大湖高精雪山与光影…</h1>
       <p id="loading-status">加载 2049 高精地形、2048 实时软阴影、压雪法线与 Tripo 精模插槽…</p>
       <div class="loading-bar"><div class="loading-bar__fill" id="loading-fill"></div></div>
@@ -29,7 +29,7 @@
   <div class="sandbox-ui" id="sandbox-ui" hidden>
     <div class="sandbox-topbar">
       <div class="sandbox-brand">
-        <span class="chip chip--ice">V0.5 高级 HUD</span>
+        <span class="chip chip--ice">V0.6 三翼 HUD</span>
         <div>
           <strong>北大湖 1:1 真实全山 3D 模拟</strong>
           <span>拖拽 360° 旋转 · 滚轮/双指缩放 · 点击任意定位针空降开滑</span>
@@ -113,19 +113,65 @@
       <div class="mission-cue" id="hud-mission-cue" hidden></div>
     </div>
 
-    <!-- V0.5 屏幕顶部居中：高级感实时雪道 HUD（毛玻璃细边 + 几何难度徽章 + 编号道名 + 实时坡度/落点 + 切道扫光动效） -->
-    <div class="hud-trail-hero hud-trail-hero--intermediate" id="hud-trail-hero" aria-live="polite">
-      <div class="hero-shimmer" aria-hidden="true"></div>
-      <div class="hero-emblem" id="hud-hero-emblem" aria-hidden="true">
-        <span class="hero-emblem__shape" id="hud-hero-shape"></span>
-      </div>
-      <div class="hero-text">
-        <div class="hero-title-row">
-          <span class="hero-code" id="hud-hero-code">D14</span>
-          <span class="hero-sep" id="hud-hero-sep">·</span>
-          <strong class="hero-name" id="hud-hero-name">青云大道</strong>
+    <!-- V0.6 风格 A · 极简通透冰玻顶部三翼「雪道关系 HUD」（完整占据顶部防撞带） -->
+    <div class="hud-triwing is-cruise" id="hud-triwing" aria-live="polite">
+      <!-- 左翼：前方左侧支道 / 主道走向卡 -->
+      <div class="tw-wing tw-wing--left" id="tw-wing-left">
+        <div class="tw-head">
+          <span class="tw-dir" id="tw-l-dir">‹ 左侧支道</span>
+          <span class="tw-badge" id="tw-l-badge"><i class="tw-dot tw-dot--blue"></i>中级</span>
         </div>
-        <div class="hero-meta-row" id="hud-hero-meta">中级蓝道 · 实时坡度 14° · 往 Base-1 奥体中心(G索下站)</div>
+        <div class="tw-body">
+          <svg class="tw-path" viewBox="0 0 64 50" fill="none" aria-hidden="true">
+            <path id="tw-l-glow" d="M32 6 Q26 24 22 44" stroke="rgba(56,189,248,0.28)" stroke-width="6" stroke-linecap="round" />
+            <path id="tw-l-line" d="M32 6 Q26 24 22 44" stroke="#7dd3fc" stroke-width="2.4" stroke-linecap="round" />
+            <circle id="tw-l-end" cx="22" cy="44" r="3" fill="#fff" stroke="#38bdf8" stroke-width="1.6" />
+          </svg>
+          <div class="tw-info">
+            <div class="tw-name" id="tw-l-name">D14 青云大道</div>
+            <div class="tw-metrics">
+              <span class="tw-metric">坡<strong id="tw-l-slope">18%</strong></span>
+              <span class="tw-metric">长<strong id="tw-l-len">2.9km</strong></span>
+            </div>
+            <div class="tw-dest" id="tw-l-dest">→ 奥体中心大厅</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中翼：中央通透冰玻胶囊（当前道 / 切道落点警告 / 岔口进度条） -->
+      <div class="tw-center tw-center--intermediate" id="hud-trail-hero">
+        <div class="hero-shimmer" aria-hidden="true"></div>
+        <div class="tw-center-top">
+          <span class="tw-dot tw-dot--blue" id="hud-hero-shape"></span>
+          <span class="tw-code" id="hud-hero-code">D14</span>
+          <span class="tw-sep" id="hud-hero-sep">·</span>
+          <strong class="tw-title" id="hud-hero-name">青云大道</strong>
+        </div>
+        <div class="tw-center-sub" id="hud-hero-meta">中级蓝道 · 实时坡度 14° · 往奥体中心(G索下站)</div>
+        <div class="tw-prog" id="tw-prog" hidden><i id="tw-prog-fill"></i></div>
+      </div>
+
+      <!-- 右翼：前方右侧支道 / 分流走向卡 -->
+      <div class="tw-wing tw-wing--right" id="tw-wing-right">
+        <div class="tw-head">
+          <span class="tw-badge" id="tw-r-badge"><i class="tw-dot tw-dot--black"></i>高级</span>
+          <span class="tw-dir" id="tw-r-dir">右侧支道 ›</span>
+        </div>
+        <div class="tw-body">
+          <svg class="tw-path" viewBox="0 0 64 50" fill="none" aria-hidden="true">
+            <path id="tw-r-glow" d="M24 6 Q38 24 44 44" stroke="rgba(244,63,94,0.28)" stroke-width="6" stroke-linecap="round" />
+            <path id="tw-r-line" d="M24 6 Q38 24 44 44" stroke="#fda4af" stroke-width="2.4" stroke-linecap="round" />
+            <circle id="tw-r-end" cx="44" cy="44" r="3" fill="#fff" stroke="#f43f5e" stroke-width="1.6" />
+          </svg>
+          <div class="tw-info">
+            <div class="tw-name" id="tw-r-name">D9 九号道</div>
+            <div class="tw-metrics">
+              <span class="tw-metric">坡<strong id="tw-r-slope">30%</strong></span>
+              <span class="tw-metric">长<strong id="tw-r-len">1.9km</strong></span>
+            </div>
+            <div class="tw-dest" id="tw-r-dest">→ 奥体中心 G索</div>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -162,6 +208,7 @@
         <button class="tool-btn" id="btn-cam" type="button" title="切换追尾/斜俯视 [Tab/C]">🎥 追尾</button>
         <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板">🏂 单板</button>
         <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">↺ 回岔口</button>
+        <button class="tool-btn" id="btn-wing-pin" type="button" title="切换三翼雪道关系 HUD：智能展开 / 常驻显示">🪶 三翼: 智能</button>
         <button class="tool-btn" id="btn-map" type="button" title="全山平面拓扑图 [M]">🗺 平面图</button>
         <button class="tool-btn" id="btn-quality" type="button" title="切换高/中/省电话质">高画质</button>
         <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [T]">⬆ 重开</button>
