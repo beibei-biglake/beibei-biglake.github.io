@@ -1,0 +1,220 @@
+{
+  "updatedAt": "2026-12-20",
+  "note": "示例数据：雪道名称、长度与坡度仅作演示，实际开放情况请以雪场官方公告为准。",
+  "levels": ["初级", "中级", "高级", "专家"],
+  "resorts": [
+    {
+      "id": "beidahu",
+      "name": "北大湖滑雪度假区",
+      "region": "吉林 · 吉林市",
+      "tagline": "落差 700m+ 的粉雪大坡，从新手练习区一路滑到林间道",
+      "season": "11 月中旬 – 次年 4 月上旬",
+      "stats": {
+        "peakElevation": 1404,
+        "baseElevation": 700,
+        "verticalDrop": 704,
+        "trailCount": 64,
+        "liftCount": 12,
+        "longestTrail": 3200
+      },
+      "highlights": [
+        { "title": "粉雪资源", "desc": "降雪量大、雪质松软，高级道和野雪区体验尤其好。" },
+        { "title": "落差够大", "desc": "最大落差 700m 以上，单趟能滑出完整节奏。" },
+        { "title": "雪道分级清晰", "desc": "初学者区、中小学道和专家道分区明确，约滑不踩雷。" },
+        { "title": "夜晚氛围", "desc": "雪场灯光和星空配合，傍晚收板后还能拍拍照片。" }
+      ],
+      "trails": [
+        {
+          "id": "bdh-sunshine",
+          "name": "阳光大道",
+          "area": "N1 区",
+          "level": "初级",
+          "lengthM": 1200,
+          "verticalM": 180,
+          "maxSlopeDeg": 12,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "坡缓路宽，适合第一次上道热身。"
+        },
+        {
+          "id": "bdh-snowflake",
+          "name": "雪绒花道",
+          "area": "N2 区",
+          "level": "初级",
+          "lengthM": 900,
+          "verticalM": 130,
+          "maxSlopeDeg": 10,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "练习换刃的好地方，人相对少。"
+        },
+        {
+          "id": "bdh-magic-carpet",
+          "name": "魔毯教学区",
+          "area": "教学区",
+          "level": "初级",
+          "lengthM": 400,
+          "verticalM": 60,
+          "maxSlopeDeg": 8,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "第一次上雪直接来这，教练也多。"
+        },
+        {
+          "id": "bdh-cloud-top",
+          "name": "云顶大道",
+          "area": "S1 区",
+          "level": "中级",
+          "lengthM": 2100,
+          "verticalM": 380,
+          "maxSlopeDeg": 22,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "中段有几处缓坡，适合练连续换刃。"
+        },
+        {
+          "id": "bdh-forest",
+          "name": "林海雪原",
+          "area": "S2 区",
+          "level": "中级",
+          "lengthM": 2600,
+          "verticalM": 420,
+          "maxSlopeDeg": 24,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "全程较长，注意分配体力，末段会收窄。"
+        },
+        {
+          "id": "bdh-no1",
+          "name": "一号道",
+          "area": "N1 区",
+          "level": "中级",
+          "lengthM": 1600,
+          "verticalM": 260,
+          "maxSlopeDeg": 20,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "早上雪况最好，适合当天的第一条热身道。"
+        },
+        {
+          "id": "bdh-powder",
+          "name": "粉雪秘境",
+          "area": "E1 区",
+          "level": "高级",
+          "lengthM": 1800,
+          "verticalM": 310,
+          "maxSlopeDeg": 30,
+          "snowType": "天然粉雪",
+          "open": true,
+          "tip": "刚下完雪的第二天来最爽，记得带头盔。"
+        },
+        {
+          "id": "bdh-no6",
+          "name": "六号道",
+          "area": "E1 区",
+          "level": "高级",
+          "lengthM": 1500,
+          "verticalM": 280,
+          "maxSlopeDeg": 32,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "上段偏陡，不熟练建议绕行。"
+        },
+        {
+          "id": "bdh-lat43",
+          "name": "北纬 43°",
+          "area": "E2 区",
+          "level": "高级",
+          "lengthM": 1900,
+          "verticalM": 340,
+          "maxSlopeDeg": 28,
+          "snowType": "天然粉雪",
+          "open": false,
+          "tip": "当前未开放，关注雪场每日雪道公告。"
+        },
+        {
+          "id": "bdh-blackwind",
+          "name": "黑风道",
+          "area": "E2 区",
+          "level": "专家",
+          "lengthM": 1100,
+          "verticalM": 240,
+          "maxSlopeDeg": 38,
+          "snowType": "天然雪",
+          "open": false,
+          "tip": "仅限高手结伴进入，务必确认开放状态。"
+        }
+      ]
+    },
+    {
+      "id": "songhuahu",
+      "name": "松花湖度假区",
+      "region": "吉林 · 吉林市",
+      "tagline": "松花江畔的度假型雪场，雪道宽、配套全，适合周末轻度假",
+      "season": "11 月下旬 – 次年 3 月下旬",
+      "stats": {
+        "peakElevation": 935,
+        "baseElevation": 200,
+        "verticalDrop": 605,
+        "trailCount": 37,
+        "liftCount": 6,
+        "longestTrail": 2800
+      },
+      "highlights": [
+        { "title": "雪道宽阔", "desc": "中初级道偏宽，适合第一次出远门滑雪的朋友。" },
+        { "title": "度假配套", "desc": "雪场周边住宿餐饮集中，滑完不用赶路。" },
+        { "title": "亲子友好", "desc": "儿童教学区完善，带娃一起也省心。" }
+      ],
+      "trails": [
+        {
+          "id": "shh-avenue",
+          "name": "松花湖大道",
+          "area": "A 区",
+          "level": "初级",
+          "lengthM": 1500,
+          "verticalM": 160,
+          "maxSlopeDeg": 11,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "又长又缓，第一次滑中级道之前可以先刷这里。"
+        },
+        {
+          "id": "shh-valley",
+          "name": "雪谷穿梭",
+          "area": "B 区",
+          "level": "中级",
+          "lengthM": 2000,
+          "verticalM": 330,
+          "maxSlopeDeg": 21,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "弯道多，注意留出安全距离。"
+        },
+        {
+          "id": "shh-glacier",
+          "name": "冰川飞驰",
+          "area": "B 区",
+          "level": "中级",
+          "lengthM": 1700,
+          "verticalM": 300,
+          "maxSlopeDeg": 23,
+          "snowType": "机压雪",
+          "open": true,
+          "tip": "下午人少，适合多刷几趟。"
+        },
+        {
+          "id": "shh-rime",
+          "name": "雾凇林间",
+          "area": "C 区",
+          "level": "高级",
+          "lengthM": 2200,
+          "verticalM": 360,
+          "maxSlopeDeg": 29,
+          "snowType": "天然雪",
+          "open": true,
+          "tip": "风景很好，但部分路段光线偏暗，放慢速度。"
+        }
+      ]
+    }
+  ]
+}

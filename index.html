@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>北北的大湖 · 滑雪互动小站</title>
+  <meta name="description" content="北北的大湖：北大湖滑雪约滑、雪道查询、装备打包清单一站式小站。" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9D%84%EF%B8%8F%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="assets/styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#resorts">跳到主要内容</a>
+
+  <nav class="topbar" aria-label="主导航">
+    <a class="brand" href="#top">
+      <span class="brand__mark" aria-hidden="true">❄</span>
+      <span>北北的大湖</span>
+    </a>
+    <div class="topbar__links">
+      <a href="#resorts" data-nav="resorts">雪场雪道</a>
+      <a href="#gear" data-nav="gear">装备清单</a>
+      <a href="#trips" data-nav="trips">约滑组局</a>
+    </div>
+  </nav>
+
+  <header class="hero" id="top">
+    <div class="hero__snow" aria-hidden="true"></div>
+    <div class="hero__inner">
+      <p class="eyebrow">BEIBEI'S BIG LAKE · 2026–27 雪季</p>
+      <h1>北大湖，一起滑点好的</h1>
+      <p class="hero__sub">查雪道、收拾装备、约上搭子——出发前要干的事，这一页全搞定。</p>
+      <div class="hero__cta">
+        <a class="btn btn--primary" href="#resorts">看雪道</a>
+        <a class="btn btn--ghost" href="#trips">找约滑</a>
+      </div>
+      <dl class="hero__stats" id="hero-stats" aria-label="雪场数据概览"></dl>
+    </div>
+    <svg class="hero__peaks" viewBox="0 0 1440 260" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M0 260 L0 190 L150 110 L260 170 L420 60 L560 160 L700 90 L860 175 L980 120 L1120 190 L1240 130 L1440 205 L1440 260 Z" fill="rgba(255,255,255,.06)" />
+      <path d="M0 260 L0 225 L110 165 L240 215 L390 130 L520 205 L640 155 L800 220 L930 170 L1080 225 L1210 180 L1440 230 L1440 260 Z" fill="rgba(255,255,255,.10)" />
+      <path d="M0 260 L0 240 L140 215 L300 238 L460 200 L600 236 L760 208 L920 240 L1080 212 L1240 242 L1440 220 L1440 260 Z" fill="rgba(255,255,255,.16)" />
+    </svg>
+  </header>
+
+  <main>
+    <!-- 01 雪场雪道 -->
+    <section class="section" id="resorts">
+      <div class="section__head">
+        <div>
+          <p class="eyebrow eyebrow--dark">01 · RESORT</p>
+          <h2>雪场与雪道</h2>
+          <p class="section__desc">挑雪场、按难度和区域筛雪道，开放状态一眼看清。</p>
+        </div>
+      </div>
+
+      <div class="chip-row" id="resort-picker" role="tablist" aria-label="选择雪场"></div>
+      <div class="overview" id="resort-overview" aria-live="polite"></div>
+
+      <div class="filters">
+        <label class="search">
+          <span class="sr-only">搜索雪道</span>
+          <input id="trail-search" type="search" placeholder="搜索雪道名称…" autocomplete="off" />
+        </label>
+        <div class="filter-group">
+          <span class="filter-label">难度</span>
+          <div class="chip-row chip-row--sm" id="level-filter"></div>
+        </div>
+        <div class="filter-group">
+          <span class="filter-label">区域</span>
+          <div class="chip-row chip-row--sm" id="area-filter"></div>
+        </div>
+      </div>
+
+      <p class="summary" id="trail-summary" role="status"></p>
+      <div class="trail-grid" id="trail-grid"></div>
+    </section>
+
+    <!-- 02 装备清单 -->
+    <section class="section section--alt" id="gear">
+      <div class="section__head">
+        <div>
+          <p class="eyebrow eyebrow--dark">02 · GEAR</p>
+          <h2>装备打包清单</h2>
+          <p class="section__desc">出门前照着勾一遍，进度会自动存在这台浏览器里。</p>
+        </div>
+      </div>
+
+      <div class="gear-panel">
+        <div class="gear-toolbar">
+          <div class="chip-row" id="gear-tabs" role="tablist" aria-label="装备分类"></div>
+          <button class="btn btn--ghost btn--sm" id="gear-reset" type="button">清空本类勾选</button>
+        </div>
+
+        <div class="progress">
+          <div class="progress__top">
+            <span id="gear-progress-label">已打包 0 / 0</span>
+            <strong id="gear-progress-percent">0%</strong>
+          </div>
+          <div class="progress__track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="gear-progress-bar">
+            <div class="progress__fill" id="gear-progress-fill"></div>
+          </div>
+        </div>
+
+        <ul class="gear-list" id="gear-list"></ul>
+      </div>
+    </section>
+
+    <!-- 03 约滑组局 -->
+    <section class="section" id="trips">
+      <div class="section__head">
+        <div>
+          <p class="eyebrow eyebrow--dark">03 · TRIPS</p>
+          <h2>约滑组局</h2>
+          <p class="section__desc">找搭子、拼车、凑教学局。看中哪局，一键复制联系方式。</p>
+        </div>
+      </div>
+
+      <div class="filters filters--trips">
+        <label class="search">
+          <span class="sr-only">搜索约滑</span>
+          <input id="trip-search" type="search" placeholder="搜索标题、发起人或说明…" autocomplete="off" />
+        </label>
+        <label class="select">
+          <span class="filter-label">雪场</span>
+          <select id="trip-resort"></select>
+        </label>
+        <label class="select">
+          <span class="filter-label">风格</span>
+          <select id="trip-style"></select>
+        </label>
+        <label class="select">
+          <span class="filter-label">状态</span>
+          <select id="trip-status"></select>
+        </label>
+      </div>
+
+      <p class="summary" id="trip-summary" role="status"></p>
+      <div class="trip-grid" id="trip-grid"></div>
+
+      <details class="planner" id="planner">
+        <summary>
+          <span class="planner__title">发起约滑</span>
+          <span class="planner__hint">填完一键生成约滑文案和 JSON，复制后提 PR 加进 data/trips.json</span>
+        </summary>
+        <form class="planner__form" id="trip-form" autocomplete="off">
+          <label class="form-field form-field--wide">
+            <span>标题</span>
+            <input name="title" type="text" placeholder="例如：12/27 周末北大湖两天一夜，新手友好" required maxlength="60" />
+          </label>
+          <label class="form-field">
+            <span>发起人</span>
+            <input name="owner" type="text" placeholder="你的称呼" required maxlength="20" />
+          </label>
+          <label class="form-field">
+            <span>联系方式</span>
+            <input name="contact" type="text" placeholder="微信 / 手机 / 雪场群昵称" required maxlength="40" />
+          </label>
+          <label class="form-field">
+            <span>开始日期</span>
+            <input name="startDate" type="date" required />
+          </label>
+          <label class="form-field">
+            <span>结束日期</span>
+            <input name="endDate" type="date" required />
+          </label>
+          <label class="form-field">
+            <span>雪场</span>
+            <select name="resortId" required></select>
+          </label>
+          <label class="form-field">
+            <span>风格</span>
+            <select name="style">
+              <option>单板</option>
+              <option>双板</option>
+              <option>不限</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>适合水平</span>
+            <select name="level">
+              <option>初级</option>
+              <option>中级</option>
+              <option>高级</option>
+              <option>专家</option>
+              <option>不限</option>
+            </select>
+          </label>
+          <label class="form-field">
+            <span>总名额</span>
+            <input name="slots" type="number" min="1" max="20" value="4" required />
+          </label>
+          <label class="form-field">
+            <span>已报名</span>
+            <input name="joined" type="number" min="0" max="20" value="1" required />
+          </label>
+          <label class="form-field">
+            <span>交通方式</span>
+            <input name="transport" type="text" placeholder="自驾拼车 / 大巴 / 高铁…" maxlength="30" />
+          </label>
+          <label class="form-field">
+            <span>费用说明</span>
+            <input name="price" type="text" placeholder="例如：车费 AA，约 120 元/人" maxlength="40" />
+          </label>
+          <label class="form-field form-field--wide">
+            <span>补充说明</span>
+            <textarea name="note" rows="2" placeholder="集合时间、水平要求、装备租赁等" maxlength="160"></textarea>
+          </label>
+          <div class="form-actions form-field--wide">
+            <button class="btn btn--primary" type="submit">生成约滑文案与 JSON</button>
+            <button class="btn btn--ghost" type="reset">清空</button>
+          </div>
+        </form>
+        <div class="planner__output" id="trip-output" hidden>
+          <div class="output-block">
+            <div class="output-block__head">
+              <span>约滑文案</span>
+              <button class="btn btn--ghost btn--sm" type="button" data-copy="#out-text">复制文案</button>
+            </div>
+            <pre id="out-text"></pre>
+          </div>
+          <div class="output-block">
+            <div class="output-block__head">
+              <span>JSON 片段（加进 data/trips.json 的 trips 数组）</span>
+              <button class="btn btn--ghost btn--sm" type="button" data-copy="#out-json">复制 JSON</button>
+            </div>
+            <pre id="out-json"></pre>
+          </div>
+          <p class="output-tip">提 PR 前可先本地跑一遍校验：<code>node scripts/validate-data.mjs</code></p>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>北北的大湖 · 数据驱动的小站：改 <code>data/*.json</code> 即可更新页面内容</p>
+    <p id="data-updated"></p>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="assets/app.js"></script>
+</body>
+</html>

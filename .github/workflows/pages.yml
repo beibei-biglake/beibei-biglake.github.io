@@ -1,0 +1,55 @@
+name: 校验数据并部署 Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  validate-data:
+    name: 校验数据
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 准备 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 校验 data/*.json
+        run: node scripts/validate-data.mjs
+
+  deploy-pages:
+    name: 部署到 GitHub Pages
+    needs: validate-data
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+      - name: 准备 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: 打包静态站点到 public/
+        run: node scripts/build-pages.mjs
+      - name: 配置 Pages
+        uses: actions/configure-pages@v4
+      - name: 上传站点产物
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - name: 部署
+        id: deployment
+        uses: actions/deploy-pages@v4

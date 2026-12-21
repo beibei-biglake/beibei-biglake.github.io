@@ -1,0 +1,52 @@
+{
+  "updatedAt": "2026-12-20",
+  "note": "出发前照着勾一遍即可。essential 为必带装备，可在页面或这里直接调整。",
+  "categories": [
+    {
+      "id": "snowboard",
+      "name": "单板",
+      "items": [
+        { "id": "sb-board", "name": "单板 + 固定器", "essential": true, "note": "雪场可租，自带更合脚。" },
+        { "id": "sb-boots", "name": "单板靴", "essential": true, "note": "提前试穿，别磨脚。" },
+        { "id": "sb-helmet", "name": "头盔", "essential": true, "note": "强烈建议佩戴，可租。" },
+        { "id": "sb-goggles", "name": "雪镜", "essential": true, "note": "防风雪、防紫外线。" },
+        { "id": "sb-padding", "name": "护臀 / 护膝", "essential": false, "note": "新手单板强烈推荐。" },
+        { "id": "sb-jacket", "name": "滑雪服（上衣 + 雪裤）", "essential": true, "note": "防风防水优先。" },
+        { "id": "sb-gloves", "name": "防水手套", "essential": true, "note": "备用一副更安心。" },
+        { "id": "sb-face", "name": "护脸 / 面罩", "essential": false, "note": "大风天上山必备。" },
+        { "id": "sb-wrist", "name": "护腕", "essential": false, "note": "单板摔跤时保护手腕。" }
+      ]
+    },
+    {
+      "id": "ski",
+      "name": "双板",
+      "items": [
+        { "id": "ski-set", "name": "双板 + 固定器", "essential": true, "note": "雪场可租。" },
+        { "id": "ski-boots", "name": "双板靴", "essential": true, "note": "提前试穿，卡扣要扣紧。" },
+        { "id": "ski-poles", "name": "雪杖", "essential": true, "note": "租赁时一起拿，别落车上。" },
+        { "id": "ski-helmet", "name": "头盔", "essential": true, "note": "强烈建议佩戴，可租。" },
+        { "id": "ski-goggles", "name": "雪镜", "essential": true, "note": "防风雪、防紫外线。" },
+        { "id": "ski-jacket", "name": "滑雪服（上衣 + 雪裤）", "essential": true, "note": "防风防水优先。" },
+        { "id": "ski-gloves", "name": "防水手套", "essential": true, "note": "备用一副更安心。" },
+        { "id": "ski-face", "name": "护脸 / 面罩", "essential": false, "note": "大风天上山必备。" }
+      ]
+    },
+    {
+      "id": "common",
+      "name": "通用",
+      "items": [
+        { "id": "cm-id", "name": "身份证 / 学生证", "essential": true, "note": "取票、办雪卡用。" },
+        { "id": "cm-thermal", "name": "速干内衣 + 保暖中层", "essential": true, "note": "分层穿，出汗好调整。" },
+        { "id": "cm-socks", "name": "滑雪长袜（2 双）", "essential": true, "note": "不要穿普通棉袜。" },
+        { "id": "cm-sunscreen", "name": "防晒霜 + 润唇膏", "essential": false, "note": "雪面反光很晒。" },
+        { "id": "cm-bottle", "name": "保温杯", "essential": false, "note": "雪场有热水点。" },
+        { "id": "cm-snack", "name": "能量补给（巧克力 / 坚果）", "essential": false, "note": "滑久了会饿。" },
+        { "id": "cm-warmers", "name": "暖宝宝", "essential": false, "note": "给手机保暖防关机更实用。" },
+        { "id": "cm-powerbank", "name": "充电宝", "essential": false, "note": "低温掉电快。" },
+        { "id": "cm-phone-bag", "name": "手机防水袋", "essential": false, "note": "摔雪里不心疼。" },
+        { "id": "cm-clothes", "name": "换洗衣物", "essential": true, "note": "滑完汗湿衣服换掉再返程。" },
+        { "id": "cm-insurance", "name": "运动意外险", "essential": false, "note": "出发前买好，几十块买个安心。" }
+      ]
+    }
+  ]
+}

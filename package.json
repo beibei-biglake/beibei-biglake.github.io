@@ -1,0 +1,15 @@
+{
+  "name": "beibei-big-lake",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "北北的大湖 · 北大湖滑雪约滑与雪道互动小站（纯静态、数据驱动）",
+  "scripts": {
+    "dev": "node scripts/serve.mjs",
+    "validate": "node scripts/validate-data.mjs",
+    "build": "node scripts/build-pages.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
