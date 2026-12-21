@@ -9,4 +9,6 @@
 | `pine-1.glb` | 雾凇松树变体 1 | 树高 ~11.0 m，全山 InstancedMesh 复用 + 投射阴影 | ≤ 1,200 面，≤ 250 KB |
 | `pine-2.glb` | 雾凇松树变体 2 | 树高 ~11.0 m，全山 InstancedMesh 复用 + 投射阴影 | ≤ 1,200 面，≤ 250 KB |
 | `lift-tower.glb` | 索道钢构桁架塔架 | 塔高 ~16.0 m，InstancedMesh 复用 + 投射阴影 | ≤ 1,500 面，≤ 250 KB |
-| `lift-cabin.glb` | 8 人封闭吊厢 | 吊厢高 ~2.6 m，InstancedMesh 动态运行 | ≤ 1,200 面，≤ 250 KB |
+| `lift-cabin.glb` | 8 人封闭吊厢 | 吊厢高 ~3.2 m，InstancedMesh 动态运行 | ≤ 2,200 面，≤ 300 KB |
+| `landmark-fox.glb` | 大顶子山顶门雪狐雕塑 | 高 ~3.6 m，落位 1200M 顶门广场 | ≤ 2,500 面，≤ 350 KB |
+| `landmark-summit-gate.glb` | 山顶海拔打卡门框 | 高 ~4.2 m，落位 1200M 顶门与 1404.8M 南楼顶峰 | ≤ 2,000 面，≤ 350 KB |

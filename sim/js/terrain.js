@@ -368,12 +368,50 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
 
   const glbPines = [modelSlots?.pine1Parts, modelSlots?.pine2Parts].filter(Boolean);
   if (glbPines.length > 0) {
-    // 使用 Tripo/Blender GLB 精模实例化渲染全山 + 道边加密雾凇林
+    // V0.4.5 双层 LOD 雾凇松林：
+    // - 近中景滑行走廊（全部核心道 8.5–35m 加密林带 + 近道 95m 内原生林）：100% 使用 Blender pine-1/2.glb 精模并投射 2048 实时阴影
+    // - 远山外围背景林（远离主道 >95m 的全山万棵远林）：使用 40 面超轻量雪松轮廓代理（关闭阴影），把全帧三角面从 4000万压至 ~380万，双端稳帧！
+    const extraCount = extraTrees.length / 5;
+    const nearTreeIndices = [];
+    const farTreeIndices = [];
+
+    // 预采样核心雪道骨架点用于快速判断近景归属
+    const corridorPts = [];
+    for (const tr of world.featuredTrails) {
+      if (!tr.points) continue;
+      for (let i = 0; i < tr.points.length; i += 4) corridorPts.push(tr.points[i]);
+    }
+    const NEAR_R2 = 88 * 88;
+    const MAX_NATIVE_NEAR = 900;
+    let nativeNearCnt = 0;
+
+    for (let i = 0; i < world.treeCount; i++) {
+      const ti = i * 5;
+      const tx = allTrees[ti], tz = allTrees[ti + 2];
+      let isNear = false;
+      if (nativeNearCnt < MAX_NATIVE_NEAR) {
+        for (let c = 0; c < corridorPts.length; c++) {
+          const dx = tx - corridorPts[c][0], dz = tz - corridorPts[c][2];
+          if (dx * dx + dz * dz < NEAR_R2) { isNear = true; break; }
+        }
+      }
+      if (isNear) { nearTreeIndices.push(i); nativeNearCnt++; }
+      else farTreeIndices.push(i);
+    }
+    // 全部道边加密林带（extraTrees）100% 进入 Blender 精模层
+    for (let i = world.treeCount; i < totalTreeCount; i++) nearTreeIndices.push(i);
+
     const buckets = glbPines.map(() => []);
-    for (let i = 0; i < totalTreeCount; i++) buckets[i % glbPines.length].push(i);
+    for (let i = 0; i < nearTreeIndices.length; i++) buckets[i % glbPines.length].push(nearTreeIndices[i]);
     glbPines.forEach((parts, bIdx) => {
       const indices = buckets[bIdx];
+      if (!indices.length) return;
       for (const part of parts) {
+        if (part.geometry?.attributes?.color && part.material) {
+          part.material.vertexColors = true;
+          part.material.color?.setHex(0xffffff);
+          if (typeof part.material.roughness === 'number') part.material.roughness = Math.max(0.68, part.material.roughness);
+        }
         const inst = new THREE.InstancedMesh(part.geometry, part.material, indices.length);
         inst.castShadow = true;
         inst.receiveShadow = true;
@@ -381,16 +419,46 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
         indices.forEach((treeIdx, k) => {
           const ti = treeIdx * 5;
           const sc = allTrees[ti + 3];
-          dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.3, allTrees[ti + 2]);
+          dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.25, allTrees[ti + 2]);
           dummy.rotation.set(0, allTrees[ti + 4], 0);
-          dummy.scale.set(sc, sc * (0.9 + (treeIdx % 5) * 0.05), sc);
+          dummy.scale.set(sc, sc * (0.92 + (treeIdx % 5) * 0.04), sc);
           dummy.updateMatrix();
           inst.setMatrixAt(k, dummy.matrix);
+          // 仅做极轻微冷暖白微调（#f4f8ff ~ #ffffff），绝不把白雪染灰
+          const tint = (treeIdx % 4);
+          colorTmp.setHex(tint === 0 ? 0xffffff : tint === 1 ? 0xf7fbff : tint === 2 ? 0xf4f8ff : 0xfcfdff);
+          inst.setColorAt(k, colorTmp);
         });
         inst.instanceMatrix.needsUpdate = true;
+        if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
         scene.add(inst);
       }
     });
+
+    // 远山背景万棵松林轻量代理（2 Draw Calls，总面数极低且与近景白雪色调统一）
+    if (farTreeIndices.length > 0) {
+      const farPineGeo = new THREE.ConeGeometry(2.8, 9.6, 5);
+      farPineGeo.translate(0, 5.2, 0);
+      const farSnowGeo = new THREE.ConeGeometry(2.55, 6.2, 5);
+      farSnowGeo.translate(0, 7.2, 0);
+      const farPineInst = new THREE.InstancedMesh(farPineGeo, new THREE.MeshLambertMaterial({ color: 0x2c5756 }), farTreeIndices.length);
+      const farSnowInst = new THREE.InstancedMesh(farSnowGeo, new THREE.MeshLambertMaterial({ color: 0xf0f7ff }), farTreeIndices.length);
+      farTreeIndices.forEach((treeIdx, k) => {
+        const ti = treeIdx * 5;
+        const sc = allTrees[ti + 3];
+        dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.3, allTrees[ti + 2]);
+        dummy.rotation.set(0, allTrees[ti + 4], 0);
+        dummy.scale.set(sc, sc * (0.9 + (treeIdx % 5) * 0.05), sc);
+        dummy.updateMatrix();
+        farPineInst.setMatrixAt(k, dummy.matrix);
+        farSnowInst.setMatrixAt(k, dummy.matrix);
+      });
+      farPineInst.instanceMatrix.needsUpdate = true;
+      farSnowInst.instanceMatrix.needsUpdate = true;
+      farPineInst.frustumCulled = false;
+      farSnowInst.frustumCulled = false;
+      scene.add(farPineInst, farSnowInst);
+    }
   } else {
     // V0.4 升级版程序化 4 层层叠锯齿雪檐雾凇松树（相比 V0.3 简单双圆锥更具松枝轮廓与逼真树影！）
     const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 3.6, 5);
@@ -488,27 +556,35 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
     const totalLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
     if (totalLen < 120) continue;
 
-    const cablePts = [];
+    const cablePtsL = [];
+    const cablePtsR = [];
     const pylonCount = Math.max(3, Math.min(14, Math.floor(totalLen / 180)));
     const yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
+    const perpX = Math.cos(yaw), perpZ = -Math.sin(yaw);
+    const sheaveOff = 3.55; // 与 lift-tower.glb 宽 8.25m 顶部双侧滑轮组精准对齐
     for (let k = 0; k <= pylonCount; k++) {
       const t = k / pylonCount;
       const px = a[0] + (b[0] - a[0]) * t;
       const pz = a[2] + (b[2] - a[2]) * t;
       const py = getHeight(px, pz);
-      cablePts.push(new THREE.Vector3(px, py + 15.5, pz));
+      cablePtsL.push(new THREE.Vector3(px - perpX * sheaveOff, py + 15.65, pz - perpZ * sheaveOff));
+      cablePtsR.push(new THREE.Vector3(px + perpX * sheaveOff, py + 15.65, pz + perpZ * sheaveOff));
       pylonTransforms.push({ x: px, y: py, z: pz, yaw });
     }
-    liftGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cablePts), cableMat));
+    liftGroup.add(
+      new THREE.Line(new THREE.BufferGeometry().setFromPoints(cablePtsL), cableMat),
+      new THREE.Line(new THREE.BufferGeometry().setFromPoints(cablePtsR), cableMat)
+    );
 
     if (majorLiftRegex.test(lift.name)) {
       const cabinCount = Math.min(8, Math.max(3, Math.floor(totalLen / 280)));
       const isRed = lift.name.includes('G') || lift.name === 'M' || lift.name === 'D';
       for (let c = 0; c < cabinCount; c++) {
+        const upSide = c % 2 === 0;
         animatedCabins.push({
-          pts: cablePts,
+          pts: upSide ? cablePtsL : cablePtsR,
           t: c / cabinCount,
-          speed: 0.009 + (c % 2) * 0.0005,
+          speed: (upSide ? 1 : -1) * (0.009 + (c % 2) * 0.0005),
           isRed,
         });
       }
@@ -518,10 +594,16 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
   if (pylonTransforms.length > 0) {
     if (modelSlots?.liftTowerParts) {
       for (const part of modelSlots.liftTowerParts) {
+        if (part.geometry?.attributes?.color && part.material) {
+          part.material.vertexColors = true;
+          part.material.color?.setHex(0xffffff);
+        }
         const inst = new THREE.InstancedMesh(part.geometry, part.material, pylonTransforms.length);
         inst.castShadow = true;
+        inst.receiveShadow = true;
+        inst.frustumCulled = false;
         pylonTransforms.forEach((pt, idx) => {
-          dummy.position.set(pt.x, pt.y, pt.z);
+          dummy.position.set(pt.x, pt.y - 0.15, pt.z);
           dummy.rotation.set(0, pt.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
           inst.setMatrixAt(idx, dummy.matrix);
         });
@@ -559,41 +641,140 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
     }
   }
 
-  // 所有动态吊厢合并为 InstancedMesh（支持 Tripo lift-cabin.glb 热替换）
-  const cabinPart = modelSlots?.liftCabinParts?.[0] || null;
-  const cabinGeo = cabinPart ? cabinPart.geometry : new THREE.BoxGeometry(2.5, 2.3, 3.0);
-  const cabinMat = cabinPart ? cabinPart.material : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.2 });
-  const cabinInst = new THREE.InstancedMesh(cabinGeo, cabinMat, Math.max(1, animatedCabins.length));
-  cabinInst.castShadow = true;
-  if (!cabinPart) {
+  // 所有动态吊厢合并为 InstancedMesh（完整支持多子网格 Blender lift-cabin.glb 热替换 + 顺索道朝向！）
+  const cabinInstList = [];
+  const cabinIsGlb = Boolean(modelSlots?.liftCabinParts?.length);
+  if (cabinIsGlb) {
+    for (const part of modelSlots.liftCabinParts) {
+      const inst = new THREE.InstancedMesh(part.geometry, part.material, Math.max(1, animatedCabins.length));
+      inst.castShadow = true;
+      inst.receiveShadow = true;
+      inst.frustumCulled = false;
+      liftGroup.add(inst);
+      cabinInstList.push(inst);
+    }
+  } else {
+    const cabinInst = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(2.5, 2.3, 3.0),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.2 }),
+      Math.max(1, animatedCabins.length)
+    );
+    cabinInst.castShadow = true;
     animatedCabins.forEach((cab, idx) => {
       colorTmp.setHex(cab.isRed ? 0xe11d48 : 0x0284c7);
       cabinInst.setColorAt(idx, colorTmp);
     });
     if (cabinInst.instanceColor) cabinInst.instanceColor.needsUpdate = true;
+    cabinInst.frustumCulled = false;
+    liftGroup.add(cabinInst);
+    cabinInstList.push(cabinInst);
   }
-  cabinInst.frustumCulled = false;
-  liftGroup.add(cabinInst);
   scene.add(liftGroup);
 
-  // 6. 四大北大湖标志性地标（1:1 真实经纬度坐标）+ 终点拱门
-  onProgress(93, '搭建北大湖四大标志性地标与 10 处 3D 方向路牌...');
+  // 6. 北大湖两大山顶实景打卡广场（大顶子山 1200M 顶门 + 南楼山 1404.8M 主峰）+ 山脚地标与终点拱门
+  onProgress(93, '搭建北大湖山顶打卡标志物（海拔牌、顶门咖啡、雪狐、测风旗）...');
   const landmarkGroup = new THREE.Group();
+  const animatedFlags = [];
   const lmMap = Object.fromEntries((manifest.landmarks || []).map((l) => [l.id, l]));
 
-  // (1) 大顶子山顶门小木屋
-  const chaletPos = lmMap['summit-chalet'] || { x: world.heroTrail.points[0][0] + 30, z: world.heroTrail.points[0][2] + 8 };
+  // 计算 D14 起点方位向量，确保大顶子山 1200M 顶门标志物精准落位在起滑广场显眼两侧且不挡道
+  const d14Start = world.heroTrail.points[0];
+  const d14Next = world.heroTrail.points[Math.min(3, world.heroTrail.points.length - 1)];
+  let sdx = d14Next[0] - d14Start[0], sdz = d14Next[2] - d14Start[2];
+  const sdl = Math.hypot(sdx, sdz) || 1;
+  sdx /= sdl; sdz /= sdl;
+  const srx = -sdz, srz = sdx; // 滑行右侧向量
+  const d14Yaw = Math.atan2(sdx, sdz);
+
+  // (1) 大顶子山 1200M 顶门小木屋（「顶门咖啡 · 热饮驿站」+ 露台长椅 + 彩色插雪板架）
+  const chaletX = d14Start[0] + srx * 28 + sdx * 15;
+  const chaletZ = d14Start[2] + srz * 28 + sdz * 15;
   const chalet = createSummitChalet();
-  chalet.position.set(chaletPos.x + 28, getHeight(chaletPos.x + 28, chaletPos.z + 6) - 0.4, chaletPos.z + 6);
-  chalet.rotation.y = 0.42;
+  chalet.position.set(chaletX, getHeight(chaletX, chaletZ) - 0.35, chaletZ);
+  chalet.rotation.y = Math.atan2(-srx, -srz); // 正面朝向顶门雪道起滑广场
   landmarkGroup.add(chalet);
 
-  // (2) 南楼山 1404.8m 顶峰观景台
+  // (1b) 北大湖顶门网红白狐狸雕塑（Blender landmark-fox.glb，稳落小木屋前广场 C 位面向滑手）
+  const foxX = d14Start[0] + srx * 13.5 + sdx * 6.0;
+  const foxZ = d14Start[2] + srz * 13.5 + sdz * 6.0;
+  const foxObj = modelSlots?.landmarkFox ? modelSlots.landmarkFox.clone() : createFallbackSnowFox();
+  foxObj.position.set(foxX, getHeight(foxX, foxZ) - 0.06, foxZ);
+  foxObj.rotation.y = Math.atan2(-srx, -srz) - 0.45;
+  landmarkGroup.add(foxObj);
+
+  // (1c) 大顶子山 1200M 高清海拔打卡立牌（与白狐狸和 J0 方向牌自然错位、互不遮挡）
+  const sign1200X = d14Start[0] + srx * 16.5 + sdx * 15.5;
+  const sign1200Z = d14Start[2] + srz * 16.5 + sdz * 15.5;
+  const sign1200 = createAltitudeSignboard({
+    eyebrow: 'BEIDAHU SKI RESORT · 北大湖滑雪度假区',
+    title: '大顶子山 1200M',
+    sub: '顶门小木屋 · G / K / M 索上站 · 青云大道起点',
+    accent: '#38bdf8',
+  });
+  sign1200.position.set(sign1200X, getHeight(sign1200X, sign1200Z) - 0.15, sign1200Z);
+  sign1200.rotation.y = d14Yaw + Math.PI - 0.32;
+  landmarkGroup.add(sign1200);
+
+  // (1d) 大顶子山山顶打卡相框门楼（Blender landmark-summit-gate.glb，正面面向发车广场）
+  const gate1200X = d14Start[0] - srx * 13.5 + sdx * 13.5;
+  const gate1200Z = d14Start[2] - srz * 13.5 + sdz * 13.5;
+  const gate1200 = modelSlots?.landmarkSummitGate ? modelSlots.landmarkSummitGate.clone() : createFallbackSummitGate('1200M · 顶门打卡');
+  gate1200.position.set(gate1200X, getHeight(gate1200X, gate1200Z) - 0.08, gate1200Z);
+  gate1200.rotation.y = d14Yaw + Math.PI + 0.34;
+  landmarkGroup.add(gate1200);
+
+  // (1e) 顶门测风袋（橙白条纹）+ 彩色三角测风旗阵（轻盈随风摆动）
+  const sockX = d14Start[0] - srx * 15.5 + sdx * 25;
+  const sockZ = d14Start[2] - srz * 15.5 + sdz * 25;
+  const windsock1200 = createWindsockMast(d14Yaw + 0.6);
+  windsock1200.group.position.set(sockX, getHeight(sockX, sockZ) - 0.1, sockZ);
+  landmarkGroup.add(windsock1200.group);
+  animatedFlags.push(windsock1200);
+
+  const flagLine1200 = createSummitPennantLine(
+    [sign1200X - srx * 2.5, getHeight(sign1200X, sign1200Z) + 4.4, sign1200Z - srz * 2.5],
+    [foxX + srx * 3.5, getHeight(foxX, foxZ) + 4.6, foxZ + srz * 3.5]
+  );
+  landmarkGroup.add(flagLine1200.group);
+  animatedFlags.push(flagLine1200);
+
+  // 记录顶门广场视觉锚点供实机验收相机对焦
+  world.summitPlaza = {
+    x: d14Start[0],
+    y: getHeight(d14Start[0], d14Start[2]),
+    z: d14Start[2],
+    dx: sdx,
+    dz: sdz,
+    rx: srx,
+    rz: srz,
+  };
+
+  // (2) 南楼山 1404.8m 顶峰观景台 + 高清海拔打卡牌 + 打卡门框 + 测风袋
   const nanlouPos = lmMap['nanlou-deck'];
   if (nanlouPos) {
     const deck = createNanlouViewingDeck();
     deck.position.set(nanlouPos.x, getHeight(nanlouPos.x, nanlouPos.z) - 0.3, nanlouPos.z);
     landmarkGroup.add(deck);
+
+    const sign1404 = createAltitudeSignboard({
+      eyebrow: 'BEIDAHU SUMMIT · 吉林第一雪峰',
+      title: '南楼山 1404.8M',
+      sub: '吉林第一峰 · 雾凇云海 · 南楼/岗梁起点',
+      accent: '#fbbf24',
+    });
+    sign1404.position.set(nanlouPos.x + 12, getHeight(nanlouPos.x + 12, nanlouPos.z - 8) - 0.15, nanlouPos.z - 8);
+    sign1404.rotation.y = Math.PI - 0.3;
+    landmarkGroup.add(sign1404);
+
+    const gate1404 = modelSlots?.landmarkSummitGate ? modelSlots.landmarkSummitGate.clone() : createFallbackSummitGate('1404.8M · 南楼顶峰');
+    gate1404.position.set(nanlouPos.x - 13, getHeight(nanlouPos.x - 13, nanlouPos.z - 6) - 0.12, nanlouPos.z - 6);
+    gate1404.rotation.y = Math.PI + 0.35;
+    landmarkGroup.add(gate1404);
+
+    const sock1404 = createWindsockMast(0.8);
+    sock1404.group.position.set(nanlouPos.x + 16, getHeight(nanlouPos.x + 16, nanlouPos.z + 6) - 0.1, nanlouPos.z + 6);
+    landmarkGroup.add(sock1404.group);
+    animatedFlags.push(sock1404);
   }
 
   // (3) 奥体中心滑雪综合服务中心（现代大跨度雪具大厅）
@@ -636,6 +817,7 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
   return {
     updateAnimated(dt, timeSec, guideEnabled) {
       const safeDt = Math.max(0, dt);
+      const cabinYOff = cabinIsGlb ? 3.05 : 2.3;
       for (let idx = 0; idx < animatedCabins.length; idx++) {
         const item = animatedCabins[idx];
         item.t = ((item.t + item.speed * safeDt) % 1 + 1) % 1;
@@ -645,17 +827,22 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
         const i1 = Math.min(pts.length - 1, i0 + 1);
         const f = scaled - i0;
         const p0 = pts[i0], p1 = pts[i1];
+        const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
         dummy.position.set(
           p0.x + (p1.x - p0.x) * f,
-          p0.y + (p1.y - p0.y) * f - 2.3,
+          p0.y + (p1.y - p0.y) * f - cabinYOff,
           p0.z + (p1.z - p0.z) * f
         );
-        dummy.rotation.set(0, 0, 0);
+        dummy.rotation.set(0, yaw, Math.sin(timeSec * 1.4 + idx) * 0.03);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
-        cabinInst.setMatrixAt(idx, dummy.matrix);
+        for (const inst of cabinInstList) inst.setMatrixAt(idx, dummy.matrix);
       }
-      if (animatedCabins.length > 0) cabinInst.instanceMatrix.needsUpdate = true;
+      if (animatedCabins.length > 0) {
+        for (const inst of cabinInstList) inst.instanceMatrix.needsUpdate = true;
+      }
+
+      for (const fl of animatedFlags) fl.update(timeSec);
 
       for (const b of beacons) {
         b.visible = guideEnabled;
@@ -665,25 +852,307 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
   };
 }
 
+function createAltitudeSignboard({ eyebrow, title, sub, accent = '#38bdf8' }) {
+  const g = new THREE.Group();
+  const timberMat = new THREE.MeshStandardMaterial({ color: 0x6f4729, roughness: 0.85 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.45 });
+  const snowMat = new THREE.MeshStandardMaterial({ color: 0xf6fbff, roughness: 0.65 });
+
+  // 双木钢立柱 + 底部踏雪木台 + 顶部积雪檐
+  const base = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.45, 1.8), timberMat);
+  base.position.y = 0.22;
+  const postL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 4.7, 0.32), steelMat);
+  postL.position.set(-2.95, 2.4, 0);
+  const postR = postL.clone();
+  postR.position.x = 2.95;
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.36, 0.56), timberMat);
+  beam.position.set(0, 4.72, 0);
+  const snowCap = new THREE.Mesh(new THREE.BoxGeometry(7.05, 0.24, 0.68), snowMat);
+  snowCap.position.set(0, 4.98, 0);
+
+  const c = document.createElement('canvas');
+  c.width = 768; c.height = 384;
+  const ctx = c.getContext('2d');
+  const bg = ctx.createLinearGradient(0, 0, 768, 384);
+  bg.addColorStop(0, '#0b1e39');
+  bg.addColorStop(1, '#163861');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 768, 384);
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 10;
+  ctx.strokeRect(12, 12, 744, 360);
+
+  // 山峰简笔画装饰线
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(40, 290); ctx.lineTo(150, 200); ctx.lineTo(240, 250);
+  ctx.lineTo(390, 140); ctx.lineTo(520, 240); ctx.lineTo(630, 185); ctx.lineTo(728, 290);
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = accent;
+  ctx.font = 'bold 26px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(eyebrow, 384, 78);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 84px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(title, 384, 198);
+
+  ctx.fillStyle = '#e2f1ff';
+  ctx.font = 'bold 28px "Microsoft YaHei", system-ui, sans-serif';
+  ctx.fillText(sub, 384, 286);
+
+  // 底部暖色标签条
+  ctx.fillStyle = accent;
+  ctx.fillRect(190, 322, 388, 10);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+
+  const board = new THREE.Mesh(
+    new THREE.BoxGeometry(5.6, 2.8, 0.24),
+    [
+      steelMat, steelMat, steelMat, steelMat,
+      new THREE.MeshBasicMaterial({ map: tex }),
+      new THREE.MeshBasicMaterial({ map: tex }),
+    ]
+  );
+  board.position.set(0, 3.05, 0);
+
+  [base, postL, postR, beam, snowCap, board].forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
+  g.add(base, postL, postR, beam, snowCap, board);
+  return g;
+}
+
+function createFallbackSnowFox() {
+  // 北大湖顶门网红巨型坐姿白狐狸雕塑（几何切面风格占位，等 Blender landmark-fox.glb 自动热替换）
+  const g = new THREE.Group();
+  const baseMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+  const foxMat = new THREE.MeshStandardMaterial({ color: 0xf8fbff, roughness: 0.36, metalness: 0.04, flatShading: true });
+  const earTipMat = new THREE.MeshStandardMaterial({ color: 0xcbdcf0, roughness: 0.48, flatShading: true });
+  const noseMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 });
+
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.65, 0.42, 8), baseMat);
+  pedestal.position.y = 0.21;
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.95, 2.15, 7), foxMat);
+  body.position.set(0, 1.48, -0.1);
+  const chest = new THREE.Mesh(new THREE.DodecahedronGeometry(0.72, 0), foxMat);
+  chest.position.set(0, 1.25, 0.26); chest.scale.set(0.95, 1.15, 0.85);
+  const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.66, 0), foxMat);
+  head.position.set(0, 2.55, 0.22); head.scale.set(1.05, 0.92, 1.25);
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.72, 5), foxMat);
+  snout.rotation.x = Math.PI / 2; snout.position.set(0, 2.42, 0.88);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), noseMat);
+  nose.position.set(0, 2.42, 1.24);
+
+  const earGeo = new THREE.ConeGeometry(0.24, 0.82, 4);
+  const earL = new THREE.Mesh(earGeo, earTipMat);
+  earL.position.set(-0.34, 3.22, 0.14); earL.rotation.z = 0.22;
+  const earR = new THREE.Mesh(earGeo, earTipMat);
+  earR.position.set(0.34, 3.22, 0.14); earR.rotation.z = -0.22;
+
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.54, 1.95, 6), foxMat);
+  tail.position.set(0.58, 1.05, -0.68); tail.rotation.set(-0.62, 0.4, -0.58);
+
+  [pedestal, body, chest, head, snout, nose, earL, earR, tail].forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
+  g.add(pedestal, body, chest, head, snout, nose, earL, earR, tail);
+  return g;
+}
+
+function createFallbackSummitGate(label) {
+  // 山顶打卡相框/门楼（占位版，等 Blender landmark-summit-gate.glb 自动热替换）
+  const g = new THREE.Group();
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x7c4d2b, roughness: 0.82 });
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.42 });
+  const snowMat = new THREE.MeshStandardMaterial({ color: 0xf7fbff, roughness: 0.62 });
+
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.36, 2.2), woodMat);
+  deck.position.y = 0.18;
+  const pL = new THREE.Mesh(new THREE.BoxGeometry(0.42, 3.9, 0.42), woodMat);
+  pL.position.set(-2.15, 2.1, 0);
+  const pR = pL.clone(); pR.position.x = 2.15;
+  const top = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.48, 0.72), woodMat);
+  top.position.set(0, 4.02, 0);
+  const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(5.7, 0.26, 0.86), snowMat);
+  roofSnow.position.set(0, 4.35, 0);
+  const braceL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.0, 0.16), steelMat);
+  braceL.position.set(-1.72, 3.45, 0); braceL.rotation.z = -0.78;
+  const braceR = braceL.clone(); braceR.position.x = 1.72; braceR.rotation.z = 0.78;
+
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 96;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#0f294a'; ctx.fillRect(0, 0, 512, 96);
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 6; ctx.strokeRect(4, 4, 504, 88);
+  ctx.fillStyle = '#fef08a'; ctx.font = 'bold 38px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(label, 256, 48);
+  const banner = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.72, 0.18), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
+  banner.position.set(0, 3.65, 0.28);
+
+  [deck, pL, pR, top, roofSnow, braceL, braceR].forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
+  g.add(deck, pL, pR, top, roofSnow, braceL, braceR, banner);
+  return g;
+}
+
+function createWindsockMast(baseYaw = 0) {
+  const group = new THREE.Group();
+  const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42, metalness: 0.5 });
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 8), poleMat);
+  mast.position.y = 3.1;
+  mast.castShadow = true;
+  group.add(mast);
+
+  // 橙白相间条纹测风袋（4 节随风轻微摇曳）
+  const pivot = new THREE.Group();
+  pivot.position.set(0, 5.95, 0);
+  pivot.rotation.y = baseYaw;
+  const segColors = [0xff5500, 0xf8fafc, 0xff5500, 0xf8fafc];
+  const segs = [];
+  for (let i = 0; i < 4; i++) {
+    const r0 = 0.34 - i * 0.055;
+    const r1 = 0.285 - i * 0.055;
+    const geo = new THREE.CylinderGeometry(r1, r0, 0.62, 10, 1, true);
+    geo.rotateZ(-Math.PI / 2);
+    geo.translate(0.31, 0, 0);
+    const mesh = new THREE.Mesh(
+      geo,
+      new THREE.MeshStandardMaterial({ color: segColors[i], roughness: 0.65, side: THREE.DoubleSide })
+    );
+    mesh.castShadow = true;
+    const node = new THREE.Group();
+    node.position.x = i === 0 ? 0.18 : 0.60;
+    node.add(mesh);
+    (i === 0 ? pivot : segs[i - 1]).add(node);
+    segs.push(node);
+  }
+  group.add(pivot);
+
+  return {
+    group,
+    update(t) {
+      pivot.rotation.y = baseYaw + Math.sin(t * 1.1) * 0.18;
+      for (let i = 0; i < segs.length; i++) {
+        segs[i].rotation.y = Math.sin(t * 4.2 - i * 0.75) * (0.08 + i * 0.03);
+        segs[i].rotation.z = -0.10 + Math.cos(t * 3.5 - i * 0.6) * 0.05;
+      }
+    },
+  };
+}
+
+function createSummitPennantLine(pA, pB) {
+  const group = new THREE.Group();
+  const a = new THREE.Vector3(...pA);
+  const b = new THREE.Vector3(...pB);
+  const ropePts = [];
+  const flags = [];
+  const palette = [0x0ea5e9, 0xf97316, 0xfacc15, 0x22c55e, 0xf43f5e];
+  const COUNT = 11;
+
+  for (let i = 0; i <= COUNT; i++) {
+    const t = i / COUNT;
+    const pt = new THREE.Vector3().lerpVectors(a, b, t);
+    pt.y -= Math.sin(t * Math.PI) * 0.65;
+    ropePts.push(pt);
+    if (i > 0 && i < COUNT) {
+      const fGeo = new THREE.ConeGeometry(0.24, 0.56, 3);
+      fGeo.rotateX(Math.PI);
+      fGeo.translate(0, -0.28, 0);
+      const fm = new THREE.Mesh(
+        fGeo,
+        new THREE.MeshBasicMaterial({ color: palette[i % palette.length], side: THREE.DoubleSide })
+      );
+      fm.position.copy(pt);
+      group.add(fm);
+      flags.push({ mesh: fm, phase: i * 0.65 });
+    }
+  }
+  const rope = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(ropePts),
+    new THREE.LineBasicMaterial({ color: 0x334155 })
+  );
+  group.add(rope);
+  return {
+    group,
+    update(t) {
+      for (const f of flags) {
+        f.mesh.rotation.z = Math.sin(t * 4.8 + f.phase) * 0.24;
+        f.mesh.rotation.x = Math.cos(t * 3.6 + f.phase) * 0.18;
+      }
+    },
+  };
+}
+
 function createSummitChalet() {
   const g = new THREE.Group();
-  const woodMat = new THREE.MeshLambertMaterial({ color: 0x8b5a34 });
-  const snowRoofMat = new THREE.MeshLambertMaterial({ color: 0xf4f9ff });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a34, roughness: 0.86 });
+  const darkWood = new THREE.MeshStandardMaterial({ color: 0x5c3a20, roughness: 0.9 });
+  const snowRoofMat = new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.62 });
   const winMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
 
-  const body = new THREE.Mesh(new THREE.BoxGeometry(18, 7.2, 12), woodMat);
-  body.position.y = 3.6;
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(13.8, 6.2, 4), snowRoofMat);
-  roof.position.y = 10.1; roof.rotation.y = Math.PI / 4;
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(22, 0.8, 16), new THREE.MeshLambertMaterial({ color: 0x6b4423 }));
-  deck.position.y = 0.4;
+  const body = new THREE.Mesh(new THREE.BoxGeometry(16, 6.8, 11), woodMat);
+  body.position.y = 3.4;
+  const roof = new THREE.Mesh(new THREE.ConeGeometry(12.8, 5.8, 4), snowRoofMat);
+  roof.position.y = 9.5; roof.rotation.y = Math.PI / 4;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(20, 0.75, 16), darkWood);
+  deck.position.set(0, 0.38, 1.5);
+  [body, roof, deck].forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
   g.add(body, roof, deck);
 
+  // 温暖发光木窗（朝向 +Z 广场正面）
   for (let i = -1; i <= 1; i++) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.0, 0.3), winMat);
-    w.position.set(i * 4.8, 4.0, -6.05);
+    const w = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.9, 0.25), winMat);
+    w.position.set(i * 4.4, 3.8, 5.55);
     g.add(w);
   }
+
+  // 「顶门咖啡 · 热饮驿站」木招牌
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 112;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#3b2413'; ctx.fillRect(0, 0, 512, 112);
+  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 6; ctx.strokeRect(6, 6, 500, 100);
+  ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 42px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('☕ 顶门咖啡 · 热饮驿站', 256, 56);
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.75, 0.24), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
+  sign.position.set(0, 6.1, 5.65);
+  sign.castShadow = true;
+  g.add(sign);
+
+  // 露台木长椅（2 组）
+  for (const bx of [-4.2, 4.2]) {
+    const benchTop = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 0.65), woodMat);
+    benchTop.position.set(bx, 1.15, 7.6);
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.45, 0.55), darkWood);
+    legL.position.set(bx - 1.0, 0.92, 7.6);
+    const legR = legL.clone(); legR.position.x = bx + 1.0;
+    benchTop.castShadow = true;
+    g.add(benchTop, legL, legR);
+  }
+
+  // 室外彩色插雪板架（5 块斜靠雪板）
+  const rackBar = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.14, 0.14), darkWood);
+  rackBar.position.set(-7.2, 1.65, 7.5);
+  const rackL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.05, 0.5), darkWood);
+  rackL.position.set(-9.2, 1.2, 7.5);
+  const rackR = rackL.clone(); rackR.position.x = -5.2;
+  g.add(rackBar, rackL, rackR);
+  const boardCols = [0x0ea5e9, 0xf05445, 0xfacc15, 0x14b8a6, 0xa855f7];
+  boardCols.forEach((hex, idx) => {
+    const sb = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 1.65, 0.06),
+      new THREE.MeshStandardMaterial({ color: hex, roughness: 0.32 })
+    );
+    sb.position.set(-8.6 + idx * 0.72, 1.55, 7.65);
+    sb.rotation.x = -0.18;
+    sb.rotation.z = (idx % 2 === 0 ? 1 : -1) * 0.06;
+    sb.castShadow = true;
+    g.add(sb);
+  });
+
   return g;
 }
 

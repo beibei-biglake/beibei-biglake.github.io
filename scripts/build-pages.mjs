@@ -21,7 +21,10 @@ for (const item of ITEMS) {
     console.error(`构建失败：缺少 ${item}`);
     process.exit(1);
   }
-  cpSync(src, path.join(OUT, item), { recursive: true });
+  cpSync(src, path.join(OUT, item), {
+    recursive: true,
+    filter: (p) => !/[\\/]sim[\\/]models[\\/]src([\\/]|$)/.test(p),
+  });
 }
 
 // 避免 Pages 把 .git 等无关内容扫进去；同时生成一个占位 404 页

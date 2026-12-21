@@ -785,7 +785,7 @@ async function init() {
   // 自动化全量验收探针
   window.__BEIDAHU_SIM__ = {
     getStatus: () => ({
-      version: '0.4.0',
+      version: '0.4.5',
       dataVersion: world.manifest.version,
       state,
       quality: QUALITY_TIERS[qualityIdx].id,
@@ -805,6 +805,26 @@ async function init() {
       triangles: renderer.info.render.triangles,
       pos: [Math.round(phys.pos.x), Math.round(phys.pos.y), Math.round(phys.pos.z)],
     }),
+    inspectSummit: () => {
+      touchMode = 'off';
+      launchDrop('d14-qingyun', null, true);
+      state = 'inspect';
+      ui.touchLayer.hidden = true;
+      const sp = world.summitPlaza;
+      if (sp) {
+        updateSunFollow(sp.x + sp.dx * 14, sp.y, sp.z + sp.dz * 14);
+        const camX = sp.x - sp.dx * 13 - sp.rx * 3;
+        const camZ = sp.z - sp.dz * 13 - sp.rz * 3;
+        const camY = world.getHeight(camX, camZ) + 4.8;
+        camera.position.set(camX, camY, camZ);
+        camera.lookAt(sp.x + sp.dx * 15 + sp.rx * 5, sp.y + 3.0, sp.z + sp.dz * 15 + sp.rz * 5);
+        sceneAnim.updateAnimated(0.016, 1.2, false);
+        updateHud();
+        minimap.drawMini(phys, ghost);
+        renderer.render(scene, camera);
+      }
+      return true;
+    },
     openSwitcher: () => {
       openSwitcher();
       renderer.render(scene, camera);
