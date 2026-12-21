@@ -590,7 +590,17 @@ export class DualCameraRig {
     this.curLook = new THREE.Vector3();
     this.curRoll = 0;
     this.curSide = 0;
+    this.shakeTimer = 0;
+    this.shakeDuration = 0.18;
+    this.shakeIntensity = 0;
+    this.time = 0;
     this.initialized = false;
+  }
+
+  triggerShake(intensity = 0.7, duration = 0.18) {
+    this.shakeIntensity = Math.max(this.shakeIntensity, intensity);
+    this.shakeDuration = Math.max(0.1, duration);
+    this.shakeTimer = Math.max(this.shakeTimer, duration);
   }
 
   toggleMode() {
@@ -678,6 +688,21 @@ export class DualCameraRig {
     this.camera.position.copy(this.curPos);
     this.camera.lookAt(this.curLook);
 
+    // V0.85 高速实拍轻微雪面微颠簸 + 擦网/撞网短暂镜头震动反馈（0.16–0.26s）
+    this.time += dt;
+    if (this.mode === 'chase' && phys.grounded && phys.speed > 9) {
+      const microAmp = Math.min(1, (phys.speed - 9) / 16) * 0.012;
+      this.camera.position.y += Math.sin(this.time * 23.0) * microAmp;
+      this.camera.position.x += Math.cos(this.time * 17.5) * microAmp * 0.6;
+    }
+    if (this.shakeTimer > 0) {
+      this.shakeTimer = Math.max(0, this.shakeTimer - dt);
+      const env = (this.shakeTimer / this.shakeDuration) * this.shakeIntensity;
+      this.camera.position.x += Math.sin(this.time * 68.0) * 0.16 * env;
+      this.camera.position.y += Math.cos(this.time * 54.0) * 0.12 * env;
+      if (this.shakeTimer <= 0) this.shakeIntensity = 0;
+    }
+
     const targetRoll = this.mode === 'chase' ? -phys.leanAngle * 0.095 : 0;
     this.curRoll += (targetRoll - this.curRoll) * Math.min(1, dt * 6.5);
     if (Math.abs(this.curRoll) > 0.0005) {
@@ -722,9 +747,44 @@ export class ProceduralSkiAudio {
       };
       const snow = makeChannel('bandpass', 1400, 1.2);
       const wind = makeChannel('lowpass', 420, 0.7);
+      this.noiseBuf = noiseBuf;
       this.snowFilter = snow.filter; this.snowGain = snow.gain;
       this.windFilter = wind.filter; this.windGain = wind.gain;
     } catch { this.ctx = null; }
+  }
+
+  /**
+   * V0.85 擦网尼龙声 / 兜网沉闷阻尼声 / 擦树抖雪声合成
+   */
+  triggerCollision(kind = 'net-graze', intensity = 0.7) {
+    if (!this.ctx || this.muted || !this.noiseBuf || this.ctx.state === 'suspended') return;
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+      const dur = kind === 'net-catch' || kind === 'tree-crash' ? 0.34 : 0.20;
+      const amp = Math.min(0.32, (kind === 'net-catch' ? 0.28 : 0.19) * Math.max(0.35, intensity));
+
+      if (kind === 'net-graze') {
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(720, now);
+        filter.frequency.exponentialRampToValueAtTime(320, now + dur);
+        filter.Q.value = 1.6;
+      } else {
+        filter.type = 'lowpass';
+        filter.frequency.setValueAtTime(360, now);
+        filter.frequency.exponentialRampToValueAtTime(110, now + dur);
+        filter.Q.value = 1.1;
+      }
+
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.linearRampToValueAtTime(amp, now + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      src.connect(filter).connect(gain).connect(this.ctx.destination);
+      src.start(now, Math.random() * 0.8, dur + 0.03);
+    } catch {}
   }
 
   toggleMute() {

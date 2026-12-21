@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <title>北大湖 3D 模拟滑雪 · 电影近景与空间 AR 导览版 (V0.8)</title>
-  <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.8：3D 空间 AR 悬浮雪道标、电影感近低机位、二阶弹簧丝滑动作引擎、4K Cycles 光追群山与 18km 全景山脉。" />
+  <title>北大湖 3D 模拟滑雪 · 东北实景与双模式选点版 (V0.85)</title>
+  <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.85：70% 东北白桦混交林、鲜红大吊厢与 7 大索道出站口、丝滑护网碰撞反馈、索道/雪道双模式选点看板与 37 骨高精主角。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -17,9 +17,9 @@
   <!-- 加载遮罩 -->
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-card">
-      <div class="loading-badge">BEIDAHU 3D SIM · V0.8</div>
-      <h1>正在铺设北大湖高精雪山与光影…</h1>
-      <p id="loading-status">加载 2049 高精地形、Cycles 4K 光追群山、18km 外围山脉与 Blender 精模…</p>
+      <div class="loading-badge">BEIDAHU 3D SIM · V0.85</div>
+      <h1>正在铺设北大湖东北实景雪山…</h1>
+      <p id="loading-status">加载 2049 高精地形、4K 暖灰褐冬林、东北白桦混交林、索道站房与 37 骨主角…</p>
       <div class="loading-bar"><div class="loading-bar__fill" id="loading-fill"></div></div>
       <p class="loading-sub" id="loading-meta">1:1 真实高程 · 全山沙盘空降 · 零外链纯静态</p>
     </div>
@@ -29,16 +29,17 @@
   <div class="sandbox-ui" id="sandbox-ui" hidden>
     <div class="sandbox-topbar">
       <div class="sandbox-brand">
-        <span class="chip chip--ice">V0.8 AR空间标</span>
+        <span class="chip chip--ice">V0.85 东北实景</span>
         <div>
           <strong>北大湖 1:1 真实全山 3D 模拟</strong>
-          <span>拖拽 360° 旋转 · 滚轮/双指缩放 · 点击任意定位针空降开滑</span>
+          <span>支持「索道出口出发」与「按雪道出发」 · 拖拽 360° 旋转全山沙盘</span>
         </div>
       </div>
 
       <div class="sandbox-tabs" id="sandbox-tabs">
-        <button type="button" class="sb-tab is-active" data-tab="free">🏔 自由空降 (12)</button>
-        <button type="button" class="sb-tab" data-tab="missions">🧭 跨道认路任务 (4)</button>
+        <button type="button" class="sb-tab is-active" data-tab="lifts">🚡 索道出口 (7)</button>
+        <button type="button" class="sb-tab" data-tab="free">🎿 按雪道 (12)</button>
+        <button type="button" class="sb-tab" data-tab="missions">🧭 认路任务 (4)</button>
       </div>
 
       <div class="sandbox-controls">
@@ -49,15 +50,22 @@
       </div>
     </div>
 
-    <!-- 右侧空降信息卡片 / 4条跨道认路任务卡 -->
-    <aside class="sandbox-panel" id="sandbox-panel">
-      <!-- 自由选点详情卡 -->
-      <div id="sb-free-view">
+    <!-- 右侧极简清晰双模式选点看板：索道出口 / 按雪道 / 认路任务 -->
+    <aside class="sandbox-panel sandbox-panel--clean" id="sandbox-panel">
+      <!-- Tab 1: 索道出口出发（默认） -->
+      <div id="sb-lifts-view">
+        <div class="panel-box__title">选 1 座主力索道上站 · 直接从站房 4.8m 出口推板出发</div>
+        <div class="lift-exit-list" id="sb-lift-list"></div>
+        <button type="button" class="btn btn--primary btn--lg sb-drop-btn" id="btn-sb-lift-drop">🚡 从所选索道出口出发</button>
+      </div>
+
+      <!-- Tab 2: 按雪道出发 -->
+      <div id="sb-free-view" hidden>
         <div class="sb-card-head">
           <span class="chip chip--ice" id="sb-card-diff">中级蓝道</span>
           <span class="sb-card-pb" id="sb-card-pb" hidden>👻 PB --</span>
         </div>
-        <h2 id="sb-card-title">D14 青云大道</h2>
+        <h2 id="sb-card-title">D14-青云大道</h2>
         <p class="sb-card-desc" id="sb-card-desc"></p>
         <div class="sb-card-meta">
           <div><span>长度 / 落差</span><strong id="sb-card-len">--</strong></div>
@@ -68,7 +76,7 @@
         <button type="button" class="btn btn--primary btn--lg sb-drop-btn" id="btn-sb-drop">🎿 空降开滑</button>
       </div>
 
-      <!-- 4条跨道认路任务卡 -->
+      <!-- Tab 3: 4条跨道认路任务卡 -->
       <div id="sb-missions-view" hidden>
         <div class="panel-box__title">选 1 条跨道认路任务（3D 山体同步高亮路线）</div>
         <div class="mission-list" id="sb-mission-list"></div>
@@ -123,7 +131,7 @@
         <div class="tw-center-top">
           <span class="tw-dot tw-dot--blue" id="hud-hero-shape"></span>
           <span class="tw-code" id="hud-hero-code">D14</span>
-          <span class="tw-sep" id="hud-hero-sep">·</span>
+          <span class="tw-sep" id="hud-hero-sep">-</span>
           <strong class="tw-title" id="hud-hero-name">青云大道</strong>
         </div>
         <div class="tw-center-sub" id="hud-hero-meta">中级蓝道 · 实时坡度 14° · 往奥体中心(G索下站)</div>
@@ -166,6 +174,7 @@
         <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板">🏂 单板</button>
         <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">↺ 回岔口</button>
         <button class="tool-btn" id="btn-wing-pin" type="button" title="开关 3D 空间 AR 雪道悬浮标">📍 AR标: 开</button>
+        <button class="tool-btn" id="btn-npc-toggle" type="button" title="开关雪道 NPC 雪友群">👥 雪友: 开</button>
         <button class="tool-btn" id="btn-map" type="button" title="全山平面拓扑图 [M]">🗺 平面图</button>
         <button class="tool-btn" id="btn-quality" type="button" title="切换极致/高/中/省电话质">极致</button>
         <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [T]">⬆ 重开</button>
@@ -243,21 +252,30 @@
     </div>
   </div>
 
-  <!-- V0.4 滑行中途「重选雪道」快速暂停浮层（快捷键 L / Esc） -->
+  <!-- V0.85 重构极简清晰双模式选点看板（快捷键 L / Esc）：索道出口出发 vs 按雪道出发 -->
   <div class="switcher-overlay" id="switcher-overlay" hidden>
-    <div class="switcher-card">
+    <div class="switcher-card switcher-card--v085">
       <div class="switcher-head">
         <div>
-          <span class="chip chip--ice">已暂停滑行 · 快捷键 L / Esc</span>
-          <h2>🔀 重选雪道 · 瞬间空降起点</h2>
-          <p class="switcher-sub">滑到一半想换道？点下方任意精修雪道或粉雪/公园区立刻切换重开。</p>
+          <span class="chip chip--ice">已暂停 · 快捷键 L / Esc</span>
+          <h2>🔀 选择出发点 · 索道出口 / 雪道直达</h2>
+          <p class="switcher-sub">全局统一「编号-道名」规范，点选任意索道出口或雪道即可瞬间空降开滑。</p>
         </div>
         <button class="btn btn--ghost btn--sm" id="btn-sw-close" type="button">✕ 继续滑行</button>
       </div>
-      <div class="switcher-grid" id="switcher-grid"></div>
+      <div class="sw-mode-tabs" id="sw-mode-tabs">
+        <button type="button" class="sw-tab is-active" data-swtab="lifts">🚡 索道出口出发 (7)</button>
+        <button type="button" class="sw-tab" data-swtab="trails">🎿 按雪道出发 (12)</button>
+      </div>
+      <div class="switcher-body" id="switcher-lifts-body">
+        <div class="sw-lift-grid" id="switcher-lift-grid"></div>
+      </div>
+      <div class="switcher-body" id="switcher-trails-body" hidden>
+        <div class="sw-grouped-list" id="switcher-grid"></div>
+      </div>
       <div class="switcher-foot">
         <button class="btn btn--primary" id="btn-sw-resume" type="button">▶ 继续当前滑行 [Esc]</button>
-        <button class="btn btn--ghost" id="btn-sw-restart" type="button">↺ 重开当前雪道 [T]</button>
+        <button class="btn btn--ghost" id="btn-sw-restart" type="button">↺ 重开当前路线 [T]</button>
         <button class="btn btn--ghost" id="btn-sw-sandbox" type="button">🏔 切回全山 3D 沙盘</button>
       </div>
     </div>

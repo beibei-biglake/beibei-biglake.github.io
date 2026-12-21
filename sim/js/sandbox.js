@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
+import { formatTrailInfo } from './trail-format.js';
 
 /**
  * V0.3 全山 3D 可旋转缩微沙盘选点模式：
@@ -128,15 +129,16 @@ export class MountainSandbox {
       this.pinItems.push({ el, pos: new THREE.Vector3(b.x, b.y + 42, b.z), kind: 'base' });
     }
 
-    // 3. 可点击空降点（10 条核心精修道 + 奥体地形公园 + 大顶子山树林粉雪区 = 12 个空降点）
+    // 3. 可点击空降点（全部统一采用「编号-道名」格式，如 D14-青云大道 / E14-星光大道 / C1-阳光大道）
     for (const tr of featuredTrails) {
       const p0 = tr.points[0];
+      const info = formatTrailInfo(tr, false);
       const el = document.createElement('button');
       el.type = 'button';
       const tone = tr.isPark ? 'park' : tr.difficulty;
       el.className = `sb-pin sb-pin--${tone}`;
       el.dataset.id = tr.id;
-      el.innerHTML = `<span class="sb-pin__dot"></span><span>${tr.isPark ? '⚡ 地形公园' : tr.code || tr.name}</span>`;
+      el.innerHTML = `<span class="sb-pin__dot"></span><span>${info.display}</span>`;
       el.addEventListener('click', (e) => {
         e.stopPropagation();
         this.selectDropPoint(tr.id);
@@ -150,7 +152,7 @@ export class MountainSandbox {
         meta: {
           id: tr.id,
           kind: tr.isPark ? 'park' : 'trail',
-          title: tr.name,
+          title: info.display,
           difficulty: tr.isPark ? 'park' : tr.difficulty,
           lengthM: tr.lengthM,
           verticalDrop: tr.verticalDrop,

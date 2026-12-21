@@ -3,11 +3,18 @@
   "riderSki": "rider-ski.glb",
   "pine1": "pine-1.glb",
   "pine2": "pine-2.glb",
+  "birch1": "birch-1.glb",
+  "birch2": "birch-2.glb",
+  "deciduous1": "deciduous-1.glb",
   "liftTower": "lift-tower.glb",
   "liftCabin": "lift-cabin.glb",
+  "liftStation": "lift-station.glb",
+  "propSnowgun": "prop-snowgun.glb",
+  "propGroomer": "prop-groomer.glb",
   "landmarkFox": "landmark-fox.glb",
   "landmarkSummitGate": "landmark-summit-gate.glb",
   "landmarkChalet": "landmark-chalet.glb",
   "landmarkLodge": "landmark-lodge.glb",
+  "landmarkQingyunStone": "landmark-qingyun-stone.glb",
   "distantMountains": "distant-mountains.glb"
 }

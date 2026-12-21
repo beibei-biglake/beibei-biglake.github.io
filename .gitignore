@@ -29,5 +29,8 @@ sim/models/src/terrain-ultra/*.png
 sim/models/src/terrain-ultra/*.webp
 sim/models/src/terrain-ultra/*.glb
 sim/models/src/v08-hero/*.glb
+sim/models/src/v085-realism/*.glb
+sim/models/src/v085-realism/*.webp
+sim/models/src/v085-realism/work/
 sim/models/src/terrain-ultra/work/
 sim/models/src/**/__pycache__/

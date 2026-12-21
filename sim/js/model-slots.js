@@ -2,9 +2,12 @@ import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 
 /**
- * V0.4.5 精模插槽加载器（纯静态自托管 GLTFLoader，零外链 CDN）
- * 通过读取 sim/models/slots.json 按需加载 Blender 产出的轻量化 GLB 精模，
- * 未配置槽位静默跳过（零 404 网络报错），平滑降级到优化版程序化低模。
+ * V0.85 全 Blender 精模加载器（18 套纯静态 GLB，零外链 CDN，无需 Draco）
+ * 严格遵循资产原点约定：
+ * - 树木（birch/deciduous）保留树干根部原点 (0,0,0)，不按树冠包围盒平移
+ * - 站房（lift-station）/ 石碑（landmark-qingyun-stone）/ 吊厢（lift-cabin）/ 道具保留原始毫米级局部坐标系
+ * - 绑骨主角保留 37 骨 SkinnedMesh 绑定矩阵与 board_root=(0,0,0)
+ * - 18km 外围群山环按世界绝对坐标直载
  */
 
 const loader = new GLTFLoader();
@@ -19,9 +22,6 @@ async function tryLoadGlb(url) {
   }
 }
 
-/**
- * 将加载的 GLB 场景按包围盒归一化到指定高度，底部居中对齐 y = baseY，并统一开启阴影投射
- */
 export function normalizeGlbScene(root, targetHeight, baseY = 0) {
   const wrapper = new THREE.Group();
   root.updateMatrixWorld(true);
@@ -48,9 +48,6 @@ export function normalizeGlbScene(root, targetHeight, baseY = 0) {
   return wrapper;
 }
 
-/**
- * 从 GLB 中提取全部 Mesh 的几何体与材质（用于全山雾凇松树 / 索道塔架 / 吊厢 InstancedMesh 实例化复用）
- */
 export function extractInstancedParts(root, targetHeight) {
   const norm = normalizeGlbScene(root, targetHeight, 0);
   norm.updateMatrixWorld(true);
@@ -66,8 +63,45 @@ export function extractInstancedParts(root, targetHeight) {
 }
 
 /**
- * 专门预处理绑骨滑手 GLB（保留 board_root 原点 y=0 与 1.72m 原始标尺，绝不破坏 SkinnedMesh 蒙皮与骨骼层级）
+ * 保留原始 Blender 原点 (0,0,0) 与真实米制尺度的场景预处理（用于站房/压雪车/青云石碑等精确定位地标）
  */
+function prepareOriginPreservedScene(root) {
+  root.updateMatrixWorld(true);
+  root.traverse((obj) => {
+    if (obj.isMesh) {
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      if (obj.geometry?.attributes?.color && obj.material) {
+        obj.material.vertexColors = true;
+        obj.material.color?.setHex(0xffffff);
+      }
+    }
+  });
+  const wrapper = new THREE.Group();
+  wrapper.add(root);
+  return wrapper;
+}
+
+/**
+ * 保留原始树干根部原点 (0,0,0) 与精确尺寸提取 InstancedMesh 几何体（用于白桦/蒙古栎/红吊厢/造雪炮）
+ */
+function extractOriginPreservedParts(root) {
+  root.updateMatrixWorld(true);
+  const parts = [];
+  root.traverse((obj) => {
+    if (obj.isMesh && obj.geometry) {
+      const geo = obj.geometry.clone();
+      geo.applyMatrix4(obj.matrixWorld);
+      if (geo.attributes?.color && obj.material) {
+        obj.material.vertexColors = true;
+        obj.material.color?.setHex(0xffffff);
+      }
+      parts.push({ geometry: geo, material: obj.material });
+    }
+  });
+  return parts.length ? parts : null;
+}
+
 function prepareRiggedRiderScene(root, targetHeight = 1.72) {
   let hasSkinned = false;
   root.traverse((obj) => {
@@ -75,14 +109,13 @@ function prepareRiggedRiderScene(root, targetHeight = 1.72) {
     if (obj.isMesh) {
       obj.castShadow = true;
       obj.receiveShadow = true;
-      obj.frustumCulled = false; // 防止骨骼动画变形后被包围盒误裁剪
+      obj.frustumCulled = false;
       if (obj.geometry?.attributes?.color && obj.material) {
         obj.material.vertexColors = true;
       }
     }
   });
   if (hasSkinned) {
-    // 绑骨模型已在 Blender 精确归一化至 1.72m 且 board_root=(0,0,0)，直接包裹防破坏绑定矩阵
     const wrapper = new THREE.Group();
     wrapper.add(root);
     return wrapper;
@@ -90,9 +123,6 @@ function prepareRiggedRiderScene(root, targetHeight = 1.72) {
   return normalizeGlbScene(root, targetHeight, 0.0);
 }
 
-/**
- * 预处理 18km 360° 外围真实群山环（严格按绝对坐标放于世界原点，勿缩放/归零，平滑法线 + 顶点色）
- */
 function prepareDistantMountainsScene(root) {
   root.traverse((obj) => {
     if (obj.isMesh && obj.geometry) {
@@ -112,9 +142,6 @@ function prepareDistantMountainsScene(root) {
   return root;
 }
 
-/**
- * 读取 sim/models/slots.json 并行加载已启用的 Blender GLB 精模与骨骼姿态规范
- */
 export async function loadOptionalModelSlots(basePath = './models') {
   let manifest = {};
   let rigSpec = null;
@@ -129,59 +156,51 @@ export async function loadOptionalModelSlots(basePath = './models') {
   }
 
   const resolveUrl = (file) => (typeof file === 'string' && file.trim() ? `${basePath}/${file.trim()}` : null);
+  const keys = [
+    'riderSnowboard',
+    'riderSki',
+    'pine1',
+    'pine2',
+    'birch1',
+    'birch2',
+    'deciduous1',
+    'liftTower',
+    'liftCabin',
+    'liftStation',
+    'propSnowgun',
+    'propGroomer',
+    'landmarkFox',
+    'landmarkSummitGate',
+    'landmarkChalet',
+    'landmarkLodge',
+    'landmarkQingyunStone',
+    'distantMountains',
+  ];
 
-  const [
-    riderSnowboard,
-    riderSki,
-    pine1,
-    pine2,
-    liftTower,
-    liftCabin,
-    landmarkFox,
-    landmarkSummitGate,
-    landmarkChalet,
-    landmarkLodge,
-    distantMountains,
-  ] = await Promise.all([
-    tryLoadGlb(resolveUrl(manifest.riderSnowboard)),
-    tryLoadGlb(resolveUrl(manifest.riderSki)),
-    tryLoadGlb(resolveUrl(manifest.pine1)),
-    tryLoadGlb(resolveUrl(manifest.pine2)),
-    tryLoadGlb(resolveUrl(manifest.liftTower)),
-    tryLoadGlb(resolveUrl(manifest.liftCabin)),
-    tryLoadGlb(resolveUrl(manifest.landmarkFox)),
-    tryLoadGlb(resolveUrl(manifest.landmarkSummitGate)),
-    tryLoadGlb(resolveUrl(manifest.landmarkChalet)),
-    tryLoadGlb(resolveUrl(manifest.landmarkLodge)),
-    tryLoadGlb(resolveUrl(manifest.distantMountains)),
-  ]);
-
-  const loadedNames = [];
-  if (riderSnowboard) loadedNames.push(manifest.riderSnowboard);
-  if (riderSki) loadedNames.push(manifest.riderSki);
-  if (pine1) loadedNames.push(manifest.pine1);
-  if (pine2) loadedNames.push(manifest.pine2);
-  if (liftTower) loadedNames.push(manifest.liftTower);
-  if (liftCabin) loadedNames.push(manifest.liftCabin);
-  if (landmarkFox) loadedNames.push(manifest.landmarkFox);
-  if (landmarkSummitGate) loadedNames.push(manifest.landmarkSummitGate);
-  if (landmarkChalet) loadedNames.push(manifest.landmarkChalet);
-  if (landmarkLodge) loadedNames.push(manifest.landmarkLodge);
-  if (distantMountains) loadedNames.push(manifest.distantMountains);
+  const loaded = await Promise.all(keys.map((k) => tryLoadGlb(resolveUrl(manifest[k]))));
+  const raw = Object.fromEntries(keys.map((k, i) => [k, loaded[i]]));
+  const loadedNames = keys.filter((k) => Boolean(raw[k])).map((k) => manifest[k]);
 
   return {
     loadedNames,
     rigSpec,
-    riderSnowboard: riderSnowboard ? prepareRiggedRiderScene(riderSnowboard, 1.72) : null,
-    riderSki: riderSki ? prepareRiggedRiderScene(riderSki, 1.72) : null,
-    pine1Parts: pine1 ? extractInstancedParts(pine1, 16.5) : null,
-    pine2Parts: pine2 ? extractInstancedParts(pine2, 18.5) : null,
-    liftTowerParts: liftTower ? extractInstancedParts(liftTower, 16.0) : null,
-    liftCabinParts: liftCabin ? extractInstancedParts(liftCabin, 3.2) : null,
-    landmarkFox: landmarkFox ? normalizeGlbScene(landmarkFox, 3.6, 0) : null,
-    landmarkSummitGate: landmarkSummitGate ? normalizeGlbScene(landmarkSummitGate, 4.2, 0) : null,
-    landmarkChalet: landmarkChalet ? normalizeGlbScene(landmarkChalet, 6.8, 0) : null,
-    landmarkLodge: landmarkLodge ? normalizeGlbScene(landmarkLodge, 9.5, 0) : null,
-    distantMountains: distantMountains ? prepareDistantMountainsScene(distantMountains) : null,
+    riderSnowboard: raw.riderSnowboard ? prepareRiggedRiderScene(raw.riderSnowboard, 1.72) : null,
+    riderSki: raw.riderSki ? prepareRiggedRiderScene(raw.riderSki, 1.72) : null,
+    pine1Parts: raw.pine1 ? extractInstancedParts(raw.pine1, 16.5) : null,
+    pine2Parts: raw.pine2 ? extractInstancedParts(raw.pine2, 18.5) : null,
+    birch1Parts: raw.birch1 ? extractOriginPreservedParts(raw.birch1) : null,
+    birch2Parts: raw.birch2 ? extractOriginPreservedParts(raw.birch2) : null,
+    deciduous1Parts: raw.deciduous1 ? extractOriginPreservedParts(raw.deciduous1) : null,
+    liftTowerParts: raw.liftTower ? extractInstancedParts(raw.liftTower, 16.0) : null,
+    liftCabinParts: raw.liftCabin ? extractOriginPreservedParts(raw.liftCabin) : null,
+    liftStation: raw.liftStation ? prepareOriginPreservedScene(raw.liftStation) : null,
+    propSnowgunParts: raw.propSnowgun ? extractOriginPreservedParts(raw.propSnowgun) : null,
+    propGroomer: raw.propGroomer ? prepareOriginPreservedScene(raw.propGroomer) : null,
+    landmarkFox: raw.landmarkFox ? normalizeGlbScene(raw.landmarkFox, 3.6, 0) : null,
+    landmarkSummitGate: raw.landmarkSummitGate ? normalizeGlbScene(raw.landmarkSummitGate, 4.2, 0) : null,
+    landmarkChalet: raw.landmarkChalet ? normalizeGlbScene(raw.landmarkChalet, 6.8, 0) : null,
+    landmarkLodge: raw.landmarkLodge ? normalizeGlbScene(raw.landmarkLodge, 9.5, 0) : null,
+    landmarkQingyunStone: raw.landmarkQingyunStone ? prepareOriginPreservedScene(raw.landmarkQingyunStone) : null,
+    distantMountains: raw.distantMountains ? prepareDistantMountainsScene(raw.distantMountains) : null,
   };
 }

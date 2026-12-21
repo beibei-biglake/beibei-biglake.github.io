@@ -40,20 +40,19 @@ function createCorduroyTextures() {
   dctx.fillStyle = '#ffffff';
   dctx.fillRect(0, 0, size, size);
 
-  // V0.4.1 细腻清晨机压「面条雪」纹理：高频细梳齿 + 柔和暖白明度，消除粗条“瓦楞板感”
+  // V0.85 真实白天被滑过的北大湖压雪道面：将规则压雪条纹收柔 ~40%，叠加自然交错刻滑雪痕与细碎雪粒凹凸
   const imgDiff = dctx.createImageData(size, size);
   const dd = imgDiff.data;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const fx = x / size;
-      // 20 道细密压雪梳齿 + 极轻柔压雪板宽带过渡
+      const fy = y / size;
       const rib = Math.sin(fx * Math.PI * 2 * 20);
-      const broad = Math.sin(fx * Math.PI * 2 * 2) * 0.16;
-      const seam = Math.pow(Math.max(0, -Math.cos(fx * Math.PI * 2)), 24) * 0.18;
-      const shade = Math.max(0, Math.min(1, 0.62 + rib * 0.24 + broad - seam));
-      // 整体高明度纯白微暖，暗槽轻淡冰蓝，拉开清晨面条雪层次
-      const r = Math.round(230 + shade * 25);
-      const g = Math.round(239 + shade * 16);
+      const broad = Math.sin(fx * Math.PI * 2 * 2) * 0.10;
+      const chopped = Math.sin(fx * 37 + fy * 19) * Math.cos(fx * 23 - fy * 31) * 0.14;
+      const shade = Math.max(0, Math.min(1, 0.66 + rib * 0.14 + broad + chopped));
+      const r = Math.round(234 + shade * 21);
+      const g = Math.round(241 + shade * 14);
       const b = Math.round(248 + shade * 7);
       const idx = (y * size + x) * 4;
       dd[idx] = r; dd[idx + 1] = g; dd[idx + 2] = b; dd[idx + 3] = 255;
@@ -63,8 +62,20 @@ function createCorduroyTextures() {
 
   let s = 918273;
   const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 5200; i++) {
-    dctx.fillStyle = rnd() > 0.42 ? 'rgba(255,255,255,0.55)' : 'rgba(205,224,242,0.16)';
+  // 叠加自然交错的白天雪友刻滑弧线，打破完美人造网格感
+  dctx.lineCap = 'round';
+  for (let t = 0; t < 28; t++) {
+    const sx0 = rnd() * size;
+    const ctrlShift = (rnd() - 0.5) * 90;
+    dctx.strokeStyle = t % 2 === 0 ? 'rgba(182, 206, 230, 0.22)' : 'rgba(255, 255, 255, 0.42)';
+    dctx.lineWidth = 1.6 + rnd() * 2.8;
+    dctx.beginPath();
+    dctx.moveTo(sx0, 0);
+    dctx.bezierCurveTo(sx0 + ctrlShift, size * 0.33, sx0 - ctrlShift, size * 0.66, sx0 + (rnd() - 0.5) * 45, size);
+    dctx.stroke();
+  }
+  for (let i = 0; i < 6400; i++) {
+    dctx.fillStyle = rnd() > 0.42 ? 'rgba(255,255,255,0.52)' : 'rgba(196,216,236,0.18)';
     dctx.fillRect(rnd() * size, rnd() * size, 2, 2);
   }
 
@@ -76,13 +87,13 @@ function createCorduroyTextures() {
   const data = imgData.data;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // 细腻柔和平滑的压雪梳齿法线（20 道细棱，振幅柔和防远距摩尔纹）
-      const groove = Math.cos((x / size) * Math.PI * 2 * 20) * 0.36;
-      const fineN = Math.cos((x / size) * Math.PI * 2 * 40) * 0.08;
-      const microY = Math.sin((y / size) * Math.PI * 2 * 20 + x * 0.04) * 0.03;
-      const nx = Math.max(-0.55, Math.min(0.55, groove + fineN));
-      const ny = microY;
-      const nz = Math.sqrt(Math.max(0.4, 1 - nx * nx - ny * ny));
+      // 柔和约 40% 的压雪细棱 + 自然碎雪微凹凸法线
+      const groove = Math.cos((x / size) * Math.PI * 2 * 20) * 0.22;
+      const choppedX = Math.cos((x / size) * 43 + (y / size) * 29) * 0.11;
+      const choppedY = Math.sin((y / size) * 37 - (x / size) * 23) * 0.08;
+      const nx = Math.max(-0.45, Math.min(0.45, groove + choppedX));
+      const ny = choppedY;
+      const nz = Math.sqrt(Math.max(0.5, 1 - nx * nx - ny * ny));
       const idx = (y * size + x) * 4;
       data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
       data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
@@ -114,9 +125,9 @@ export function buildHighResTrailMeshes(scene, world) {
   const trailMat = new THREE.MeshStandardMaterial({
     map: diffTex,
     normalMap: normTex,
-    normalScale: new THREE.Vector2(0.64, 0.64),
+    normalScale: new THREE.Vector2(0.40, 0.40),
     vertexColors: true,
-    roughness: 0.56,
+    roughness: 0.62,
     metalness: 0.01,
     polygonOffset: true,
     polygonOffsetFactor: -3,
@@ -255,19 +266,19 @@ function createBNetTexture() {
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, w, h);
 
-  // V0.4.5 高透光菱形编织尼龙安全网（彻底去掉不透明橙色底膜，保证网孔清透可见远山雪林！）
+  // V0.85 北大湖实拍同款鲜亮正红高密菱形编织防护网（高辨识度又清透不闷）
   const topBand = 38;
   const botSkirt = h - 54;
-  const step = 32;
+  const step = 24;
 
   ctx.save();
   ctx.beginPath();
   ctx.rect(0, topBand, w, botSkirt - topBand + 24);
   ctx.clip();
 
-  // 细密橙红菱形尼龙编织丝
-  ctx.strokeStyle = 'rgba(236, 66, 18, 0.94)';
-  ctx.lineWidth = 5.2;
+  // 高密鲜亮正红尼龙编织丝
+  ctx.strokeStyle = 'rgba(224, 24, 34, 0.95)';
+  ctx.lineWidth = 4.6;
   for (let x = -h; x < w + h; x += step) {
     ctx.beginPath();
     ctx.moveTo(x, topBand);
@@ -280,30 +291,30 @@ function createBNetTexture() {
     ctx.stroke();
   }
 
-  // 网绳交叉编织节点微暗提立体感
-  ctx.fillStyle = 'rgba(175, 36, 8, 0.88)';
-  for (let y = topBand + 16; y < botSkirt; y += step) {
+  // 网绳交叉编织节点微深提立体感
+  ctx.fillStyle = 'rgba(162, 14, 22, 0.88)';
+  for (let y = topBand + 12; y < botSkirt; y += step) {
     const rowShift = ((Math.round((y - topBand) / step)) % 2) * (step * 0.5);
     for (let x = rowShift; x < w; x += step) {
       ctx.beginPath();
-      ctx.arc(x, y, 3.2, 0, Math.PI * 2);
+      ctx.arc(x, y, 2.8, 0, Math.PI * 2);
       ctx.fill();
     }
   }
   ctx.restore();
 
-  // 顶部亮橙 + 深炭黑双色高强收边织带与警示条
-  ctx.fillStyle = '#f95b12';
+  // 顶部鲜红 + 炭黑双色高强收边织带与白色反光段
+  ctx.fillStyle = '#e11d2a';
   ctx.fillRect(0, 0, w, 26);
   ctx.fillStyle = '#1e293b';
-  ctx.fillRect(0, 26, w, 12);
-  ctx.fillStyle = 'rgba(255, 245, 225, 0.92)';
+  ctx.fillRect(0, 26, w, 10);
+  ctx.fillStyle = 'rgba(255, 250, 245, 0.94)';
   for (let x = 12; x < w; x += 64) {
     ctx.fillRect(x, 8, 28, 8);
   }
 
-  // 中部细张紧绳（保持通透，不遮挡视野）
-  ctx.fillStyle = 'rgba(255, 116, 24, 0.85)';
+  // 中部鲜红细张紧绳
+  ctx.fillStyle = 'rgba(239, 35, 48, 0.88)';
   ctx.fillRect(0, Math.round(h * 0.50), w, 6);
 
   // 底部柔化透明渐隐（自然融入明亮雪面，背光侧绝不发黑发褐）
@@ -640,8 +651,8 @@ export function buildSafetyNetting(scene, world) {
       alphaTest: 0.12,
       roughness: 0.72,
       metalness: 0.02,
-      emissive: new THREE.Color(0x5a1d06),
-      emissiveIntensity: 0.28,
+      emissive: new THREE.Color(0x6b0f18),
+      emissiveIntensity: 0.30,
       side: THREE.DoubleSide,
       depthWrite: false,
     })
@@ -680,10 +691,10 @@ export function buildSafetyNetting(scene, world) {
       poleInst.setMatrixAt(idx, dummy.matrix);
       capInst.setMatrixAt(idx, dummy.matrix);
 
-      // 柔性深炭灰玻纤杆身（高危段间插警红）+ 亮橙/明黄防撞顶帽
-      cTmp.setHex(p.isHighRisk && (idx % 2 === 0) ? 0xc2410c : 0x334155);
+      // 鲜红 / 警白密排柔性细杆 + 醒目亮红/明黄防撞顶帽
+      cTmp.setHex(p.isHighRisk && (idx % 2 === 0) ? 0xdc2626 : 0xe11d48);
       poleInst.setColorAt(idx, cTmp);
-      cTmp.setHex(p.isHighRisk ? 0xfacc15 : 0xff5a1f);
+      cTmp.setHex(p.isHighRisk ? 0xfacc15 : 0xffffff);
       capInst.setColorAt(idx, cTmp);
     });
     poleInst.instanceMatrix.needsUpdate = true;
@@ -772,6 +783,7 @@ export function buildSafetyNetting(scene, world) {
 
   return {
     netSegmentCount: colliders.length,
+    netSegments: colliders,
     poleCount: netPoles.length,
     markerPoleCount: markerPoles.length,
     queryNearbyNets,

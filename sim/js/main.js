@@ -13,6 +13,8 @@ import { GhostSystem, encodeGhostShareToken, decodeGhostShareToken } from './gho
 import { MountainSandbox } from './sandbox.js';
 import { SpecialZonesSystem } from './zones.js';
 import { loadOptionalModelSlots } from './model-slots.js';
+import { NpcSkiersSystem } from './npc-skiers.js';
+import { formatTrailInfo, formatBranchDisplay } from './trail-format.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -25,6 +27,9 @@ const ui = {
 
   sandboxPins: $('sandbox-pins'),
   sandboxUi: $('sandbox-ui'),
+  sbLiftsView: $('sb-lifts-view'),
+  sbLiftList: $('sb-lift-list'),
+  btnSbLiftDrop: $('btn-sb-lift-drop'),
   sbFreeView: $('sb-free-view'),
   sbMissionsView: $('sb-missions-view'),
   sbCardDiff: $('sb-card-diff'),
@@ -52,12 +57,16 @@ const ui = {
   fullmap: $('fullmap-overlay'),
   finish: $('finish-overlay'),
   switcherOverlay: $('switcher-overlay'),
+  switcherLiftsBody: $('switcher-lifts-body'),
+  switcherLiftGrid: $('switcher-lift-grid'),
+  switcherTrailsBody: $('switcher-trails-body'),
   switcherGrid: $('switcher-grid'),
   btnSwitcher: $('btn-switcher'),
   btnSwitcherFull: $('btn-switcher-full'),
   btnSandboxQuick: $('btn-sandbox-quick'),
   btnHudMore: $('btn-hud-more'),
   btnWingPin: $('btn-wing-pin'),
+  btnNpcToggle: $('btn-npc-toggle'),
   btnCamDist: $('btn-cam-dist'),
   btnSwClose: $('btn-sw-close'),
   btnSwResume: $('btn-sw-resume'),
@@ -158,15 +167,15 @@ function createSkyDome(sunDir) {
   c.width = W; c.height = H;
   const ctx = c.getContext('2d');
 
-  // V0.8 深钴蓝天顶 -> 湛蓝高空 -> 暖白地平线（拉开概念图级东北冬日晴空反差）
+  // V0.85 实拍清冽深蓝东北晴空 -> 地平线暖金冬霾层次
   const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0.0, '#093474');
-  g.addColorStop(0.20, '#195db5');
-  g.addColorStop(0.37, '#4a98e2');
-  g.addColorStop(0.465, '#a0d2f7');
-  g.addColorStop(0.51, '#dcf0fc');
-  g.addColorStop(0.56, '#eef6fd');
-  g.addColorStop(1.0, '#ddebf7');
+  g.addColorStop(0.0, '#072c69');
+  g.addColorStop(0.20, '#1655ad');
+  g.addColorStop(0.37, '#4692de');
+  g.addColorStop(0.465, '#a8d3f3');
+  g.addColorStop(0.505, '#e8efe9');
+  g.addColorStop(0.555, '#f2efe8');
+  g.addColorStop(1.0, '#dde7f0');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, H);
 
@@ -396,10 +405,14 @@ async function init() {
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
   const ghost = new GhostSystem(scene);
+  const npcSkiers = new NpcSkiersSystem(scene, world);
 
   let selectedDropId = 'd14-qingyun';
+  let selectedLiftExitId = world.liftExits?.[0]?.id || 'lift-exit-G';
+  let switcherTab = 'lifts';
   let minimalHud = true;
   let arMarkersEnabled = true;
+  let npcEnabled = true;
   function setMinimalHud(flag) {
     minimalHud = Boolean(flag);
     document.body.classList.toggle('hud-minimal', minimalHud);
@@ -413,6 +426,13 @@ async function init() {
     if (!arMarkersEnabled && ui.arTrailLayer) ui.arTrailLayer.hidden = true;
   }
   setArMarkersEnabled(true);
+
+  function setNpcEnabled(flag) {
+    npcEnabled = Boolean(flag);
+    npcSkiers.setEnabled(npcEnabled);
+    if (ui.btnNpcToggle) ui.btnNpcToggle.textContent = npcEnabled ? '👥 雪友: 开' : '👥 雪友: 关';
+  }
+  setNpcEnabled(true);
   let selectedMission = world.manifest.missions?.[0] || null;
   let activeMission = null;
   let finishShown = false;
@@ -455,11 +475,37 @@ async function init() {
     });
   }
 
-  // 渲染沙盘快速切换条 & 4 条跨道认路任务卡
+  // 渲染沙盘三 Tab 列表（7 大索道出口 / 12 条统一编号-道名雪道 / 4 条认路任务）
   function buildSandboxLists() {
+    if (ui.sbLiftList) {
+      ui.sbLiftList.innerHTML = '';
+      for (const ex of world.liftExits || []) {
+        const card = document.createElement('button');
+        card.type = 'button';
+        card.className = `lift-exit-card${selectedLiftExitId === ex.id ? ' is-active' : ''}`;
+        card.dataset.exitId = ex.id;
+        card.innerHTML = `
+          <div class="lift-exit-card__head">
+            <strong>🚡 ${ex.title}</strong>
+            <span class="lift-elev-badge">${ex.elevM}m</span>
+          </div>
+          <div class="lift-trail-chips">${ex.directTrails.map((t) => `<span class="lift-trail-chip">${t}</span>`).join('')}</div>
+        `;
+        card.addEventListener('click', () => {
+          selectedLiftExitId = ex.id;
+          ui.sbLiftList.querySelectorAll('.lift-exit-card').forEach((el) => el.classList.toggle('is-active', el.dataset.exitId === ex.id));
+          sandbox.selectDropPoint(ex.primaryTrailId);
+        });
+        ui.sbLiftList.appendChild(card);
+      }
+    }
+
     ui.sbQuickList.innerHTML = '';
     const allDrops = [
-      ...world.featuredTrails.map((t) => ({ id: t.id, label: t.isPark ? '⚡公园' : t.code || t.name })),
+      ...world.featuredTrails.map((t) => {
+        const info = formatTrailInfo(t, false);
+        return { id: t.id, label: t.isPark ? '⚡公园' : info.display };
+      }),
       { id: 'zone-powder', label: '🌲粉雪区' },
     ];
     for (const d of allDrops) {
@@ -491,6 +537,60 @@ async function init() {
     }
   }
   buildSandboxLists();
+
+  // V0.85 从 7 大主力索道上站出口（4.8m 净宽平台前）出发
+  function launchLiftExit(exitId, immediate = false) {
+    const ex = (world.liftExits || []).find((e) => e.id === exitId) || world.liftExits?.[0];
+    if (!ex) {
+      launchDrop('d14-qingyun', null, immediate);
+      return;
+    }
+    selectedLiftExitId = ex.id;
+    selectedDropId = ex.primaryTrailId;
+    audio.unlock();
+    activeMission = null;
+    phys.activeMission = null;
+    zones.resetRun();
+    ribbon.clear();
+    finishShown = false;
+    latestShareToken = null;
+
+    phys.resetToLiftExit(ex);
+    ghost.startRun(ex.primaryTrailId);
+    riderVis.snapRig(phys);
+    riderVis.update(phys, world, 1 / 60);
+    updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
+
+    ui.sandboxUi.hidden = true;
+    ui.finish.hidden = true;
+    ui.fullmap.hidden = true;
+    ui.switcherOverlay.hidden = true;
+    ui.chalOverlay.hidden = true;
+    ui.hudMissionCue.hidden = true;
+
+    if (immediate) {
+      sandbox.exitImmediate();
+      camRig.snap(phys);
+      state = 'playing';
+      syncShadowActive();
+      ui.hud.hidden = false;
+      syncTouchUi();
+      return;
+    }
+
+    const fwdX = Math.sin(phys.heading), fwdZ = Math.cos(phys.heading);
+    const destPos = new THREE.Vector3(phys.pos.x - fwdX * 5.2, phys.pos.y + 2.0, phys.pos.z - fwdZ * 5.2);
+    const destLook = new THREE.Vector3(phys.pos.x + fwdX * 22, phys.pos.y + 1.2, phys.pos.z + fwdZ * 22);
+    state = 'swoop';
+    syncShadowActive();
+    sandbox.swoopTo(destPos, destLook, () => {
+      camRig.snap(phys);
+      state = 'playing';
+      syncShadowActive();
+      ui.hud.hidden = false;
+      syncTouchUi();
+    });
+  }
 
   // 空降开滑（带 0.8s 沙盘俯冲切入动画）
   function launchDrop(dropId, mission = null, immediate = false) {
@@ -562,53 +662,101 @@ async function init() {
     sandbox.enter(selectedDropId);
   }
 
-  // V0.4 滑行中途「重选雪道」暂停浮层
+  // V0.85 极简清晰双模式选点看板（Tab 1: 索道出口出发 | Tab 2: 按难度分组的 编号-道名 雪道）
+  function setSwitcherTab(tabName) {
+    switcherTab = tabName === 'trails' ? 'trails' : 'lifts';
+    document.querySelectorAll('#sw-mode-tabs .sw-tab').forEach((t) => {
+      t.classList.toggle('is-active', t.dataset.swtab === switcherTab);
+    });
+    if (ui.switcherLiftsBody) ui.switcherLiftsBody.hidden = switcherTab !== 'lifts';
+    if (ui.switcherTrailsBody) ui.switcherTrailsBody.hidden = switcherTab !== 'trails';
+  }
+
   function renderSwitcherList() {
+    // 1. 索道出口出发（7 大主力上站出口）
+    if (ui.switcherLiftGrid) {
+      ui.switcherLiftGrid.innerHTML = '';
+      for (const ex of world.liftExits || []) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `sw-lift-card${selectedLiftExitId === ex.id ? ' is-current' : ''}`;
+        btn.innerHTML = `
+          <div class="lift-exit-card__head">
+            <strong>🚡 ${ex.title}</strong>
+            <span class="lift-elev-badge">${ex.elevM}m</span>
+          </div>
+          <div class="lift-trail-chips">${ex.directTrails.map((t) => `<span class="lift-trail-chip">${t}</span>`).join('')}</div>
+          <div class="sw-lift-card__desc">${ex.desc}</div>
+        `;
+        btn.addEventListener('click', () => launchLiftExit(ex.id, true));
+        ui.switcherLiftGrid.appendChild(btn);
+      }
+    }
+
+    // 2. 按雪道出发（按初级绿 / 中级蓝 / 高级黑 / 粉雪与公园清晰分组，统一「编号-道名」）
     const activeId = phys.inPowderZone ? 'zone-powder' : phys.currentTrail?.id || selectedDropId;
-    const items = [
-      ...world.featuredTrails.map((t) => ({
-        id: t.id,
-        title: t.name,
-        difficulty: t.isPark ? 'park' : t.difficulty,
-        meta: `${(t.lengthM / 1000).toFixed(2)} km · 落差 ${t.verticalDrop} m`,
-        base: `${t.startLift} → ${t.targetBase}`,
-      })),
+    const allItems = [
+      ...world.featuredTrails.map((t) => {
+        const info = formatTrailInfo(t, false);
+        const shortLift = (t.startLift || '').split('(')[0].trim();
+        const shortBase = (t.targetBase || '').replace(/^Base-\d\s*·\s*/, '').split('(')[0].trim();
+        return {
+          id: t.id,
+          title: info.display,
+          group: t.isPark ? 'special' : t.difficulty,
+          difficulty: t.isPark ? 'park' : t.difficulty,
+          meta: `${(t.lengthM / 1000).toFixed(1)} km · 落差 ${t.verticalDrop}m · ${shortLift} → ${shortBase}`,
+        };
+      }),
       {
         id: 'zone-powder',
-        title: '🌲 大顶子山树林粉雪区',
+        title: '🌲 大顶子山粉雪区',
+        group: 'special',
         difficulty: 'powder',
-        meta: '深粉雪穿林 · 单板浮力优化',
-        base: 'G 索顶门小木屋旁 → 汇回 D14 / D9',
+        meta: '深粉雪穿林 · G索顶门 → 汇回 D14-青云 / D9-九号',
       },
     ];
 
+    const groups = [
+      { key: 'easy', label: '初级绿道', dot: 'level-dot--green' },
+      { key: 'intermediate', label: '中级蓝道', dot: 'level-dot--blue' },
+      { key: 'advanced', label: '高级黑道', dot: 'level-dot--black' },
+      { key: 'special', label: '树林粉雪与地形公园', dot: 'level-dot--powder' },
+    ];
+
     ui.switcherGrid.innerHTML = '';
-    for (const item of items) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      const isCur = item.id === activeId;
-      btn.className = `sw-item${isCur ? ' is-current' : ''}`;
-      const dotCls =
-        item.difficulty === 'easy' ? 'level-dot--green'
-        : item.difficulty === 'advanced' ? 'level-dot--black'
-        : item.difficulty === 'powder' ? 'level-dot--powder'
-        : 'level-dot--blue';
-      const pb = ghost.loadPB(item.id);
-      const badgeText = isCur ? '当前所在' : pb ? `👻 ${formatTimeTenths(pb.bestTime)}` : '';
-      btn.innerHTML = `
-        <div class="sw-item__top">
-          <span class="sw-item__title"><span class="level-dot ${dotCls}"></span>${item.title}</span>
-          ${badgeText ? `<span class="sw-item__badge">${badgeText}</span>` : ''}
-        </div>
-        <div class="sw-item__meta">${item.meta}</div>
-        <div class="sw-item__base">${item.base}</div>
-      `;
-      btn.addEventListener('click', () => {
-        selectedDropId = item.id;
-        launchDrop(item.id, null, true);
-      });
-      ui.switcherGrid.appendChild(btn);
+    for (const grp of groups) {
+      const members = allItems.filter((it) => it.group === grp.key);
+      if (!members.length) continue;
+      const sec = document.createElement('div');
+      sec.className = 'sw-group';
+      sec.innerHTML = `<div class="sw-group__head"><span class="level-dot ${grp.dot}"></span>${grp.label}</div>`;
+      const grid = document.createElement('div');
+      grid.className = 'sw-group__grid';
+      for (const item of members) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        const isCur = item.id === activeId;
+        btn.className = `sw-item sw-item--clean${isCur ? ' is-current' : ''}`;
+        const pb = ghost.loadPB(item.id);
+        const badgeText = isCur ? '当前所在' : pb ? `👻 ${formatTimeTenths(pb.bestTime)}` : '';
+        btn.innerHTML = `
+          <div class="sw-item__top">
+            <span class="sw-item__title"><span class="level-dot ${grp.dot}"></span>${item.title}</span>
+            ${badgeText ? `<span class="sw-item__badge">${badgeText}</span>` : ''}
+          </div>
+          <div class="sw-item__meta">${item.meta}</div>
+        `;
+        btn.addEventListener('click', () => {
+          selectedDropId = item.id;
+          launchDrop(item.id, null, true);
+        });
+        grid.appendChild(btn);
+      }
+      sec.appendChild(grid);
+      ui.switcherGrid.appendChild(sec);
     }
+    setSwitcherTab(switcherTab);
   }
 
   function openSwitcher() {
@@ -759,18 +907,27 @@ async function init() {
     if (action) input[action] = false;
   });
 
-  // UI 按钮事件
+  // UI 按钮事件（沙盘三 Tab + 中途双 Tab）
   document.querySelectorAll('#sandbox-tabs .sb-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       document.querySelectorAll('#sandbox-tabs .sb-tab').forEach((t) => t.classList.toggle('is-active', t === tab));
-      const isMission = tab.dataset.tab === 'missions';
-      ui.sbFreeView.hidden = isMission;
-      ui.sbMissionsView.hidden = !isMission;
-      if (isMission && selectedMission) sandbox.highlightMission(selectedMission);
-      else sandbox.selectDropPoint(selectedDropId);
+      const mode = tab.dataset.tab;
+      if (ui.sbLiftsView) ui.sbLiftsView.hidden = mode !== 'lifts';
+      ui.sbFreeView.hidden = mode !== 'free';
+      ui.sbMissionsView.hidden = mode !== 'missions';
+      if (mode === 'missions' && selectedMission) sandbox.highlightMission(selectedMission);
+      else if (mode === 'lifts') {
+        const ex = (world.liftExits || []).find((e) => e.id === selectedLiftExitId);
+        if (ex) sandbox.selectDropPoint(ex.primaryTrailId);
+      } else sandbox.selectDropPoint(selectedDropId);
     });
   });
 
+  document.querySelectorAll('#sw-mode-tabs .sw-tab').forEach((tab) => {
+    tab.addEventListener('click', () => setSwitcherTab(tab.dataset.swtab));
+  });
+
+  if (ui.btnSbLiftDrop) ui.btnSbLiftDrop.addEventListener('click', () => launchLiftExit(selectedLiftExitId, false));
   ui.btnSbDrop.addEventListener('click', () => launchDrop(selectedDropId, null, false));
   ui.btnSbStartMission.addEventListener('click', () => {
     if (selectedMission) launchDrop(selectedMission.startTrailId, selectedMission, false);
@@ -789,6 +946,7 @@ async function init() {
   ui.btnSwitcherFull.addEventListener('click', openSwitcher);
   ui.btnHudMore.addEventListener('click', () => setMinimalHud(!minimalHud));
   if (ui.btnWingPin) ui.btnWingPin.addEventListener('click', () => { setArMarkersEnabled(!arMarkersEnabled); updateArTrailMarkers(); });
+  if (ui.btnNpcToggle) ui.btnNpcToggle.addEventListener('click', () => setNpcEnabled(!npcEnabled));
   if (ui.btnCamDist) ui.btnCamDist.addEventListener('click', cycleCamPreset);
   ui.btnSwClose.addEventListener('click', closeSwitcher);
   ui.btnSwResume.addEventListener('click', closeSwitcher);
@@ -817,7 +975,7 @@ async function init() {
     if (!latestShareToken) return;
     const baseUrl = `${window.location.origin}${window.location.pathname}`;
     const url = `${baseUrl}#g=${latestShareToken}`;
-    const text = `我在「北北的大湖」3D 北大湖滑完了【${phys.activeTrail.name}】（${formatTimeTenths(phys.elapsedSec)} · 极速 ${Math.round(phys.maxSpeedReached * 3.6)} km/h${zones.trickScore > 0 ? ` · 特技 ${zones.trickScore} 分` : ''}），点链接直接和我的金橙幽灵车同屏飙一趟：${url}`;
+    const text = `我在「北北的大湖」3D 北大湖滑完了【${formatTrailInfo(phys.activeTrail, false).display}】（${formatTimeTenths(phys.elapsedSec)} · 极速 ${Math.round(phys.maxSpeedReached * 3.6)} km/h${zones.trickScore > 0 ? ` · 特技 ${zones.trickScore} 分` : ''}），点链接直接和我的金橙幽灵车同屏飙一趟：${url}`;
     try {
       await navigator.clipboard.writeText(text);
       ui.shareStatus.textContent = '✓ 挑战短链与战绩文案已复制，快去群里发给雪友！';
@@ -857,7 +1015,7 @@ async function init() {
   if (pendingChallenger) {
     enterSandbox();
     const tr = world.trails.find((t) => t.id === pendingChallenger.trailId);
-    ui.chalTitle.textContent = `${pendingChallenger.nick} 向你发起【${tr?.name || pendingChallenger.trailId}】幽灵车挑战！`;
+    ui.chalTitle.textContent = `${pendingChallenger.nick} 向你发起【${tr ? formatTrailInfo(tr, false).display : pendingChallenger.trailId}】幽灵车挑战！`;
     ui.chalDesc.textContent = `TA 滑出了 ${formatTimeTenths(pendingChallenger.bestTime)}（最高时速 ${pendingChallenger.maxSpeedKmh} km/h），点击应战将同屏加载金橙色雪友幽灵车！`;
     ui.chalOverlay.hidden = false;
   } else if (params.get('autostart') === '1') {
@@ -870,7 +1028,7 @@ async function init() {
   // 自动化全量验收探针
   window.__BEIDAHU_SIM__ = {
     getStatus: () => ({
-      version: '0.8.0',
+      version: '0.8.5',
       dataVersion: world.manifest.version,
       state,
       quality: QUALITY_TIERS[qualityIdx].id,
@@ -878,6 +1036,9 @@ async function init() {
       terrain: sceneAnim?.getTerrainStats ? sceneAnim.getTerrainStats() : null,
       camPreset: camRig.getPreset().id,
       minimalHud,
+      npcEnabled,
+      npcCount: npcSkiers.agents.length,
+      liftExitCount: (world.liftExits || []).length,
       arMarkersEnabled,
       arMarkersCount: lastArMarkers.length,
       arMarkers: lastArMarkers,
@@ -918,10 +1079,86 @@ async function init() {
       }
       return true;
     },
-    openSwitcher: () => {
+    openSwitcher: (tab = 'lifts') => {
+      switcherTab = tab === 'trails' ? 'trails' : 'lifts';
+      if (state === 'inspect') state = 'playing';
       openSwitcher();
       renderer.render(scene, camera);
       return state === 'switcher';
+    },
+    inspectLiftExit: (exitId = 'lift-exit-G') => {
+      touchMode = 'off';
+      launchLiftExit(exitId, true);
+      state = 'inspect';
+      ui.touchLayer.hidden = true;
+      const ex = (world.liftExits || []).find((e) => e.id === exitId) || world.liftExits?.[0];
+      if (ex) {
+        const fwdX = Math.sin(ex.exitYaw), fwdZ = Math.cos(ex.exitYaw);
+        const rightX = -fwdZ, rightZ = fwdX;
+        // 站在 G 索出口前方 22.5m 广角机位，一镜收尽红银索道站房、4.8m 出口主角、鲜红大吊厢、红色压雪车、一步青云石碑与红底 D14 雪道牌！
+        const camX = ex.stationX + fwdX * 22.8 + rightX * 1.4;
+        const camZ = ex.stationZ + fwdZ * 22.8 + rightZ * 1.4;
+        const camY = world.getHeight(camX, camZ) + 4.3;
+        camera.position.set(camX, camY, camZ);
+        camera.lookAt(ex.stationX + fwdX * 3.8 - rightX * 0.4, ex.stationY + 2.35, ex.stationZ + fwdZ * 3.8 - rightZ * 0.4);
+        camera.fov = 60;
+        camera.updateProjectionMatrix();
+        updateSunFollow(ex.spawnX, ex.stationY, ex.spawnZ);
+        sceneAnim.updateAnimated(0.016, 1.4, false);
+        updateHud();
+        updateArTrailMarkers();
+        minimap.drawMini(phys, ghost);
+        renderer.render(scene, camera);
+      }
+      return true;
+    },
+    testCollisions: () => {
+      // 实测小角度擦网切向滑出 + 大角度正面兜网回弹（直接对准真实 B-Net 网段验证不穿网、不卡死、速度留存与事件触发）
+      launchDrop('d14-qingyun', null, true);
+      const seg = (world.netSegments && world.netSegments.length > 0)
+        ? world.netSegments[Math.min(world.netSegments.length - 1, Math.floor(world.netSegments.length * 0.12))]
+        : null;
+      if (!seg) return { error: 'no netSegments' };
+      const mx = (seg.x1 + seg.x2) * 0.5;
+      const mz = (seg.z1 + seg.z2) * 0.5;
+      // 切向量沿下坡方向对齐，法向量指向道内 (seg.nx, seg.nz)
+      const tx = -seg.nz, tz = seg.nx;
+      const inNx = seg.nx, inNz = seg.nz;
+
+      // 1) 小角度 22° 擦网（速度方向 = cos(22°)·T - sin(22°)·inN）
+      const ang1 = 22 * Math.PI / 180;
+      const vx1 = tx * Math.cos(ang1) - inNx * Math.sin(ang1);
+      const vz1 = tz * Math.cos(ang1) - inNz * Math.sin(ang1);
+      const yaw1 = Math.atan2(vx1, vz1);
+      phys.spawnAt(mx + inNx * 2.6 - tx * 3.0, mz + inNz * 2.6 - tz * 3.0, yaw1, 15.0);
+      let grazeEvents = 0, grazeEndSpd = 0;
+      for (let i = 0; i < 45; i++) {
+        phys.step(1 / 60, { left: false, right: false, up: false, down: false, jump: false, grab: false });
+        if (phys.collisionEvent?.type === 'net-graze') grazeEvents++;
+      }
+      grazeEndSpd = phys.speed;
+
+      // 2) 大角度 78° 正面冲向护网（速度方向 = cos(78°)·T - sin(78°)·inN）
+      const ang2 = 78 * Math.PI / 180;
+      const vx2 = tx * Math.cos(ang2) - inNx * Math.sin(ang2);
+      const vz2 = tz * Math.cos(ang2) - inNz * Math.sin(ang2);
+      const yaw2 = Math.atan2(vx2, vz2);
+      phys.spawnAt(mx + inNx * 3.0 - tx * 0.5, mz + inNz * 3.0 - tz * 0.5, yaw2, 16.0);
+      let catchEvents = 0;
+      for (let i = 0; i < 45; i++) {
+        phys.step(1 / 60, { left: false, right: false, up: false, down: false, jump: false, grab: false });
+        if (phys.collisionEvent?.type === 'net-catch') catchEvents++;
+      }
+      const catchRecovered = phys.netCatchTimer === 0 && phys.speed > 1.0;
+
+      return {
+        grazeEvents,
+        grazeEndSpd: +grazeEndSpd.toFixed(2),
+        grazeRetainedRatio: +(grazeEndSpd / 15.0).toFixed(2),
+        catchEvents,
+        catchRecovered,
+        catchEndSpd: +phys.speed.toFixed(2),
+      };
     },
     closeSwitcher: () => {
       closeSwitcher();
@@ -1039,6 +1276,7 @@ async function init() {
       }
       updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
       ghost.update(0.05, phys, phys.runDistanceM);
+      npcSkiers.update(0.05);
       camRig.mode = camMode;
       camRig.snap(phys);
       riderVis.update(phys, world, 1 / 60);
@@ -1058,15 +1296,7 @@ async function init() {
   let heroSwitchTimer = null;
 
   function parseTrailCodeAndName(tr, inPowder) {
-    if (inPowder) return { code: 'POWDER', name: '大顶子山树林粉雪区', diffKey: 'powder', diffText: '野雪粉雪区' };
-    if (tr.isPark) return { code: 'PARK', name: '奥体轻量地形公园', diffKey: 'park', diffText: '单双板公园' };
-    const raw = (tr.name || '').trim();
-    const m = raw.match(/^([A-Z]\d+[A-Z]?)\s+(.+)$/);
-    const code = m ? m[1] : (tr.code && tr.code !== raw ? tr.code : '');
-    const name = m ? m[2] : raw;
-    const diffKey = tr.difficulty === 'easy' ? 'easy' : tr.difficulty === 'advanced' ? 'advanced' : 'intermediate';
-    const diffText = tr.difficulty === 'easy' ? '初级绿道' : tr.difficulty === 'advanced' ? '高级黑道' : '中级蓝道';
-    return { code, name, diffKey, diffText };
+    return formatTrailInfo(tr, inPowder);
   }
 
   function triggerHeroTrailSwitch() {
@@ -1186,10 +1416,7 @@ async function init() {
 
   function buildArMeta(tr, br, anchorGround, distM, priority) {
     const levelKey = tr?.isPark ? 'park' : (br?.level || tr?.difficulty || 'intermediate');
-    const rawName = (tr?.name || (br?.label || '').replace(/^[⚠★⚡]\s*/, '').replace(/\s*\([^)]*\)/g, '')).trim();
-    const m = rawName.match(/^([A-Z]\d+[A-Z]?)\s+(.+)$/);
-    const code = m ? m[1] : (tr?.code && tr.code !== rawName ? tr.code : '');
-    const name = m ? m[2] : rawName;
+    const fmt = formatBranchDisplay(br?.label || '', tr);
     const lenM = tr?.lengthM || 1400;
     const dropM = tr?.verticalDrop || Math.round(lenM * (levelKey === 'advanced' ? 0.27 : levelKey === 'easy' ? 0.12 : 0.19));
     const slopePct = Math.max(6, Math.min(42, Math.round((dropM / Math.max(100, lenM)) * 100)));
@@ -1198,10 +1425,10 @@ async function init() {
       ? `坡 ${slopePct}% · ${(lenM / 1000).toFixed(1)}km · 往${destRaw}`
       : destRaw;
     return {
-      key: tr?.id || `${code}:${name}`,
+      key: tr?.id || `${fmt.code}:${fmt.name}`,
       levelKey,
-      code,
-      name: name || '支道',
+      code: '',
+      name: fmt.display,
       distM: Math.round(distM),
       detail: detailText,
       anchorGround,
@@ -1397,10 +1624,10 @@ async function init() {
       lastHeroTrailKey = heroKey;
       ui.hudTrailHero.className = `tw-center tw-center--${info.diffKey}${hasOffTrail ? ' is-alert' : ''}`;
       ui.hudHeroShape.className = `tw-dot tw-dot--${info.diffKey}`;
-      ui.hudHeroCode.hidden = !info.code;
-      ui.hudHeroSep.hidden = !info.code;
-      ui.hudHeroCode.textContent = hasOffTrail ? (info.code || '支道') : info.code;
-      ui.hudHeroName.textContent = hasOffTrail ? `已进入 ${info.name}` : info.name;
+      ui.hudHeroCode.hidden = hasOffTrail || !info.code;
+      ui.hudHeroSep.hidden = hasOffTrail || !info.code;
+      ui.hudHeroCode.textContent = info.code;
+      ui.hudHeroName.textContent = hasOffTrail ? `已进入 ${info.display}` : info.name;
       if (isSubsequent) triggerHeroTrailSwitch();
     }
 
@@ -1464,8 +1691,9 @@ async function init() {
 
     const tr = phys.currentTrail;
     if (tr) {
-      ui.hudTrailName.textContent = phys.inPowderZone ? '🌲 大顶子山树林粉雪区' : tr.name;
-      const destText = phys.inPowderZone ? '自然汇回 D14 / D9' : tr.targetBase;
+      const tInfo = formatTrailInfo(tr, phys.inPowderZone);
+      ui.hudTrailName.textContent = tInfo.display;
+      const destText = phys.inPowderZone ? '自然汇回 D14-青云 / D9-九号' : tr.targetBase;
       ui.hudTrailDest.textContent = `去向：${destText}`;
       const dotCls = phys.inPowderZone
         ? 'level-dot--powder'
@@ -1528,7 +1756,7 @@ async function init() {
       const pbRes = ghost.finishRun(phys, phys.runDistanceM);
       latestShareToken = pbRes.shareToken;
       ui.finish.hidden = false;
-      ui.finBadge.textContent = `${phys.activeTrail.name} → ${phys.finishBase}`;
+      ui.finBadge.textContent = `${formatTrailInfo(phys.activeTrail, false).display} → ${phys.finishBase}`;
       ui.finPbBadge.hidden = !pbRes.isNewPB;
       ui.finTitle.textContent = pbRes.isNewPB ? '冲线成功 · 创造新纪录！' : '冲线完成！';
       ui.finSub.textContent = activeMission
@@ -1571,6 +1799,13 @@ async function init() {
       while (acc >= FIXED_DT) {
         const merged = getMergedInput();
         phys.step(FIXED_DT, merged);
+        if (phys.collisionEvent) {
+          const ev = phys.collisionEvent;
+          camRig.triggerShake(ev.intensity, ev.shakeSec || 0.16);
+          audio.triggerCollision(ev.type, ev.intensity);
+          // 碰撞瞬间追加一波剧烈侧向雪浪喷溅反馈
+          spray.update(0.03, phys, QUALITY_TIERS[qualityIdx].particleScale * 1.8);
+        }
         jumpQueued = false;
         acc -= FIXED_DT;
       }
@@ -1579,6 +1814,7 @@ async function init() {
       ribbon.update(phys);
       spray.update(rawDt, phys, QUALITY_TIERS[qualityIdx].particleScale);
       ghost.update(rawDt, phys, phys.runDistanceM);
+      npcSkiers.update(rawDt);
       camRig.update(rawDt, phys, world);
       updateArTrailMarkers();
       audio.update(phys, true);

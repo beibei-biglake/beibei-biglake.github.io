@@ -198,6 +198,7 @@ export class RiderRigController {
     this.spLookY = new Spring1D(0, 11.5, 0.85);
     this.spSecondarySway = new Spring1D(0, 9.5, 0.52); // 次级衣摆/帽兜/背包柔和延迟摆动
     this.spSecondaryPitch = new Spring1D(0, 10.5, 0.55);
+    this.spRecoil = new Spring1D(0, 18.0, 0.72); // V0.85 擦网/擦树护肩避让弹簧
 
     this.smLean = 0;
     this.smTuck = 0;
@@ -226,6 +227,7 @@ export class RiderRigController {
     this.spLookY.snap(lean * 0.24);
     this.spSecondarySway.snap(0);
     this.spSecondaryPitch.snap(0);
+    this.spRecoil.snap(0);
     this.unweightTimer = 0;
     this.prevGrounded = Boolean(phys.grounded);
     this.prevSpeed = phys.speed || 0;
@@ -274,6 +276,10 @@ export class RiderRigController {
     const speedFactor = Math.min(1, speed / 20);
     const secSway = this.spSecondarySway.step(-this.spLean.v * 0.08 - this.smLean * 0.14, safeDt);
     const secPitch = this.spSecondaryPitch.step(Math.max(-0.25, Math.min(0.30, -accel * 0.014 + speedFactor * 0.14)), safeDt);
+    // V0.85 擦网/擦树护肩微缩避让信号（带左右侧别）
+    const recoilTarget = (phys.collisionRecoilTimer || 0) > 0 ? (phys.collisionRecoilSide || 1) : 0;
+    const smRecoil = this.spRecoil.step(recoilTarget, safeDt);
+    const absRecoil = Math.min(1, Math.abs(smRecoil));
 
     // 5. 地形颠簸膝盖微吸震（Terrain Suspension）与自然滑雪呼吸节律
     const absLean = Math.min(1, Math.abs(this.smLean));
@@ -362,12 +368,13 @@ export class RiderRigController {
           _vTmp.y += 0.04 * this.smAir;
         }
       } else if (isSpine) {
-        // 多节柔性脊柱平滑分摊：弯心反拧（Counter-rotation）+ 呼吸 + 落地前倾 + 抓板俯身
+        // 多节柔性脊柱平滑分摊：弯心反拧（Counter-rotation）+ 呼吸 + 落地前倾 + 擦网避让微倾 + 抓板俯身
         const counterRot = -this.smLean * 0.14 * spineSplit;
         const brakeTwist = this.smBrake * (this.smLean >= 0 ? -0.30 : 0.30) * spineSplit;
         const grabPitch = this.grabPose ? 0 : this.smGrab * 0.36 * spineSplit;
         const landPitch = this.landSquash * 0.18 * spineSplit;
-        _eTmp.set((breathe * 0.024 + landPitch + grabPitch), counterRot + brakeTwist, 0);
+        const recoilLean = -smRecoil * 0.22 * spineSplit;
+        _eTmp.set((breathe * 0.024 + landPitch + grabPitch), counterRot + brakeTwist, recoilLean);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (name === 'chest') {
@@ -395,8 +402,20 @@ export class RiderRigController {
 
         if (name.startsWith('clavicle_') || name.startsWith('shoulder_')) {
           az += sgn * (absLean * 0.08 + this.smBrake * 0.10 - this.smTuck * 0.06);
+          // 擦碰侧锁骨自然上耸微缩护肩
+          if ((smRecoil < -0.05 && isL) || (smRecoil > 0.05 && !isL)) {
+            az += -sgn * absRecoil * 0.28;
+            ax += absRecoil * 0.18;
+          }
         } else if (name.startsWith('upper_arm_')) {
           ax += sway;
+          // 擦碰侧手臂收拢护胸，另一侧自然展开维持平衡
+          if ((smRecoil < -0.05 && isL) || (smRecoil > 0.05 && !isL)) {
+            ax += 0.36 * absRecoil;
+            az += -sgn * 0.38 * absRecoil;
+          } else if (absRecoil > 0.05) {
+            az += sgn * 0.22 * absRecoil;
+          }
           // 压弯外侧臂自然低掠平衡
           const isInsideArm = (this.smLean > 0 && !isL) || (this.smLean < 0 && isL);
           if (absLean > 0.08 && !this.isSki) {

@@ -60,6 +60,14 @@ export class SkiPhysics {
     this.airSpinAngle = 0;
     this.crashTimer = 0;
     this.netBounceTimer = 0;
+    this.netCatchTimer = 0;
+    this.netCatchPushX = 0;
+    this.netCatchPushZ = 0;
+    this.netCatchTargetYaw = 0;
+    this.netGrazeCooldown = 0;
+    this.collisionRecoilTimer = 0;
+    this.collisionRecoilSide = 0; // -1 左侧擦碰护肩, +1 右侧擦碰护肩
+    this.collisionEvent = null;   // 每帧单次事件 { type, intensity, side } 供音频/震屏/粒子消费
     this.inPowderZone = false;
     this.isGrabbing = false;
     this.activeMission = null;
@@ -121,6 +129,23 @@ export class SkiPhysics {
     this.offTrailHint = null;
   }
 
+  /**
+   * V0.85 从 7 大主力索道上站出口（4.8m 净宽平台前）推板出发
+   */
+  resetToLiftExit(exitObj) {
+    if (!exitObj) {
+      this.resetToTrail(this.world.heroTrail.id);
+      return;
+    }
+    this.resetToTrail(exitObj.primaryTrailId || this.world.heroTrail.id);
+    this.spawnAt(exitObj.spawnX, exitObj.spawnZ, exitObj.exitYaw, 3.6);
+    this.startElev = this.pos.y;
+    this.routeChain = [exitObj.title, this.activeTrail.name];
+    this.breadcrumb = [[this.pos.x, this.pos.z]];
+    this.lastCheckpoint = { x: exitObj.spawnX, z: exitObj.spawnZ, yaw: exitObj.exitYaw, label: exitObj.title };
+    this.offTrailHint = null;
+  }
+
   rewindToLastJunction() {
     if (!this.lastCheckpoint) {
       this.resetToSummit();
@@ -163,6 +188,12 @@ export class SkiPhysics {
     this.leanAngle = 0;
     this.airSpinAngle = 0;
     this.crashTimer = 0;
+    this.netBounceTimer = 0;
+    this.netCatchTimer = 0;
+    this.netGrazeCooldown = 0;
+    this.collisionRecoilTimer = 0;
+    this.collisionRecoilSide = 0;
+    this.collisionEvent = null;
     this.speed = initSpeed;
   }
 
@@ -170,8 +201,41 @@ export class SkiPhysics {
     const p = this.profile;
     if (!this.finished) this.elapsedSec += dt;
     if (this.netBounceTimer > 0) this.netBounceTimer = Math.max(0, this.netBounceTimer - dt);
+    if (this.netGrazeCooldown > 0) this.netGrazeCooldown = Math.max(0, this.netGrazeCooldown - dt);
+    if (this.collisionRecoilTimer > 0) this.collisionRecoilTimer = Math.max(0, this.collisionRecoilTimer - dt);
+    this.collisionEvent = null;
 
-    // 摔倒恢复缓冲（1.1s 自动起身）
+    // V0.85 大角度正面撞网：0.35s 柔性防护网弹性兜停缓冲 + 柔和推回雪道内 2m + 板头顺坡对齐（绝不卡网/倒车/抖动）
+    if (this.netCatchTimer > 0) {
+      const prevT = this.netCatchTimer;
+      this.netCatchTimer = Math.max(0, this.netCatchTimer - dt);
+      const prog = 1 - this.netCatchTimer / 0.35; // 0..1
+      // 前 0.14s 弹性吸能减速，后 0.21s 柔和弹性推回雪道内 2m
+      if (prog < 0.40) {
+        this.vel.multiplyScalar(Math.max(0, 1 - 10.5 * dt));
+      } else {
+        const pushSpd = 7.2 * Math.sin(((prog - 0.40) / 0.60) * Math.PI);
+        const downX = Math.sin(this.netCatchTargetYaw);
+        const downZ = Math.cos(this.netCatchTargetYaw);
+        this.vel.x = this.netCatchPushX * pushSpd + downX * (2.6 * prog);
+        this.vel.z = this.netCatchPushZ * pushSpd + downZ * (2.6 * prog);
+      }
+      this.pos.x += this.vel.x * dt;
+      this.pos.z += this.vel.z * dt;
+      this.pos.y = this.world.getHeight(this.pos.x, this.pos.z);
+      // 最短角差平滑将板头顺向下坡方向
+      let dYaw = this.netCatchTargetYaw - this.heading;
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      this.heading += dYaw * Math.min(1, dt * 8.5);
+      this.leanAngle *= Math.max(0, 1 - 9 * dt);
+      this.carveIntensity = prevT > 0.16 ? 1.35 : 0.4;
+      this.speed = Math.hypot(this.vel.x, this.vel.z);
+      if (this.specialZones) this.specialZones.update(dt, this, input);
+      return;
+    }
+
+    // 摔倒恢复缓冲（1.0s 流畅自动起身）
     if (this.crashTimer > 0) {
       this.crashTimer = Math.max(0, this.crashTimer - dt);
       this.vel.multiplyScalar(Math.max(0, 1 - 4.5 * dt));
@@ -332,7 +396,7 @@ export class SkiPhysics {
       this.vel.multiplyScalar(0.5);
     }
 
-    // O(1) 雪道防护拦网（B-Net）弹性碰撞与缓冲回弹（岔口开口处无拦网可顺畅切道）
+    // V0.85 丝滑自然 B-Net 护网碰撞（小角度切向导流滑出 vs 大角度 0.35s 柔性兜网回弹）
     const nearbyNets = this.world.queryNearbyNets ? this.world.queryNearbyNets(this.pos.x, this.pos.z) : [];
     for (const seg of nearbyNets) {
       const abx = seg.x2 - seg.x1;
@@ -345,52 +409,118 @@ export class SkiPhysics {
       const dx = this.pos.x - cx;
       const dz = this.pos.z - cz;
       const dist = Math.hypot(dx, dz);
-      const minClear = 1.45;
+      const minClear = 1.42;
       if (dist < minClear) {
-        // 统一朝雪道内侧方向回推并弹性吸收动能
         const pushNx = seg.nx;
         const pushNz = seg.nz;
-        this.pos.x = cx + pushNx * (minClear + 0.15);
-        this.pos.z = cz + pushNz * (minClear + 0.15);
+        // 统一推离网面，绝不穿网
+        this.pos.x = cx + pushNx * (minClear + 0.12);
+        this.pos.z = cz + pushNz * (minClear + 0.12);
         this.pos.y = Math.max(this.pos.y, this.world.getHeight(this.pos.x, this.pos.z));
 
         const vn = this.vel.x * pushNx + this.vel.z * pushNz;
-        if (vn < 0) {
-          // 软网弹性缓冲：保留部分沿网切向滑行速度，反弹回雪道内
-          const tx = -pushNz;
-          const tz = pushNx;
-          const vt = (this.vel.x * tx + this.vel.z * tz) * 0.64;
-          const rebound = Math.min(6.5, Math.max(2.4, -vn * 0.42));
-          this.vel.x = tx * vt + pushNx * rebound;
-          this.vel.z = tz * vt + pushNz * rebound;
-          // 温和修正板头朝向避免卡在网边
-          this.heading = Math.atan2(this.vel.x, this.vel.z);
-          this.carveIntensity = 1.0;
-          this.netBounceTimer = 1.35;
+        const spdNow = Math.hypot(this.vel.x, this.vel.z);
+        if (vn < -0.25 && spdNow > 0.6) {
+          const sinGraze = Math.max(0, Math.min(1, -vn / spdNow));
+          const grazeDeg = Math.asin(sinGraze) * (180 / Math.PI);
+          // 判定护网位于滑手左侧 (-1) 还是右侧 (+1)，驱动 37 骨内侧缩肩避让
+          const fwdX = Math.sin(this.heading), fwdZ = Math.cos(this.heading);
+          const rightX = -fwdZ, rightZ = fwdX;
+          const netSide = (rightX * (-pushNx) + rightZ * (-pushNz)) >= 0 ? 1 : -1;
+
+          if (grazeDeg < 50) {
+            // 小角度擦网（<50°）：丝滑切向导流！保留 74%–85% 切向速度 + 柔和脱离法向分量 + 顺势微偏板头
+            const tx = -pushNz;
+            const tz = pushNx;
+            const rawVt = this.vel.x * tx + this.vel.z * tz;
+            const keepRatio = 0.85 - (grazeDeg / 50) * 0.11;
+            const vt = rawVt * keepRatio;
+            const offPush = Math.min(2.6, Math.max(1.15, -vn * 0.24));
+            this.vel.x = tx * vt + pushNx * offPush;
+            this.vel.z = tz * vt + pushNz * offPush;
+
+            // 平滑微偏板头脱离护网（绝不生硬跳变或卡墙）
+            const glideYaw = Math.atan2(this.vel.x, this.vel.z);
+            let dYaw = glideYaw - this.heading;
+            while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+            while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+            this.heading += dYaw * 0.42;
+
+            const intensity = Math.max(0.35, Math.min(1.0, spdNow / 16));
+            this.carveIntensity = Math.max(this.carveIntensity, 1.38);
+            this.collisionRecoilTimer = 0.30;
+            this.collisionRecoilSide = netSide;
+            if (this.netGrazeCooldown <= 0) {
+              this.netGrazeCooldown = 0.22;
+              this.netBounceTimer = 0.95;
+              this.collisionEvent = { type: 'net-graze', intensity, side: netSide, shakeSec: 0.16 };
+            }
+          } else {
+            // 大角度正面硬撞护网（>=50°）：0.35s 柔性防护网弹性兜停缓冲 + 回推雪道内 2m + 顺下坡对齐
+            this.netCatchTimer = 0.35;
+            this.netCatchPushX = pushNx;
+            this.netCatchPushZ = pushNz;
+            // 计算当前坡面下坡方向 + 沿网向前的顺畅脱困朝向
+            this.world.getNormal(this.pos.x, this.pos.z, this.normal);
+            let downX = this.normal.x + pushNx * 0.65;
+            let downZ = this.normal.z + pushNz * 0.65;
+            if (Math.hypot(downX, downZ) < 0.05) { downX = pushNx; downZ = pushNz; }
+            this.netCatchTargetYaw = Math.atan2(downX, downZ);
+
+            this.vel.multiplyScalar(0.32);
+            this.carveIntensity = 1.5;
+            this.netBounceTimer = 1.35;
+            this.collisionRecoilTimer = 0.40;
+            this.collisionRecoilSide = netSide;
+            this.collisionEvent = { type: 'net-catch', intensity: 1.0, side: netSide, shakeSec: 0.26 };
+            break;
+          }
         }
       }
     }
 
-    // O(1) 树木空间哈希碰撞
+    // O(1) 树木空间哈希碰撞（轻擦切线滑偏 + 树冠抖雪 vs 正面高速撞树 1s 流畅起身）
     const nearbyTrees = this.world.queryNearbyTrees(this.pos.x, this.pos.z, 2.2);
     for (const tr of nearbyTrees) {
-      const minR = 1.05 + tr.scale * 0.32;
+      const minR = 0.92 + tr.scale * 0.26;
       if (tr.dist < minR && tr.dist > 0.001) {
         const nx = (this.pos.x - tr.x) / tr.dist;
         const nz = (this.pos.z - tr.z) / tr.dist;
-        this.pos.x = tr.x + nx * (minR + 0.15);
-        this.pos.z = tr.z + nz * (minR + 0.15);
+        this.pos.x = tr.x + nx * (minR + 0.12);
+        this.pos.z = tr.z + nz * (minR + 0.12);
         this.pos.y = this.world.getHeight(this.pos.x, this.pos.z);
+
         const impact = -(this.vel.x * nx + this.vel.z * nz);
-        if (impact > 12.5 && !this.inPowderZone) {
-          // 高速正面撞树：摔倒 0.9s 自动起身
-          this.crashTimer = 0.9;
-          this.vel.set(nx * 2, 0, nz * 2);
+        const fwdX = Math.sin(this.heading), fwdZ = Math.cos(this.heading);
+        const rightX = -fwdZ, rightZ = fwdX;
+        const treeSide = (rightX * (-nx) + rightZ * (-nz)) >= 0 ? 1 : -1;
+
+        if (impact > 11.8 && !this.inPowderZone) {
+          // 正面高速撞树：1.0s 短促摔倒流畅自动起身
+          this.crashTimer = 1.0;
+          this.vel.set(nx * 2.2, 0, nz * 2.2);
+          this.collisionRecoilTimer = 0.45;
+          this.collisionRecoilSide = treeSide;
+          this.collisionEvent = { type: 'tree-crash', intensity: 1.0, side: treeSide, shakeSec: 0.28 };
         } else {
-          // 粉雪林区与轻擦柔和弹开 + 降速 60%，不强行锁死或重启
-          this.vel.x = (this.vel.x + nx * Math.max(2.2, impact * 1.35)) * 0.45;
-          this.vel.z = (this.vel.z + nz * Math.max(2.2, impact * 1.35)) * 0.45;
-          this.carveIntensity = 1.2;
+          // 低速/侧面擦树：沿树干切线平滑滑偏，保留 ~68% 切向速度 + 护肩微缩 + 扬雪抖落
+          const tx = -nz, tz = nx;
+          const vt = (this.vel.x * tx + this.vel.z * tz) * 0.68;
+          const off = Math.max(1.6, impact * 0.35);
+          this.vel.x = tx * vt + nx * off;
+          this.vel.z = tz * vt + nz * off;
+          this.carveIntensity = 1.35;
+          this.collisionRecoilTimer = 0.26;
+          this.collisionRecoilSide = treeSide;
+          if (!this.collisionEvent) {
+            this.collisionEvent = {
+              type: 'tree-brush',
+              intensity: Math.max(0.35, Math.min(0.9, impact / 11)),
+              side: treeSide,
+              shakeSec: 0.14,
+              pos: [tr.x, tr.y + 3.2, tr.z],
+            };
+          }
         }
       }
     }
