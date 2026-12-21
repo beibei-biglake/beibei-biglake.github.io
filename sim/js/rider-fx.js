@@ -164,6 +164,7 @@ export class RiderVisuals {
     return {
       rigActive: Boolean(activeRig?.ready),
       boneCount: activeRig ? Object.keys(activeRig.bones).length : 0,
+      footLockActive: Boolean(activeRig?.applyFootLock),
       smLean: activeRig ? +activeRig.smLean.toFixed(2) : 0,
       smTuck: activeRig ? +activeRig.smTuck.toFixed(2) : 0,
       smBrake: activeRig ? +activeRig.smBrake.toFixed(2) : 0,
@@ -206,7 +207,7 @@ export class RiderVisuals {
 }
 
 /**
- * V0.4 立体双缘凹槽雪痕（左右微亮受光雪脊 + 中间冰蓝凹陷阴影）
+ * V0.8 立体深压双缘凹槽雪痕（明快受光雪脊 + 鲜明冰蓝凹槽阴影，拉近概念图压刃雪轨质感）
  */
 function createGrooveTexture() {
   const w = 128, h = 64;
@@ -215,11 +216,11 @@ function createGrooveTexture() {
   const ctx = c.getContext('2d');
   const g = ctx.createLinearGradient(0, 0, w, 0);
   g.addColorStop(0.0, 'rgba(255,255,255,0)');
-  g.addColorStop(0.14, 'rgba(255,255,255,0.40)'); // 极轻薄微亮雪缘（消除斜视角厚白边感）
-  g.addColorStop(0.28, 'rgba(136,178,220,0.62)'); // 左压刃凹槽冷蓝影
-  g.addColorStop(0.50, 'rgba(168,204,236,0.34)'); // 凹槽内底
-  g.addColorStop(0.72, 'rgba(128,172,216,0.64)'); // 右压刃凹槽冷蓝影
-  g.addColorStop(0.86, 'rgba(255,255,255,0.40)'); // 右微亮雪缘
+  g.addColorStop(0.12, 'rgba(255,255,255,0.68)'); // 受光压起雪脊高光
+  g.addColorStop(0.26, 'rgba(90,144,202,0.84)');  // 左压刃深冰蓝凹槽影
+  g.addColorStop(0.50, 'rgba(134,178,224,0.48)'); // 凹槽内底冷雪影
+  g.addColorStop(0.74, 'rgba(84,138,198,0.86)');  // 右压刃深冰蓝凹槽影
+  g.addColorStop(0.88, 'rgba(255,255,255,0.68)'); // 右受光雪脊高光
   g.addColorStop(1.0, 'rgba(255,255,255,0)');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, w, h);
@@ -252,7 +253,7 @@ export class TrailRibbon {
       const mat = new THREE.MeshBasicMaterial({
         map: grooveTex,
         transparent: true,
-        opacity: 0.72,
+        opacity: 0.88,
         side: THREE.DoubleSide,
         depthWrite: false,
         polygonOffset: true,
@@ -316,11 +317,11 @@ export class TrailRibbon {
     const y = phys.pos.y + 0.295;
 
     if (phys.boardType === 'snowboard') {
-      const hw = 0.26 + phys.carveIntensity * 0.14;
+      const hw = 0.30 + phys.carveIntensity * 0.18;
       this._pushTrackPoint(this.trackA, phys.pos.x - rx * hw, y, phys.pos.z - rz * hw, phys.pos.x + rx * hw, phys.pos.z + rz * hw, dist);
       this.trackB.mesh.geometry.setDrawRange(0, 0);
     } else {
-      const sep = 0.27, hw = 0.11;
+      const sep = 0.27, hw = 0.135;
       const cxL = phys.pos.x - rx * sep, czL = phys.pos.z - rz * sep;
       const cxR = phys.pos.x + rx * sep, czR = phys.pos.z + rz * sep;
       this._pushTrackPoint(this.trackA, cxL - rx * hw, y, czL - rz * hw, cxL + rx * hw, czL + rz * hw, dist);
@@ -354,8 +355,34 @@ function createSoftPuffTexture() {
   return new THREE.CanvasTexture(c);
 }
 
+function createSnowShardTexture() {
+  const s = 48;
+  const c = document.createElement('canvas');
+  c.width = s; c.height = s;
+  const ctx = c.getContext('2d');
+  // 细腻高反差飞溅雪晶星点（明亮核心 + 柔和微羽化边缘，杜绝近景多边形大块感）
+  const g = ctx.createRadialGradient(24, 24, 1, 24, 24, 21);
+  g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
+  g.addColorStop(0.32, 'rgba(246,252,255,0.92)');
+  g.addColorStop(0.68, 'rgba(210,236,255,0.38)');
+  g.addColorStop(1.0, 'rgba(190,224,252,0.0)');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(24, 24, 21, 0, Math.PI * 2);
+  ctx.fill();
+  // 微小冰晶棱角高光点
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.moveTo(24, 9); ctx.lineTo(29, 20); ctx.lineTo(39, 24);
+  ctx.lineTo(29, 28); ctx.lineTo(24, 39); ctx.lineTo(19, 28);
+  ctx.lineTo(9, 24); ctx.lineTo(19, 20);
+  ctx.closePath();
+  ctx.fill();
+  return new THREE.CanvasTexture(c);
+}
+
 export class SnowSprayParticles {
-  constructor(scene, maxCount = 340) {
+  constructor(scene, maxCount = 380) {
     this.maxCount = maxCount;
     this.cursor = 0;
     this.positions = new Float32Array(maxCount * 3);
@@ -363,17 +390,26 @@ export class SnowSprayParticles {
     this.life = new Float32Array(maxCount);
     this.maxLife = new Float32Array(maxCount);
 
-    // 细碎飞溅雪晶副层
-    this.sparkCount = 160;
+    // 第 2 层：高反差细碎飞溅雪晶
+    this.sparkCount = 260;
     this.sparkCursor = 0;
     this.sparkPos = new Float32Array(this.sparkCount * 3);
     this.sparkVel = new Float32Array(this.sparkCount * 3);
     this.sparkLife = new Float32Array(this.sparkCount);
 
+    // 第 3 层：清脆抛物线飞溅小雪块（压刃/搓雪时呈扇形甩出）
+    this.chunkCount = 150;
+    this.chunkCursor = 0;
+    this.chunkPos = new Float32Array(this.chunkCount * 3);
+    this.chunkVel = new Float32Array(this.chunkCount * 3);
+    this.chunkLife = new Float32Array(this.chunkCount);
+
     for (let i = 0; i < maxCount; i++) this.positions[i * 3 + 1] = -9999;
     for (let i = 0; i < this.sparkCount; i++) this.sparkPos[i * 3 + 1] = -9999;
+    for (let i = 0; i < this.chunkCount; i++) this.chunkPos[i * 3 + 1] = -9999;
 
     const puffTex = createSoftPuffTexture();
+    const shardTex = createSnowShardTexture();
 
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
@@ -381,10 +417,10 @@ export class SnowSprayParticles {
       geo,
       new THREE.PointsMaterial({
         map: puffTex,
-        color: 0xf8fbff,
-        size: 1.05,
+        color: 0xf8fcff,
+        size: 0.88,
         transparent: true,
-        opacity: 0.54,
+        opacity: 0.56,
         depthWrite: false,
       })
     );
@@ -395,17 +431,32 @@ export class SnowSprayParticles {
     this.sparks = new THREE.Points(
       sGeo,
       new THREE.PointsMaterial({
-        map: puffTex,
+        map: shardTex,
         color: 0xffffff,
-        size: 0.28,
+        size: 0.11,
         transparent: true,
-        opacity: 0.82,
+        opacity: 0.92,
         depthWrite: false,
       })
     );
     this.sparks.frustumCulled = false;
 
-    scene.add(this.points, this.sparks);
+    const cGeo = new THREE.BufferGeometry();
+    cGeo.setAttribute('position', new THREE.BufferAttribute(this.chunkPos, 3));
+    this.chunks = new THREE.Points(
+      cGeo,
+      new THREE.PointsMaterial({
+        map: shardTex,
+        color: 0xf2f9ff,
+        size: 0.165,
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false,
+      })
+    );
+    this.chunks.frustumCulled = false;
+
+    scene.add(this.points, this.sparks, this.chunks);
   }
 
   emitPuff(x, y, z, vx, vy, vz, lifeSec) {
@@ -424,36 +475,54 @@ export class SnowSprayParticles {
     const o = i * 3;
     this.sparkPos[o] = x; this.sparkPos[o + 1] = y; this.sparkPos[o + 2] = z;
     this.sparkVel[o] = vx; this.sparkVel[o + 1] = vy; this.sparkVel[o + 2] = vz;
-    this.sparkLife[i] = 0.4 + Math.random() * 0.35;
+    this.sparkLife[i] = 0.38 + Math.random() * 0.36;
+  }
+
+  emitChunk(x, y, z, vx, vy, vz) {
+    const i = this.chunkCursor;
+    this.chunkCursor = (this.chunkCursor + 1) % this.chunkCount;
+    const o = i * 3;
+    this.chunkPos[o] = x; this.chunkPos[o + 1] = y; this.chunkPos[o + 2] = z;
+    this.chunkVel[o] = vx; this.chunkVel[o + 1] = vy; this.chunkVel[o + 2] = vz;
+    this.chunkLife[i] = 0.45 + Math.random() * 0.35;
   }
 
   update(dt, phys, densityScale = 1.0) {
-    if (phys.grounded && phys.speed > 2.5 && phys.carveIntensity > 0.08) {
-      const baseCnt = phys.inPowderZone ? 11 : 5;
-      const count = Math.max(1, Math.ceil(phys.carveIntensity * baseCnt * densityScale));
+    const sprayPower = Math.max(phys.carveIntensity || 0, (phys.brakeAmount || 0) * 1.15);
+    if (phys.grounded && phys.speed > 2.5 && sprayPower > 0.08) {
+      const baseCnt = phys.inPowderZone ? 12 : 6;
+      const count = Math.max(1, Math.ceil(sprayPower * baseCnt * densityScale));
       const backX = -Math.sin(phys.heading);
       const backZ = -Math.cos(phys.heading);
       const rightX = -Math.cos(phys.heading);
       const rightZ = Math.sin(phys.heading);
-      const carveSide = phys.leanAngle >= 0 ? -1 : 1; // 压刃外侧炸出雪浪！
-      const loftBoost = phys.inPowderZone ? 1.7 : 1.0;
+      const carveSide = phys.leanAngle >= 0 ? -1 : 1; // 压刃外侧扇形炸出雪浪与雪晶！
+      const loftBoost = phys.inPowderZone ? 1.65 : 1.0;
 
       for (let k = 0; k < count; k++) {
-        const px = phys.pos.x + rightX * carveSide * (0.28 + Math.random() * 0.45) + backX * (0.45 + Math.random() * 0.65);
-        const pz = phys.pos.z + rightZ * carveSide * (0.28 + Math.random() * 0.45) + backZ * (0.45 + Math.random() * 0.65);
+        const fan = 0.55 + Math.random() * 0.95;
+        const px = phys.pos.x + rightX * carveSide * (0.24 + Math.random() * 0.46) + backX * (0.35 + Math.random() * 0.65);
+        const pz = phys.pos.z + rightZ * carveSide * (0.24 + Math.random() * 0.46) + backZ * (0.35 + Math.random() * 0.65);
         this.emitPuff(
-          px, phys.pos.y + 0.18 + Math.random() * 0.22, pz,
-          backX * (1.2 + Math.random() * 2.4) + rightX * carveSide * (1.4 + Math.random() * 2.4),
-          (0.85 + Math.random() * 1.65) * loftBoost,
-          backZ * (1.2 + Math.random() * 2.4) + rightZ * carveSide * (1.4 + Math.random() * 2.4),
-          0.42 + Math.random() * 0.34
+          px, phys.pos.y + 0.16 + Math.random() * 0.22, pz,
+          backX * (1.2 + Math.random() * 2.2) + rightX * carveSide * (1.6 + Math.random() * 2.6) * fan,
+          (0.8 + Math.random() * 1.65) * loftBoost,
+          backZ * (1.2 + Math.random() * 2.2) + rightZ * carveSide * (1.6 + Math.random() * 2.6) * fan,
+          0.38 + Math.random() * 0.30
         );
-        if (k % 2 === 0) {
-          this.emitSpark(
+        // 清脆飞溅雪晶扇形抛物线喷射
+        this.emitSpark(
+          px, phys.pos.y + 0.24 + Math.random() * 0.15, pz,
+          backX * (2.0 + Math.random() * 4.0) + rightX * carveSide * (2.6 + Math.random() * 4.4) * fan,
+          (1.8 + Math.random() * 2.9) * loftBoost,
+          backZ * (2.0 + Math.random() * 4.0) + rightZ * carveSide * (2.6 + Math.random() * 4.4) * fan
+        );
+        if (k % 2 === 0 && sprayPower > 0.22) {
+          this.emitChunk(
             px, phys.pos.y + 0.22, pz,
-            backX * (2.2 + Math.random() * 3.8) + rightX * carveSide * (2.2 + Math.random() * 3.6),
-            (1.6 + Math.random() * 2.4) * loftBoost,
-            backZ * (2.2 + Math.random() * 3.8) + rightZ * carveSide * (2.2 + Math.random() * 3.6)
+            backX * (1.6 + Math.random() * 3.2) + rightX * carveSide * (2.2 + Math.random() * 3.8) * fan,
+            (2.2 + Math.random() * 2.8) * loftBoost,
+            backZ * (1.6 + Math.random() * 3.2) + rightZ * carveSide * (2.2 + Math.random() * 3.8) * fan
           );
         }
       }
@@ -465,9 +534,9 @@ export class SnowSprayParticles {
       const o = i * 3;
       if (this.life[i] <= 0) this.positions[o + 1] = -9999;
       else {
-        this.vels[o] *= 1 - 1.6 * dt;
-        this.vels[o + 1] -= 4.2 * dt;
-        this.vels[o + 2] *= 1 - 1.6 * dt;
+        this.vels[o] *= 1 - 1.8 * dt;
+        this.vels[o + 1] -= 4.4 * dt;
+        this.vels[o + 2] *= 1 - 1.8 * dt;
         this.positions[o] += this.vels[o] * dt;
         this.positions[o + 1] += this.vels[o + 1] * dt;
         this.positions[o + 2] += this.vels[o + 2] * dt;
@@ -479,27 +548,48 @@ export class SnowSprayParticles {
       const o = i * 3;
       if (this.sparkLife[i] <= 0) this.sparkPos[o + 1] = -9999;
       else {
-        this.sparkVel[o + 1] -= 10.5 * dt;
+        this.sparkVel[o + 1] -= 11.2 * dt;
         this.sparkPos[o] += this.sparkVel[o] * dt;
         this.sparkPos[o + 1] += this.sparkVel[o + 1] * dt;
         this.sparkPos[o + 2] += this.sparkVel[o + 2] * dt;
       }
     }
+    for (let i = 0; i < this.chunkCount; i++) {
+      if (this.chunkLife[i] <= 0) continue;
+      this.chunkLife[i] -= dt;
+      const o = i * 3;
+      if (this.chunkLife[i] <= 0) this.chunkPos[o + 1] = -9999;
+      else {
+        this.chunkVel[o + 1] -= 13.5 * dt;
+        this.chunkPos[o] += this.chunkVel[o] * dt;
+        this.chunkPos[o + 1] += this.chunkVel[o + 1] * dt;
+        this.chunkPos[o + 2] += this.chunkVel[o + 2] * dt;
+      }
+    }
     this.points.geometry.attributes.position.needsUpdate = true;
     this.sparks.geometry.attributes.position.needsUpdate = true;
+    this.chunks.geometry.attributes.position.needsUpdate = true;
   }
 }
 
 /**
- * V0.4 压低电影追尾机位 + 高位斜俯视双视角相机
+ * V0.8 电影感近低追尾机位（V 键支持切换：电影近景 / 标准 / 远景）+ 高位斜俯视相机
  */
+const CHASE_PRESETS = [
+  { id: 'close', label: '近景', distBase: 4.15, distSpd: 0.055, distMax: 1.25, hBase: 1.62, hSpd: 0.018, hMax: 0.42, lookAhead: 24, lookY: 1.25, sideShift: 1.35, fovBase: 54, fovAdd: 9 },
+  { id: 'standard', label: '标准', distBase: 5.95, distSpd: 0.085, distMax: 2.0, hBase: 2.25, hSpd: 0.028, hMax: 0.68, lookAhead: 26, lookY: 1.48, sideShift: 0.95, fovBase: 58, fovAdd: 10 },
+  { id: 'wide', label: '远景', distBase: 8.2, distSpd: 0.11, distMax: 2.6, hBase: 3.05, hSpd: 0.036, hMax: 0.85, lookAhead: 28, lookY: 1.65, sideShift: 0.55, fovBase: 62, fovAdd: 11 },
+];
+
 export class DualCameraRig {
   constructor(camera) {
     this.camera = camera;
     this.mode = 'chase';
+    this.presetIdx = 0; // 默认电影近低机位，主角占画面 ~22–26%
     this.curPos = new THREE.Vector3();
     this.curLook = new THREE.Vector3();
     this.curRoll = 0;
+    this.curSide = 0;
     this.initialized = false;
   }
 
@@ -508,9 +598,25 @@ export class DualCameraRig {
     return this.mode;
   }
 
+  cyclePreset() {
+    this.presetIdx = (this.presetIdx + 1) % CHASE_PRESETS.length;
+    return CHASE_PRESETS[this.presetIdx];
+  }
+
+  setPreset(id) {
+    const idx = CHASE_PRESETS.findIndex((p) => p.id === id);
+    if (idx >= 0) this.presetIdx = idx;
+    return CHASE_PRESETS[this.presetIdx];
+  }
+
+  getPreset() {
+    return CHASE_PRESETS[this.presetIdx];
+  }
+
   snap(phys) {
     this.initialized = false;
     this.curRoll = 0;
+    this.curSide = 0;
     this.update(0.016, phys, null);
   }
 
@@ -521,21 +627,35 @@ export class DualCameraRig {
     if (phys.speed > 4) {
       const vx = phys.vel.x / phys.speed;
       const vz = phys.vel.z / phys.speed;
-      dirX = fwdX * 0.42 + vx * 0.58;
-      dirZ = fwdZ * 0.42 + vz * 0.58;
+      dirX = fwdX * 0.45 + vx * 0.55;
+      dirZ = fwdZ * 0.45 + vz * 0.55;
       const len = Math.hypot(dirX, dirZ) || 1;
       dirX /= len; dirZ /= len;
     }
+    const rightX = -dirZ, rightZ = dirX;
 
     const desiredPos = new THREE.Vector3();
     const desiredLook = new THREE.Vector3();
+    const p = CHASE_PRESETS[this.presetIdx];
 
     if (this.mode === 'chase') {
-      // 压低贴地电影机位：拉近人物突出压刃张力，抬头收尽压雪条纹、远山雾凇与索道
-      const distBack = 6.2 + Math.min(2.6, phys.speed * 0.11);
-      const heightUp = 2.35 + Math.min(0.85, phys.speed * 0.035);
-      desiredPos.set(phys.pos.x - dirX * distBack, phys.pos.y + heightUp, phys.pos.z - dirZ * distBack);
-      desiredLook.set(phys.pos.x + dirX * 26, phys.pos.y + 1.55, phys.pos.z + dirZ * 26);
+      // 压弯时丝滑向弯外侧移构图，突出主角侧影、压刃张力与扑面雪浪
+      const targetSide = -phys.leanAngle * p.sideShift;
+      this.curSide += (targetSide - this.curSide) * (1 - Math.exp(-5.5 * dt));
+
+      const distBack = p.distBase + Math.min(p.distMax, phys.speed * p.distSpd);
+      const heightUp = p.hBase + Math.min(p.hMax, phys.speed * p.hSpd);
+      desiredPos.set(
+        phys.pos.x - dirX * distBack + rightX * this.curSide,
+        phys.pos.y + heightUp,
+        phys.pos.z - dirZ * distBack + rightZ * this.curSide
+      );
+      const lookShift = phys.leanAngle * 1.65;
+      desiredLook.set(
+        phys.pos.x + dirX * p.lookAhead + rightX * lookShift,
+        phys.pos.y + p.lookY,
+        phys.pos.z + dirZ * p.lookAhead + rightZ * lookShift
+      );
     } else {
       desiredPos.set(phys.pos.x - dirX * 26, phys.pos.y + 42, phys.pos.z - dirZ * 26);
       desiredLook.set(phys.pos.x + dirX * 16, phys.pos.y, phys.pos.z + dirZ * 16);
@@ -543,7 +663,7 @@ export class DualCameraRig {
 
     if (world) {
       const camGround = world.getHeight(desiredPos.x, desiredPos.z);
-      if (desiredPos.y < camGround + 1.7) desiredPos.y = camGround + 1.7;
+      if (desiredPos.y < camGround + 1.35) desiredPos.y = camGround + 1.35;
     }
 
     if (!this.initialized) {
@@ -551,21 +671,20 @@ export class DualCameraRig {
       this.curLook.copy(desiredLook);
       this.initialized = true;
     } else {
-      this.curPos.lerp(desiredPos, 1 - Math.exp(-7.2 * dt));
-      this.curLook.lerp(desiredLook, 1 - Math.exp(-9.8 * dt));
+      this.curPos.lerp(desiredPos, 1 - Math.exp(-8.2 * dt));
+      this.curLook.lerp(desiredLook, 1 - Math.exp(-10.5 * dt));
     }
 
     this.camera.position.copy(this.curPos);
     this.camera.lookAt(this.curLook);
 
-    // 追尾模式大角度压弯时轻微镜头随刃倾侧（增强速度沉浸感）
-    const targetRoll = this.mode === 'chase' ? -phys.leanAngle * 0.075 : 0;
-    this.curRoll += (targetRoll - this.curRoll) * Math.min(1, dt * 6);
+    const targetRoll = this.mode === 'chase' ? -phys.leanAngle * 0.095 : 0;
+    this.curRoll += (targetRoll - this.curRoll) * Math.min(1, dt * 6.5);
     if (Math.abs(this.curRoll) > 0.0005) {
       this.camera.rotateZ(this.curRoll);
     }
 
-    const targetFov = this.mode === 'chase' ? 62 + Math.min(12, (phys.speed / 24) * 12) : 52;
+    const targetFov = this.mode === 'chase' ? p.fovBase + Math.min(p.fovAdd, (phys.speed / 24) * p.fovAdd) : 52;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 5);
       this.camera.updateProjectionMatrix();

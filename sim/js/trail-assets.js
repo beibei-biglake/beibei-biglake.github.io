@@ -51,10 +51,10 @@ function createCorduroyTextures() {
       const broad = Math.sin(fx * Math.PI * 2 * 2) * 0.16;
       const seam = Math.pow(Math.max(0, -Math.cos(fx * Math.PI * 2)), 24) * 0.18;
       const shade = Math.max(0, Math.min(1, 0.62 + rib * 0.24 + broad - seam));
-      // 整体高明度纯白微暖，暗槽仅轻淡冰蓝（6% 柔和反差）
-      const r = Math.round(238 + shade * 17);
-      const g = Math.round(244 + shade * 11);
-      const b = Math.round(250 + shade * 5);
+      // 整体高明度纯白微暖，暗槽轻淡冰蓝，拉开清晨面条雪层次
+      const r = Math.round(230 + shade * 25);
+      const g = Math.round(239 + shade * 16);
+      const b = Math.round(248 + shade * 7);
       const idx = (y * size + x) * 4;
       dd[idx] = r; dd[idx + 1] = g; dd[idx + 2] = b; dd[idx + 3] = 255;
     }
@@ -114,16 +114,16 @@ export function buildHighResTrailMeshes(scene, world) {
   const trailMat = new THREE.MeshStandardMaterial({
     map: diffTex,
     normalMap: normTex,
-    normalScale: new THREE.Vector2(0.42, 0.42),
+    normalScale: new THREE.Vector2(0.64, 0.64),
     vertexColors: true,
-    roughness: 0.62,
+    roughness: 0.56,
     metalness: 0.01,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
 
-  // 注入视角相关雪晶微闪烁（Snow Micro-Sparkle）+ 远距平滑洁白过渡（杜绝摩尔纹与粗条杠）
+  // 注入视角相关雪晶微闪烁（Snow Micro-Sparkle）+ 全道宽近中景细腻面条雪延伸（杜绝远距摩尔纹）
   trailMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorldPos;')
@@ -138,7 +138,7 @@ export function buildHighResTrailMeshes(scene, world) {
         `
         #include <normal_fragment_maps>
         float camDistNorm = length(cameraPosition - vSnowWorldPos);
-        float cordFade = 1.0 - smoothstep(14.0, 48.0, camDistNorm);
+        float cordFade = 1.0 - smoothstep(28.0, 92.0, camDistNorm);
         normal = normalize(mix(nonPerturbedNormal, normal, cordFade));
         `
       )
@@ -147,14 +147,14 @@ export function buildHighResTrailMeshes(scene, world) {
         `
         float camDistSp = length(cameraPosition - vSnowWorldPos);
         vec3 sViewDir = normalize(cameraPosition - vSnowWorldPos);
-        vec2 cell = floor(vSnowWorldPos.xz * 42.0);
+        vec2 cell = floor(vSnowWorldPos.xz * 78.0);
         float rnd1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
         float rnd2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
-        vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.55, 1.0, (rnd2 - 0.5) * 0.55));
-        vec3 sunDir = normalize(vec3(0.86, 0.34, 0.38));
-        float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 64.0);
-        float distFade = 1.0 - smoothstep(6.0, 42.0, camDistSp);
-        gl_FragColor.rgb += vec3(0.98, 0.99, 1.0) * glint * distFade * 0.34;
+        vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.52, 1.0, (rnd2 - 0.5) * 0.52));
+        vec3 sunDir = normalize(vec3(0.86, 0.30, -0.38));
+        float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 96.0);
+        float distFade = 1.0 - smoothstep(5.0, 34.0, camDistSp);
+        gl_FragColor.rgb += vec3(1.0, 0.99, 0.97) * glint * distFade * 0.22;
         #include <dithering_fragment>
         `
       );

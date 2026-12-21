@@ -28,5 +28,6 @@ Thumbs.db
 sim/models/src/terrain-ultra/*.png
 sim/models/src/terrain-ultra/*.webp
 sim/models/src/terrain-ultra/*.glb
+sim/models/src/v08-hero/*.glb
 sim/models/src/terrain-ultra/work/
 sim/models/src/**/__pycache__/

@@ -652,8 +652,8 @@ export function buildBeidahuSceneObjects(
   for (const tr of world.featuredTrails) {
     if (tr.isPark || !tr.points || tr.points.length < 2) continue;
     const isHero = tr.id === 'd14-qingyun';
-    const spacing = isHero ? 11 : 17;
-    const rowsPerSide = isHero ? 3 : 2;
+    const spacing = isHero ? 10.5 : 19.5;
+    const rowsPerSide = isHero ? 3 : 1;
     let carry = 0;
 
     for (let i = 1; i < tr.points.length; i++) {
@@ -671,23 +671,24 @@ export function buildBeidahuSceneObjects(
 
         for (const side of [-1, 1]) {
           for (let r = 0; r < rowsPerSide; r++) {
-            const lat = tr.halfWidth + 8.5 + r * 8.5 + tRnd() * 7.5; // 严格落在拦网外侧 8.5m–35m
-            const along = (tRnd() - 0.5) * spacing * 0.75;
+            const lat = tr.halfWidth + 7.2 + r * 8.2 + tRnd() * 5.8; // 护栏外 7.2m–30m 蓬松高大冷杉林廊（零遮挡雪道）
+            const along = (tRnd() - 0.5) * spacing * 0.78;
             const tx = cx + rx * side * lat + dx * along;
             const tz = cz + rz * side * lat + dz * along;
 
             // 严禁落入任何雪道面（含邻道/引线）或岔口开口区
             const surf = world.getSurfaceInfo(tx, tz);
-            if (surf.piste > 0.05) continue;
+            if (surf.piste > 0.04) continue;
             let nearJunc = false;
             for (const j of junctions) {
               const jx = tx - j.x, jz = tz - j.z;
-              if (jx * jx + jz * jz < 30 * 30) { nearJunc = true; break; }
+              if (jx * jx + jz * jz < 28 * 28) { nearJunc = true; break; }
             }
             if (nearJunc) continue;
 
             const ty = getHeight(tx, tz);
-            const sc = (r === 0 ? 0.92 : 1.05) + tRnd() * 0.45;
+            // 适配新版 16.5m / 18.5m 蓬松雾凇冷杉真实比例（最终树高 ~15m–21.5m，长树影修长自然）
+            const sc = (r === 0 ? 0.88 : 0.96) + tRnd() * 0.28;
             const rot = tRnd() * Math.PI * 2;
             extraTrees.push(tx, ty, tz, sc, rot);
           }
@@ -719,8 +720,9 @@ export function buildBeidahuSceneObjects(
       const stride = tr.isFeatured ? 3 : 5;
       for (let i = 0; i < tr.points.length; i += stride) corridorPts.push(tr.points[i]);
     }
-    const SHADOW_R2 = 115 * 115;
-    const MID_R2 = 265 * 265;
+    const SHADOW_R2 = 76 * 76;
+    const MID_R2 = 215 * 215;
+    const nearCandidates = [];
     const midCandidates = [];
 
     for (let i = 0; i < world.treeCount; i++) {
@@ -733,19 +735,24 @@ export function buildBeidahuSceneObjects(
         if (d2 < minD2) minD2 = d2;
       }
       if (minD2 <= SHADOW_R2) {
-        nearShadowIndices.push(i);
+        nearCandidates.push({ idx: i, d2: minD2 });
       } else if (minD2 <= MID_R2) {
         midCandidates.push({ idx: i, d2: minD2 });
       } else {
         farTreeIndices.push(i);
       }
     }
-    // 全部道边加密林带（extraTrees）100% 进入近景 Blender 精模阴影层
+    // 全部道边加密冷杉林廊（extraTrees）优先进入近景阴影层，再按距雪道由近及远补足，兼顾全道蓬松林廊与 PC 极致档 60fps 稳帧
     for (let i = world.treeCount; i < totalTreeCount; i++) nearShadowIndices.push(i);
+    nearCandidates.sort((a, b) => a.d2 - b.d2);
+    const MAX_NEAR_SHADOW = 2600;
+    for (let k = 0; k < nearCandidates.length; k++) {
+      if (nearShadowIndices.length < MAX_NEAR_SHADOW) nearShadowIndices.push(nearCandidates[k].idx);
+      else midCandidates.push(nearCandidates[k]);
+    }
 
-    // 中景按由近及远严格优先进入精模层（上限 3200 棵保证双端流畅，超出再平滑落入同色系远山代理）
     midCandidates.sort((a, b) => a.d2 - b.d2);
-    const MAX_MID_GLB = 3200;
+    const MAX_MID_GLB = 1000;
     for (let k = 0; k < midCandidates.length; k++) {
       if (k < MAX_MID_GLB) midGlbIndices.push(midCandidates[k].idx);
       else farTreeIndices.push(midCandidates[k].idx);
@@ -762,7 +769,7 @@ export function buildBeidahuSceneObjects(
           if (part.geometry?.attributes?.color && part.material) {
             part.material.vertexColors = true;
             part.material.color?.setHex(0xffffff);
-            if (typeof part.material.roughness === 'number') part.material.roughness = Math.max(0.68, part.material.roughness);
+            if (typeof part.material.roughness === 'number') part.material.roughness = Math.max(0.72, part.material.roughness);
           }
           const inst = new THREE.InstancedMesh(part.geometry, part.material, indices.length);
           inst.castShadow = castShadowFlag;
@@ -770,10 +777,12 @@ export function buildBeidahuSceneObjects(
           inst.frustumCulled = false;
           indices.forEach((treeIdx, k) => {
             const ti = treeIdx * 5;
-            const sc = allTrees[ti + 3];
+            // world.trees 原始缩放针对旧 11.2m 树生成，按 0.72 校准适配新版 16.5m/18.5m 蓬松冷杉；extraTrees 已按新树校准
+            const rawSc = allTrees[ti + 3];
+            const sc = treeIdx < world.treeCount ? rawSc * 0.72 : rawSc;
             dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.25, allTrees[ti + 2]);
             dummy.rotation.set(0, allTrees[ti + 4], 0);
-            dummy.scale.set(sc, sc * (0.92 + (treeIdx % 5) * 0.04), sc);
+            dummy.scale.set(sc, sc * (0.94 + (treeIdx % 5) * 0.03), sc);
             dummy.updateMatrix();
             inst.setMatrixAt(k, dummy.matrix);
             const tint = treeIdx % 4;
@@ -822,8 +831,8 @@ export function buildBeidahuSceneObjects(
         [2.22, 2.6, 6.0, 0.52],
         [1.55, 2.9, 8.3, 1.04],
       ]);
-      const farPineInst = new THREE.InstancedMesh(farPineGeo, new THREE.MeshLambertMaterial({ color: 0x456b73 }), farTreeIndices.length);
-      const farSnowInst = new THREE.InstancedMesh(farSnowGeo, new THREE.MeshLambertMaterial({ color: 0xeef6ff }), farTreeIndices.length);
+      const farPineInst = new THREE.InstancedMesh(farPineGeo, new THREE.MeshLambertMaterial({ color: 0x89aec2 }), farTreeIndices.length);
+      const farSnowInst = new THREE.InstancedMesh(farSnowGeo, new THREE.MeshLambertMaterial({ color: 0xf4f9ff }), farTreeIndices.length);
       farTreeIndices.forEach((treeIdx, k) => {
         const ti = treeIdx * 5;
         const sc = allTrees[ti + 3];
@@ -924,8 +933,35 @@ export function buildBeidahuSceneObjects(
   const liftGroup = new THREE.Group();
   const pylonGeo = new THREE.CylinderGeometry(0.45, 0.75, 16, 6);
   const crossGeo = new THREE.BoxGeometry(6.4, 0.65, 0.8);
-  const pylonMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
-  const cableMat = new THREE.LineBasicMaterial({ color: 0x1e293b });
+  const pylonMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
+  // V0.8 距离渐隐冷灰钢缆材质（≤220m 清晰呈现，220m→540m 平滑消融，彻底消灭远山黑色铁轨线！）
+  const cableMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uColor: { value: new THREE.Color(0x4b5f75) },
+      uFogColor: { value: new THREE.Color(0xd0e6fa) },
+    },
+    vertexShader: `
+      varying float vCamDist;
+      void main() {
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vCamDist = length(cameraPosition - wp.xyz);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform vec3 uFogColor;
+      varying float vCamDist;
+      void main() {
+        float fade = 1.0 - smoothstep(210.0, 540.0, vCamDist);
+        if (fade <= 0.015) discard;
+        vec3 col = mix(uColor, uFogColor, smoothstep(140.0, 480.0, vCamDist) * 0.72);
+        gl_FragColor = vec4(col, fade * 0.78);
+      }
+    `,
+  });
 
   const animatedCabins = [];
   const majorLiftRegex = /^(G|大G|K|H|J|M|E|D|C|A索|B)$/;
@@ -978,6 +1014,33 @@ export function buildBeidahuSceneObjects(
         if (part.geometry?.attributes?.color && part.material) {
           part.material.vertexColors = true;
           part.material.color?.setHex(0xffffff);
+        }
+        // 远景（>700m）索道塔架柔和融入大气雾，避免远山出现暗黑斑点
+        if (part.material && !part.material.userData?._v08HazePatched) {
+          part.material.userData = { ...(part.material.userData || {}), _v08HazePatched: true };
+          part.material.onBeforeCompile = (shader) => {
+            shader.vertexShader = shader.vertexShader
+              .replace('#include <common>', '#include <common>\nvarying float vTowerCamDist;')
+              .replace(
+                '#include <worldpos_vertex>',
+                `#include <worldpos_vertex>
+                vec4 twPos = vec4(transformed, 1.0);
+                #ifdef USE_INSTANCING
+                  twPos = instanceMatrix * twPos;
+                #endif
+                twPos = modelMatrix * twPos;
+                vTowerCamDist = length(cameraPosition - twPos.xyz);`
+              );
+            shader.fragmentShader = shader.fragmentShader
+              .replace('#include <common>', '#include <common>\nvarying float vTowerCamDist;')
+              .replace(
+                '#include <fog_fragment>',
+                `#include <fog_fragment>
+                float towerHaze = smoothstep(650.0, 1650.0, vTowerCamDist);
+                gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.76, 0.85, 0.94), towerHaze * 0.78);`
+              );
+          };
+          part.material.customProgramCacheKey = () => 'beidahu-tower-haze-v08';
         }
         const inst = new THREE.InstancedMesh(part.geometry, part.material, pylonTransforms.length);
         inst.castShadow = true;

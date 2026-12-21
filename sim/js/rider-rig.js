@@ -1,17 +1,45 @@
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
- * V0.7 19 骨骼物理驱动人物动作控制器（单板 + 双板通用）
- * 严格遵循 rig-spec.json 的父局部绝对位姿（pos + quat XYZW），保持 board_root 固定贴地 y=0，
- * 支持 7 种 60Hz 弹簧阻尼连续动作：直滑呼吸 / 左右双侧立刃压弯 / 换刃起身释压 / 高速抱团夹杖 / 搓雪后坐 / 腾空抓板 / 落地弹性缓冲。
+ * V0.8 二阶临界阻尼弹簧 + 四元数 SLERP 高丝滑人物动作驱动引擎
+ * - 向下兼容 V0.7 19 骨骼（spine/chest/head/arms/legs + board_root）
+ * - 原生自动识别并驱动 V0.8 36–40 精细骨骼（spine_01/02/03/chest、neck_01/02、clavicle_L/R、fingers_L/R、toe_L/R 及 hood_tip/jacket_hem_L/R/pack_sway 次级惯性骨）
+ * - 二阶弹簧阻尼提供 C1 连续加速度过渡，覆盖：直滑呼吸 / 地形膝盖微吸震 / 换刃起身释压入弯 / 深压反拧看弯心 / 高速抱团夹杖 / 搓雪拧胯后坐 / 腾空抓板 / 落地多关节弹性缓冲
  */
 
 const _vTmp = new THREE.Vector3();
 const _vA = new THREE.Vector3();
-const _vB = new THREE.Vector3();
 const _qTmp = new THREE.Quaternion();
 const _qAdd = new THREE.Quaternion();
 const _eTmp = new THREE.Euler(0, 0, 0, 'XYZ');
+
+class Spring1D {
+  constructor(val = 0, omega = 12, zeta = 0.92) {
+    this.x = val;
+    this.v = 0;
+    this.omega = omega;
+    this.zeta = zeta;
+  }
+
+  snap(val) {
+    this.x = val;
+    this.v = 0;
+  }
+
+  step(target, dt) {
+    // 半隐式稳定二阶阻尼弹簧积分（小步长细分防高帧/低帧发散）
+    const sub = dt > 0.02 ? 2 : 1;
+    const h = dt / sub;
+    const w = this.omega;
+    const z = this.zeta;
+    for (let i = 0; i < sub; i++) {
+      const a = w * w * (target - this.x) - 2 * z * w * this.v;
+      this.v += a * h;
+      this.x += this.v * h;
+    }
+    return this.x;
+  }
+}
 
 const MIRROR_NAME = (name) => {
   if (name.endsWith('_L')) return `${name.slice(0, -2)}_R`;
@@ -30,9 +58,6 @@ function parsePoseMap(rawPose) {
   return out;
 }
 
-/**
- * 为双板构建 YZ 平面对称镜像压弯姿态（实现左/右双向零滑脚精准压刃）
- */
 function buildMirroredSkiCarve(neutral, carve) {
   const out = {};
   for (const name of Object.keys(neutral)) {
@@ -51,32 +76,33 @@ function buildMirroredSkiCarve(neutral, carve) {
   return out;
 }
 
-/**
- * 为单板构建反侧（Toe-Edge / 左转向 +X 倾倒）压弯姿态（保留真实腿部屈膝贴板不穿模）
- */
 function buildCounterSnowboardCarve(neutral, carve) {
   const out = {};
   for (const name of Object.keys(neutral)) {
     const n = neutral[name];
     const c = carve[name] || n;
     if (name === 'hips') {
-      // 前刃（Toe-Edge）重心微向 +X（胸前侧）压入并下沉屈膝
       out[name] = {
         pos: new THREE.Vector3(n.pos.x + 0.135, c.pos.y + 0.012, n.pos.z + 0.02),
         quat: n.quat.clone(),
       };
-    } else if (name === 'spine' || name === 'chest' || name === 'head') {
+    } else if (
+      name === 'spine' || name.startsWith('spine_') || name === 'chest' ||
+      name === 'neck' || name.startsWith('neck_') || name === 'head'
+    ) {
       out[name] = {
         pos: n.pos.clone(),
         quat: new THREE.Quaternion(c.quat.x, -c.quat.y, -c.quat.z * 0.85, c.quat.w).normalize(),
       };
-    } else if (name === 'upper_arm_L' || name === 'upper_arm_R') {
+    } else if (name.startsWith('upper_arm_') || name.startsWith('clavicle_') || name.startsWith('shoulder_')) {
       out[name] = {
         pos: n.pos.clone(),
         quat: new THREE.Quaternion(-c.quat.x * 0.9, c.quat.y, c.quat.z, c.quat.w).normalize(),
       };
-    } else if (name === 'thigh_L' || name === 'thigh_R' || name === 'shin_L' || name === 'shin_R' || name === 'foot_L' || name === 'foot_R') {
-      // 腿部保持 Blender 校准的屈膝贴板压缩角，仅微反侧倾分量
+    } else if (
+      name.startsWith('thigh_') || name.startsWith('shin_') ||
+      name.startsWith('foot_') || name.startsWith('toe_')
+    ) {
       out[name] = {
         pos: n.pos.clone(),
         quat: new THREE.Quaternion(c.quat.x, -c.quat.y * 0.6, c.quat.z * 0.85, c.quat.w).normalize(),
@@ -91,7 +117,7 @@ function buildCounterSnowboardCarve(neutral, carve) {
 export class RiderRigController {
   constructor(rigRoot, modelKey, rigSpec) {
     this.root = rigRoot;
-    this.modelKey = modelKey; // 'rider-snowboard' | 'rider-ski'
+    this.modelKey = modelKey;
     this.isSki = modelKey === 'rider-ski';
     this.bones = {};
 
@@ -99,47 +125,111 @@ export class RiderRigController {
       if (obj.isBone) this.bones[obj.name] = obj;
       if (obj.isSkinnedMesh && obj.skeleton) {
         obj.frustumCulled = false;
+        if (!this.skinnedMesh) this.skinnedMesh = obj;
         for (const b of obj.skeleton.bones) {
           if (b && b.name) this.bones[b.name] = b;
         }
       }
     });
 
+    // V0.8 脚部防漂移 2-Bone 锚定（绑定姿态初始化一次，每次混合后强制锁紧 foot_L / foot_R 与 board_root，消除 3.4cm 漂移与穿地）
+    this.applyFootLock = null;
+    if (this.skinnedMesh?.skeleton) {
+      const skel = this.skinnedMesh.skeleton;
+      const board = skel.getBoneByName('board_root');
+      const footL = skel.getBoneByName('foot_L');
+      const footR = skel.getBoneByName('foot_R');
+      if (board && footL && footR) {
+        rigRoot.updateWorldMatrix(true, true);
+        const locks = [footL, footR].map((foot) => {
+          const local = board.worldToLocal(foot.getWorldPosition(new THREE.Vector3()));
+          return { foot, local, scratch: local.clone() };
+        });
+        this.applyFootLock = () => {
+          rigRoot.updateWorldMatrix(true, true);
+          for (const { foot, local, scratch } of locks) {
+            board.localToWorld(scratch.copy(local));
+            if (foot.parent) {
+              foot.position.copy(foot.parent.worldToLocal(scratch));
+              foot.updateMatrixWorld(true);
+            }
+          }
+        };
+      }
+    }
+
     const spec = rigSpec?.models?.[modelKey];
     const rawPoses = spec?.poses || {};
     this.neutral = parsePoseMap(rawPoses.neutral);
-    this.carveR = parsePoseMap(rawPoses.carve); // 原始 carve：hips 向 -X（右转压刃）
-    this.carveL = this.isSki
+    this.carveR = parsePoseMap(rawPoses.carve || rawPoses.carve_R);
+    this.carveL = rawPoses.carve_L
+      ? parsePoseMap(rawPoses.carve_L)
+      : this.isSki
       ? buildMirroredSkiCarve(this.neutral, this.carveR)
       : buildCounterSnowboardCarve(this.neutral, this.carveR);
     this.tuck = parsePoseMap(rawPoses.tuck);
+    this.grabPose = rawPoses.air || rawPoses.grab ? parsePoseMap(rawPoses.air || rawPoses.grab) : null;
+
+    // 兼容未写入 rigSpec 的次级/新增骨骼：记录其加载时默认局部变换作为 neutral
+    for (const [bName, bObj] of Object.entries(this.bones)) {
+      if (bName === 'board_root') continue;
+      if (!this.neutral[bName]) {
+        const rest = { pos: bObj.position.clone(), quat: bObj.quaternion.clone().normalize() };
+        this.neutral[bName] = rest;
+        this.carveR[bName] = { pos: rest.pos.clone(), quat: rest.quat.clone() };
+        this.carveL[bName] = { pos: rest.pos.clone(), quat: rest.quat.clone() };
+        this.tuck[bName] = { pos: rest.pos.clone(), quat: rest.quat.clone() };
+      }
+    }
 
     this.boneNames = Object.keys(this.neutral);
+    this.spineBones = this.boneNames.filter((n) => n === 'spine' || n.startsWith('spine_'));
+    this.neckBones = this.boneNames.filter((n) => n === 'neck' || n.startsWith('neck_'));
     this.ready = this.boneNames.length > 0 && Object.keys(this.bones).length > 0;
 
-    // 60Hz 平滑物理状态变量
-    this.smLean = 0;       // -1 (左转/+X) .. +1 (右转/-X)
+    // V0.8 二阶弹簧阻尼通道（C1 丝滑加减速 + 自然惯性回弹）
+    this.spLean = new Spring1D(0, 12.5, 0.88);
+    this.spTuck = new Spring1D(0, 11.0, 0.90);
+    this.spBrake = new Spring1D(0, 13.0, 0.86);
+    this.spAir = new Spring1D(0, 15.0, 0.82);
+    this.spGrab = new Spring1D(0, 14.5, 0.82);
+    this.spUnweight = new Spring1D(0, 14.0, 0.72);
+    this.spSquash = new Spring1D(0, 15.5, 0.68);
+    this.spLookY = new Spring1D(0, 11.5, 0.85);
+    this.spSecondarySway = new Spring1D(0, 9.5, 0.52); // 次级衣摆/帽兜/背包柔和延迟摆动
+    this.spSecondaryPitch = new Spring1D(0, 10.5, 0.55);
+
+    this.smLean = 0;
     this.smTuck = 0;
     this.smBrake = 0;
     this.smAir = 0;
     this.smGrab = 0;
+    this.landSquash = 0;
     this.prevLeanSign = 0;
-    this.unweightPulse = 0; // 换刃起身释压脉冲
-    this.landSquash = 0;    // 落地弹性深蹲缓冲
+    this.unweightTimer = 0;
     this.prevGrounded = true;
     this.prevVy = 0;
+    this.prevSpeed = 0;
+    this.prevPoseQuats = new Map();
     this.time = 0;
   }
 
   snapFromPhysics(phys) {
-    this.smLean = Math.max(-1, Math.min(1, phys.leanAngle * 1.95));
-    this.smTuck = phys.tuckAmount || 0;
-    this.smBrake = phys.brakeAmount || 0;
-    this.smAir = phys.grounded ? 0 : 1;
-    this.smGrab = phys.isGrabbing ? 1 : 0;
-    this.unweightPulse = 0;
-    this.landSquash = 0;
+    const lean = Math.max(-1, Math.min(1, phys.leanAngle * 1.95));
+    this.spLean.snap(lean);
+    this.spTuck.snap(phys.tuckAmount || 0);
+    this.spBrake.snap(phys.brakeAmount || 0);
+    this.spAir.snap(phys.grounded ? 0 : 1);
+    this.spGrab.snap(phys.isGrabbing ? 1 : 0);
+    this.spUnweight.snap(0);
+    this.spSquash.snap(0);
+    this.spLookY.snap(lean * 0.24);
+    this.spSecondarySway.snap(0);
+    this.spSecondaryPitch.snap(0);
+    this.unweightTimer = 0;
     this.prevGrounded = Boolean(phys.grounded);
+    this.prevSpeed = phys.speed || 0;
+    this.prevPoseQuats.clear();
     this.update(1 / 60, phys);
   }
 
@@ -148,61 +238,76 @@ export class RiderRigController {
     const safeDt = Math.max(0.001, Math.min(0.05, dt || 1 / 60));
     this.time += safeDt;
 
-    // 1. 物理输入平滑阻尼（指数插值，杜绝抽搐抖动）
-    // phys.leanAngle > 0 为右转（-X 压刃），对应 carveR；phys.leanAngle < 0 为左转（+X 压刃），对应 carveL
+    // 1. 更新全部二阶弹簧阻尼通道
     const targetLean = Math.max(-1, Math.min(1, phys.leanAngle * 1.95));
-    const leanAlpha = 1 - Math.exp(-11.5 * safeDt);
-    this.smLean += (targetLean - this.smLean) * leanAlpha;
+    this.smLean = Math.max(-1.08, Math.min(1.08, this.spLean.step(targetLean, safeDt)));
+    this.smTuck = Math.max(0, Math.min(1, this.spTuck.step(phys.tuckAmount || 0, safeDt)));
+    this.smBrake = Math.max(0, Math.min(1, this.spBrake.step(phys.brakeAmount || 0, safeDt)));
+    this.smAir = Math.max(0, Math.min(1, this.spAir.step(phys.grounded ? 0 : 1, safeDt)));
+    this.smGrab = Math.max(0, Math.min(1, this.spGrab.step(phys.isGrabbing ? 1 : 0, safeDt)));
 
-    const tuckAlpha = 1 - Math.exp(-10.0 * safeDt);
-    this.smTuck += ((phys.tuckAmount || 0) - this.smTuck) * tuckAlpha;
-
-    const brakeAlpha = 1 - Math.exp(-12.0 * safeDt);
-    this.smBrake += ((phys.brakeAmount || 0) - this.smBrake) * brakeAlpha;
-
-    const airTarget = phys.grounded ? 0 : 1;
-    this.smAir += (airTarget - this.smAir) * (1 - Math.exp(-14.0 * safeDt));
-    this.smGrab += ((phys.isGrabbing ? 1 : 0) - this.smGrab) * (1 - Math.exp(-15.0 * safeDt));
-
-    // 2. 换刃释压检测（左右压刃跨零点时触发轻盈“起身释压 → 沉入新弯”）
-    const curSign = Math.abs(this.smLean) > 0.16 ? Math.sign(this.smLean) : 0;
+    // 2. 换刃起身释压（Up-unweighting）：跨过零点时触发自然 0.24s 起身过渡再顺滑压入新弯
+    const curSign = Math.abs(targetLean) > 0.14 ? Math.sign(targetLean) : 0;
     if (curSign !== 0 && this.prevLeanSign !== 0 && curSign !== this.prevLeanSign && phys.grounded) {
-      this.unweightPulse = 1.0;
+      this.unweightTimer = 0.24;
     }
     if (curSign !== 0) this.prevLeanSign = curSign;
-    this.unweightPulse = Math.max(0, this.unweightPulse - safeDt * 3.6);
+    if (this.unweightTimer > 0) this.unweightTimer = Math.max(0, this.unweightTimer - safeDt);
+    const unweightTarget = this.unweightTimer > 0 ? Math.sin((this.unweightTimer / 0.24) * Math.PI) : 0;
+    const smUnweight = Math.max(0, this.spUnweight.step(unweightTarget, safeDt));
 
-    // 3. 落地瞬间弹性吸震缓冲（按垂直冲击速度触发 0.28s 深蹲回弹）
+    // 3. 落地多关节弹性吸震缓冲（Impact Compression + Follow-through）
     if (!this.prevGrounded && phys.grounded) {
-      const impact = Math.max(0.28, Math.min(1.0, Math.abs(this.prevVy) / 8.5));
-      this.landSquash = Math.max(this.landSquash, impact);
+      const impact = Math.max(0.32, Math.min(1.0, Math.abs(this.prevVy) / 8.0));
+      this.spSquash.v += impact * 10.5;
     }
     this.prevGrounded = Boolean(phys.grounded);
     this.prevVy = phys.vel?.y || 0;
-    this.landSquash *= Math.exp(-9.2 * safeDt);
-    if (this.landSquash < 0.005) this.landSquash = 0;
+    this.landSquash = Math.max(0, Math.min(1.0, this.spSquash.step(0, safeDt)));
 
-    // 计算综合权重
-    const absLean = Math.abs(this.smLean);
+    // 4. 视线前瞻 & 次级衣摆/帽兜/雪包惯性响应
+    const lookTarget = this.smLean * 0.26 - this.smBrake * this.smLean * 0.10;
+    const smLookY = this.spLookY.step(lookTarget, safeDt);
+    const speed = phys.speed || 0;
+    const accel = (speed - this.prevSpeed) / safeDt;
+    this.prevSpeed = speed;
+    const speedFactor = Math.min(1, speed / 20);
+    const secSway = this.spSecondarySway.step(-this.spLean.v * 0.08 - this.smLean * 0.14, safeDt);
+    const secPitch = this.spSecondaryPitch.step(Math.max(-0.25, Math.min(0.30, -accel * 0.014 + speedFactor * 0.14)), safeDt);
+
+    // 5. 地形颠簸膝盖微吸震（Terrain Suspension）与自然滑雪呼吸节律
+    const absLean = Math.min(1, Math.abs(this.smLean));
     const carvePose = this.smLean >= 0 ? this.carveR : this.carveL;
-    const carveW = Math.min(1.0, absLean * (1 - this.smTuck * 0.45));
-    // 落地缓冲、搓雪、起跳收腿均复用 tuck 精准校准的屈膝腿部压缩，100% 保证脚底贴板零穿透
-    const legCompressW = Math.min(1.0, Math.max(this.smTuck, this.landSquash * 0.85, this.smBrake * 0.55, this.smAir * 0.52));
-    const upperTuckW = Math.min(1.0, Math.max(this.smTuck, this.landSquash * 0.48));
+    const carveW = Math.min(1.0, absLean * (1 - this.smTuck * 0.42) * (1 - smUnweight * 0.22));
+    const terrainRipple = phys.grounded
+      ? (Math.sin(this.time * (9.2 + speedFactor * 6.5)) * 0.55 + Math.sin(this.time * (15.4 + speedFactor * 8.0)) * 0.45) * 0.011 * speedFactor
+      : 0;
+    const legCompressW = Math.min(
+      1.0,
+      Math.max(
+        this.smTuck,
+        this.landSquash * 0.92,
+        this.smBrake * 0.58,
+        this.smAir * 0.54,
+        Math.max(0, -terrainRipple * 6.5) * 0.18
+      )
+    );
+    const upperTuckW = Math.min(1.0, Math.max(this.smTuck, this.landSquash * 0.52));
 
-    const speedFactor = Math.min(1, (phys.speed || 0) / 18);
-    const breathe = Math.sin(this.time * (2.6 + speedFactor * 2.2));
-    const bumpBounce = phys.grounded ? Math.sin(this.time * (8.5 + speedFactor * 6)) * 0.008 * speedFactor : 0;
-    const unweightRise = Math.sin(this.unweightPulse * Math.PI) * 0.048;
+    const breathe = Math.sin(this.time * (2.5 + speedFactor * 2.1));
+    const unweightRise = smUnweight * 0.056;
+    const spineSplit = 1 / Math.max(1, this.spineBones.length);
+    const neckSplit = 1 / Math.max(1, this.neckBones.length);
 
-    // 保持 board_root 固定贴地
+    // 保持 board_root 永远稳稳贴地
     const boardRoot = this.bones.board_root;
     if (boardRoot) {
       boardRoot.position.set(0, 0, 0);
       boardRoot.quaternion.identity();
     }
 
-    // 4. 逐骨骼混合计算（neutral -> carve -> tuck/compression -> 叠加精细生理微动）
+    // 6. 逐骨骼 SLERP 状态融合树 + 次级动效
+    const frameSmooth = 1 - Math.exp(-32 * safeDt);
     for (const name of this.boneNames) {
       const bone = this.bones[name];
       if (!bone) continue;
@@ -210,18 +315,25 @@ export class RiderRigController {
       const c = carvePose[name] || n;
       const tk = this.tuck[name] || n;
 
-      const isLower = name === 'hips' || name.startsWith('thigh_') || name.startsWith('shin_') || name.startsWith('foot_');
-      const isArm = name.startsWith('shoulder_') || name.startsWith('upper_arm_') || name.startsWith('forearm_') || name.startsWith('hand_');
+      const isLower =
+        name === 'hips' || name.startsWith('thigh_') || name.startsWith('shin_') ||
+        name.startsWith('foot_') || name.startsWith('toe_');
+      const isSpine = name === 'spine' || name.startsWith('spine_');
+      const isNeck = name === 'neck' || name.startsWith('neck_');
+      const isArm =
+        name.startsWith('clavicle_') || name.startsWith('shoulder_') ||
+        name.startsWith('upper_arm_') || name.startsWith('forearm_') ||
+        name.startsWith('hand_') || name.startsWith('fingers_');
+      const isSecondary = name === 'hood_tip' || name.startsWith('jacket_hem_') || name === 'pack_sway';
 
-      // 基底：neutral -> carve
+      // 基底位姿：neutral -> carve（四元数 SLERP）
       _vTmp.copy(n.pos).lerp(c.pos, carveW);
       _qTmp.copy(n.quat).slerp(c.quat, carveW);
 
-      // 叠加抱团 / 落地深蹲 / 搓雪屈膝压缩
+      // 叠加抱团 / 落地缓冲 / 搓雪 / 膝盖吸震压缩
       const compW = isLower ? legCompressW : upperTuckW;
       if (compW > 0.001) {
         _vA.copy(n.pos).lerp(tk.pos, compW);
-        // 保留压刃时的骨盆横向位移，垂直高度取压缩与压刃的协调融合
         if (name === 'hips') {
           _vTmp.y = THREE.MathUtils.lerp(_vTmp.y, _vA.y, compW);
           _vTmp.z = THREE.MathUtils.lerp(_vTmp.z, _vA.z, compW);
@@ -232,67 +344,113 @@ export class RiderRigController {
         _qTmp.slerp(tk.quat, compW);
       }
 
-      // 5. 精细生理叠加：换刃释压起身 / 巡航呼吸 / 搓雪拧胯 / 空中抓板 / 视线看弯心
+      // V0.8 37 骨 air/grab 原生关键帧融合（起跳腾空轻入 air，按 E 抓板满额贴合手抓板沿）
+      const airGrabW = Math.min(1.0, Math.max(this.smGrab, this.smAir * 0.42));
+      if (this.grabPose && airGrabW > 0.005 && this.grabPose[name]) {
+        _vTmp.lerp(this.grabPose[name].pos, airGrabW);
+        _qTmp.slerp(this.grabPose[name].quat, airGrabW);
+      }
+
+      // 精细滑雪生物力学微动叠加
       if (name === 'hips') {
-        _vTmp.y += unweightRise + bumpBounce + breathe * 0.007;
-        // 搓雪时骨盆微后坐对抗雪阻
+        _vTmp.y += unweightRise + terrainRipple + breathe * 0.007;
         if (this.smBrake > 0.01) {
-          _vTmp.z -= this.smBrake * 0.05;
-          _vTmp.y -= this.smBrake * 0.025;
+          _vTmp.z -= this.smBrake * 0.055;
+          _vTmp.y -= this.smBrake * 0.028;
         }
-        // 起跳腾空瞬间蹬伸 -> 空中收腿
         if (this.smAir > 0.01 && (phys.airTime || 0) < 0.14) {
-          _vTmp.y += 0.035 * this.smAir;
+          _vTmp.y += 0.04 * this.smAir;
         }
-      } else if (name === 'spine') {
-        // 搓雪拧胯反身 + 巡航呼吸俯仰 + 空中抓板前倾
-        const brakeTwist = this.smBrake * (this.smLean >= 0 ? -0.28 : 0.28);
-        const grabPitch = this.smGrab * 0.34;
-        _eTmp.set(breathe * 0.022 + grabPitch, brakeTwist, 0);
+      } else if (isSpine) {
+        // 多节柔性脊柱平滑分摊：弯心反拧（Counter-rotation）+ 呼吸 + 落地前倾 + 抓板俯身
+        const counterRot = -this.smLean * 0.14 * spineSplit;
+        const brakeTwist = this.smBrake * (this.smLean >= 0 ? -0.30 : 0.30) * spineSplit;
+        const grabPitch = this.grabPose ? 0 : this.smGrab * 0.36 * spineSplit;
+        const landPitch = this.landSquash * 0.18 * spineSplit;
+        _eTmp.set((breathe * 0.024 + landPitch + grabPitch), counterRot + brakeTwist, 0);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (name === 'chest') {
+        const counterRot = -this.smLean * 0.10;
         const brakeCounter = this.smBrake * (this.smLean >= 0 ? -0.22 : 0.22);
-        const grabTwist = this.smGrab * 0.24;
-        _eTmp.set(breathe * 0.02, brakeCounter + grabTwist, 0);
+        const grabTwist = this.grabPose ? 0 : this.smGrab * 0.24;
+        _eTmp.set(breathe * 0.02, counterRot + brakeCounter + grabTwist, 0);
+        _qAdd.setFromEuler(_eTmp);
+        _qTmp.multiply(_qAdd);
+      } else if (isNeck) {
+        _eTmp.set(-this.smTuck * 0.05 * neckSplit, smLookY * 0.45 * neckSplit, 0);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (name === 'head') {
-        // 转头注视弯心（前瞻看雪道方向）
-        const lookY = this.smLean * 0.22 + (this.smBrake > 0.2 ? -this.smLean * 0.1 : 0);
-        const lookX = -this.smTuck * 0.08 + this.smAir * 0.10;
-        _eTmp.set(lookX, lookY, 0);
+        const headShare = this.neckBones.length > 0 ? 0.55 : 1.0;
+        const lookX = -this.smTuck * 0.09 + this.smAir * 0.10;
+        _eTmp.set(lookX, smLookY * headShare, -this.smLean * 0.06);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (isArm) {
-        // 搓雪双臂张开前伸维持平衡 + 空中抓板右手下探雪板边缘 + 细微速度摆动
-        const sway = Math.sin(this.time * 3.4 + (name.endsWith('_L') ? 0 : Math.PI)) * 0.035 * (1 - this.smTuck);
-        let ax = sway, ay = 0, az = 0;
-        if (this.smBrake > 0.02 && (name === 'upper_arm_L' || name === 'upper_arm_R')) {
-          const sgn = name.endsWith('_L') ? 1 : -1;
-          ax += -0.24 * this.smBrake;
-          az += sgn * 0.28 * this.smBrake;
+        const isL = name.endsWith('_L');
+        const sgn = isL ? 1 : -1;
+        const sway = Math.sin(this.time * 3.5 + (isL ? 0 : Math.PI)) * 0.032 * (1 - this.smTuck);
+        let ax = 0, ay = 0, az = 0;
+
+        if (name.startsWith('clavicle_') || name.startsWith('shoulder_')) {
+          az += sgn * (absLean * 0.08 + this.smBrake * 0.10 - this.smTuck * 0.06);
+        } else if (name.startsWith('upper_arm_')) {
+          ax += sway;
+          // 压弯外侧臂自然低掠平衡
+          const isInsideArm = (this.smLean > 0 && !isL) || (this.smLean < 0 && isL);
+          if (absLean > 0.08 && !this.isSki) {
+            az += isInsideArm ? -sgn * absLean * 0.12 : sgn * absLean * 0.16;
+          }
+          if (this.smBrake > 0.02) {
+            ax += -0.26 * this.smBrake;
+            az += sgn * 0.30 * this.smBrake;
+          }
+          if (this.smAir > 0.02) {
+            az += sgn * 0.34 * this.smAir;
+          }
+          if (!this.grabPose && this.smGrab > 0.02 && name === 'upper_arm_R') {
+            ax += 0.55 * this.smGrab;
+            az += -0.45 * this.smGrab;
+          }
+        } else if (name.startsWith('forearm_')) {
+          ax += sway * 0.6;
+          if (!this.grabPose && this.smGrab > 0.02 && name === 'forearm_R') {
+            ax += 0.42 * this.smGrab;
+          }
+        } else if (name.startsWith('fingers_')) {
+          ax += (this.smGrab * 0.45 + absLean * 0.12);
         }
-        if (this.smAir > 0.02 && (name === 'upper_arm_L' || name === 'upper_arm_R')) {
-          const sgn = name.endsWith('_L') ? 1 : -1;
-          az += sgn * 0.32 * this.smAir;
-        }
-        if (this.smGrab > 0.02 && name === 'upper_arm_R') {
-          ax += 0.55 * this.smGrab;
-          az += -0.45 * this.smGrab;
-        }
-        if (this.smGrab > 0.02 && name === 'forearm_R') {
-          ax += 0.42 * this.smGrab;
-        }
+
         if (Math.abs(ax) + Math.abs(ay) + Math.abs(az) > 0.0005) {
           _eTmp.set(ax, ay, az);
           _qAdd.setFromEuler(_eTmp);
           _qTmp.multiply(_qAdd);
         }
+      } else if (isSecondary) {
+        // 次级衣摆 / 帽兜 / 背包随速度风压、转弯离心力与颠簸轻盈摆动
+        const flutter = Math.sin(this.time * (11.5 + speedFactor * 9.0) + (name.endsWith('_R') ? 1.4 : 0)) * 0.045 * speedFactor;
+        _eTmp.set(secPitch + flutter, secSway * 0.6, secSway);
+        _qAdd.setFromEuler(_eTmp);
+        _qTmp.multiply(_qAdd);
+      }
+
+      // 帧间最终四元数微平滑，彻底根除一切跳帧微抖
+      let prevQ = this.prevPoseQuats.get(name);
+      if (!prevQ) {
+        prevQ = _qTmp.clone();
+        this.prevPoseQuats.set(name, prevQ);
+      } else {
+        prevQ.slerp(_qTmp, frameSmooth);
       }
 
       bone.position.copy(_vTmp);
-      bone.quaternion.copy(_qTmp);
+      bone.quaternion.copy(prevQ);
+    }
+
+    // 全部 37 骨融合完毕后执行脚部防漂移锁定，确保过渡全周期雪鞋与雪板严丝合缝零穿地
+    if (this.applyFootLock) {
+      this.applyFootLock();
     }
   }
 }

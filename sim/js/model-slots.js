@@ -119,11 +119,10 @@ export async function loadOptionalModelSlots(basePath = './models') {
   let manifest = {};
   let rigSpec = null;
   try {
-    const [mRes, rRes] = await Promise.all([
-      fetch(`${basePath}/slots.json`, { cache: 'no-cache' }),
-      fetch(`${basePath}/rig-spec.json`, { cache: 'no-cache' }).catch(() => null),
-    ]);
+    const mRes = await fetch(`${basePath}/slots.json`, { cache: 'no-cache' });
     if (mRes?.ok) manifest = await mRes.json();
+    const specFile = manifest.rigSpec || 'rig-spec.json';
+    const rRes = await fetch(`${basePath}/${specFile}`, { cache: 'no-cache' }).catch(() => null);
     if (rRes?.ok) rigSpec = await rRes.json();
   } catch {
     manifest = {};
@@ -175,8 +174,8 @@ export async function loadOptionalModelSlots(basePath = './models') {
     rigSpec,
     riderSnowboard: riderSnowboard ? prepareRiggedRiderScene(riderSnowboard, 1.72) : null,
     riderSki: riderSki ? prepareRiggedRiderScene(riderSki, 1.72) : null,
-    pine1Parts: pine1 ? extractInstancedParts(pine1, 11.2) : null,
-    pine2Parts: pine2 ? extractInstancedParts(pine2, 11.2) : null,
+    pine1Parts: pine1 ? extractInstancedParts(pine1, 16.5) : null,
+    pine2Parts: pine2 ? extractInstancedParts(pine2, 18.5) : null,
     liftTowerParts: liftTower ? extractInstancedParts(liftTower, 16.0) : null,
     liftCabinParts: liftCabin ? extractInstancedParts(liftCabin, 3.2) : null,
     landmarkFox: landmarkFox ? normalizeGlbScene(landmarkFox, 3.6, 0) : null,

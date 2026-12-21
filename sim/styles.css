@@ -1421,11 +1421,11 @@ html, body {
 
 .touch-fab {
   position: absolute;
-  bottom: max(22px, env(safe-area-inset-bottom));
+  bottom: max(112px, calc(env(safe-area-inset-bottom) + 96px));
   z-index: 24;
   pointer-events: auto;
-  width: 72px;
-  height: 72px;
+  width: 68px;
+  height: 68px;
   border-radius: 50%;
   border: 2px solid rgba(255, 255, 255, 0.45);
   background: rgba(11, 25, 44, 0.72);
@@ -1739,7 +1739,7 @@ body:not(.hud-minimal) .hud-compact-bar #btn-sandbox-quick {
 
 @media (max-width: 900px) {
   body.hud-minimal .hud-minimal-pill {
-    bottom: 104px;
+    bottom: 18px;
     left: 14px;
     padding: 8px 12px;
   }
@@ -2290,23 +2290,163 @@ body:not(.hud-minimal) .minimap-box {
   width: min(410px, calc(100vw - 580px));
 }
 
+.hud-triwing--solo {
+  grid-template-columns: 1fr;
+  justify-items: center;
+}
+
+/* ==================== V0.8 3D 世界空间 AR 悬浮雪道标（直接钉在前方雪道上方） ==================== */
+.ar-trail-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 21;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ar-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translate3d(-9999px, -9999px, 0);
+  will-change: transform, opacity;
+  transition: opacity 0.22s ease;
+  --ar-accent: #38bdf8;
+}
+
+.ar-pin--easy { --ar-accent: #34d399; }
+.ar-pin--intermediate { --ar-accent: #38bdf8; }
+.ar-pin--advanced { --ar-accent: #fb7185; }
+.ar-pin--powder { --ar-accent: #fbbf24; }
+.ar-pin--park { --ar-accent: #c084fc; }
+.ar-pin--lift { --ar-accent: #a78bfa; }
+
+.ar-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 13px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(10, 22, 39, 0.62), rgba(7, 16, 30, 0.54));
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    0 10px 28px rgba(4, 12, 26, 0.28),
+    0 0 18px color-mix(in srgb, var(--ar-accent) 22%, transparent);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  white-space: nowrap;
+}
+
+.ar-card::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 20%;
+  right: 20%;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, var(--ar-accent), transparent);
+}
+
+.ar-card__top {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ar-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ar-accent) 24%, rgba(255, 255, 255, 0.08));
+  border: 1px solid color-mix(in srgb, var(--ar-accent) 52%, transparent);
+  color: #f0f9ff;
+}
+
+.ar-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.35);
+}
+
+.ar-dist {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: rgba(186, 230, 253, 0.92);
+  margin-left: 2px;
+}
+
+.ar-card__detail {
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: rgba(219, 234, 254, 0.90);
+  letter-spacing: 0.01em;
+}
+
+.ar-pin.is-far .ar-card {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(10, 22, 39, 0.50);
+}
+
+.ar-pin.is-far .ar-card__detail {
+  display: none;
+}
+
+/* 极细发光垂直光针直指雪道入口雪面 */
+.ar-stem {
+  width: 1.5px;
+  height: var(--stem-h, 52px);
+  background: linear-gradient(180deg, var(--ar-accent), rgba(255, 255, 255, 0.85) 65%, var(--ar-accent));
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ar-accent) 65%, transparent);
+}
+
+.ar-anchor {
+  position: relative;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid var(--ar-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ar-accent) 28%, transparent), 0 0 14px var(--ar-accent);
+}
+
+.ar-anchor::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -7px;
+  transform: translateX(-50%);
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--ar-accent);
+}
+
 @media (max-width: 960px) {
   .hud-triwing {
     top: 10px;
     left: 10px;
     right: 10px;
-    grid-template-columns: minmax(145px, 1fr) minmax(190px, 1.3fr) minmax(145px, 1fr);
+    grid-template-columns: 1fr;
     gap: 8px;
   }
-  .tw-wing { padding: 8px 9px; border-radius: 14px; }
-  .tw-body { grid-template-columns: 42px 1fr; gap: 6px; }
-  .tw-path { width: 42px; height: 34px; }
-  .tw-name { font-size: 12px; }
-  .tw-metric { font-size: 10.5px; }
-  .tw-metric strong { font-size: 12px; }
-  .tw-dest { display: none; }
-  .tw-center { padding: 8px 12px; }
-  .tw-title { font-size: 13.5px; }
+  .tw-center { padding: 8px 14px; }
+  .tw-title { font-size: 14px; }
   .tw-center-sub { font-size: 10.5px; }
+  .ar-card { padding: 5px 10px; border-radius: 12px; }
+  .ar-name { font-size: 12px; }
+  .ar-card__detail { font-size: 10px; }
   .hud-banner { width: min(320px, calc(100vw - 24px)); top: 82px; }
 }
