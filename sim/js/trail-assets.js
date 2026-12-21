@@ -40,21 +40,21 @@ function createCorduroyTextures() {
   dctx.fillStyle = '#ffffff';
   dctx.fillRect(0, 0, size, size);
 
-  // V0.4 压雪机「面条雪」清晰宽窄双频条纹（防远距 Mipmap 糊平，5–60m 清晰可读）
+  // V0.4.1 细腻清晨机压「面条雪」纹理：高频细梳齿 + 柔和暖白明度，消除粗条“瓦楞板感”
   const imgDiff = dctx.createImageData(size, size);
   const dd = imgDiff.data;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const fx = x / size;
-      // 16 条主力压雪棱槽（暖白受光脊 vs 冰蓝暗槽）+ 2 条压雪车拼接缝
-      const rib = Math.sin(fx * Math.PI * 2 * 16);
-      const fine = Math.sin(fx * Math.PI * 2 * 48) * 0.22;
-      const seam = Math.pow(Math.max(0, -Math.cos(fx * Math.PI * 2 * 2)), 18) * 0.42;
-      const shade = Math.max(0, Math.min(1, 0.55 + rib * 0.34 + fine - seam));
-      // 柔和通透的清晨压雪「面条雪」明暗（避免过重发灰，保留丝滑立体棱线）
-      const r = Math.round(230 + shade * 25);
-      const g = Math.round(238 + shade * 17);
-      const b = Math.round(246 + shade * 9);
+      // 20 道细密压雪梳齿 + 极轻柔压雪板宽带过渡
+      const rib = Math.sin(fx * Math.PI * 2 * 20);
+      const broad = Math.sin(fx * Math.PI * 2 * 2) * 0.16;
+      const seam = Math.pow(Math.max(0, -Math.cos(fx * Math.PI * 2)), 24) * 0.18;
+      const shade = Math.max(0, Math.min(1, 0.62 + rib * 0.24 + broad - seam));
+      // 整体高明度纯白微暖，暗槽仅轻淡冰蓝（6% 柔和反差）
+      const r = Math.round(238 + shade * 17);
+      const g = Math.round(244 + shade * 11);
+      const b = Math.round(250 + shade * 5);
       const idx = (y * size + x) * 4;
       dd[idx] = r; dd[idx + 1] = g; dd[idx + 2] = b; dd[idx + 3] = 255;
     }
@@ -63,8 +63,8 @@ function createCorduroyTextures() {
 
   let s = 918273;
   const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 4500; i++) {
-    dctx.fillStyle = rnd() > 0.45 ? 'rgba(255,255,255,0.55)' : 'rgba(170,204,234,0.22)';
+  for (let i = 0; i < 5200; i++) {
+    dctx.fillStyle = rnd() > 0.42 ? 'rgba(255,255,255,0.55)' : 'rgba(205,224,242,0.16)';
     dctx.fillRect(rnd() * size, rnd() * size, 2, 2);
   }
 
@@ -76,13 +76,13 @@ function createCorduroyTextures() {
   const data = imgData.data;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // 与漫反射对齐的强立体棱槽法线（16 条主槽 + 48 条细纹）
-      const groove = Math.cos((x / size) * Math.PI * 2 * 16) * 0.72;
-      const fineN = Math.cos((x / size) * Math.PI * 2 * 48) * 0.22;
-      const microY = Math.sin((y / size) * Math.PI * 2 * 18 + x * 0.05) * 0.06;
-      const nx = Math.max(-0.92, Math.min(0.92, groove + fineN));
+      // 细腻柔和平滑的压雪梳齿法线（20 道细棱，振幅柔和防远距摩尔纹）
+      const groove = Math.cos((x / size) * Math.PI * 2 * 20) * 0.36;
+      const fineN = Math.cos((x / size) * Math.PI * 2 * 40) * 0.08;
+      const microY = Math.sin((y / size) * Math.PI * 2 * 20 + x * 0.04) * 0.03;
+      const nx = Math.max(-0.55, Math.min(0.55, groove + fineN));
       const ny = microY;
-      const nz = Math.sqrt(Math.max(0.10, 1 - nx * nx - ny * ny));
+      const nz = Math.sqrt(Math.max(0.4, 1 - nx * nx - ny * ny));
       const idx = (y * size + x) * 4;
       data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
       data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
@@ -95,11 +95,11 @@ function createCorduroyTextures() {
   const diffTex = new THREE.CanvasTexture(dCanvas);
   diffTex.wrapS = diffTex.wrapT = THREE.RepeatWrapping;
   diffTex.colorSpace = THREE.SRGBColorSpace;
-  diffTex.anisotropy = 8;
+  diffTex.anisotropy = 16;
 
   const normTex = new THREE.CanvasTexture(nCanvas);
   normTex.wrapS = normTex.wrapT = THREE.RepeatWrapping;
-  normTex.anisotropy = 8;
+  normTex.anisotropy = 16;
 
   return { diffTex, normTex };
 }
@@ -114,16 +114,16 @@ export function buildHighResTrailMeshes(scene, world) {
   const trailMat = new THREE.MeshStandardMaterial({
     map: diffTex,
     normalMap: normTex,
-    normalScale: new THREE.Vector2(1.05, 1.05),
+    normalScale: new THREE.Vector2(0.42, 0.42),
     vertexColors: true,
-    roughness: 0.56,
-    metalness: 0.03,
+    roughness: 0.62,
+    metalness: 0.01,
     polygonOffset: true,
     polygonOffsetFactor: -3,
     polygonOffsetUnits: -3,
   });
 
-  // 注入视角相关雪晶微闪烁（Snow Micro-Sparkle）与冬日冷蓝阴影微调
+  // 注入视角相关雪晶微闪烁（Snow Micro-Sparkle）+ 远距平滑洁白过渡（杜绝摩尔纹与粗条杠）
   trailMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorldPos;')
@@ -134,17 +134,27 @@ export function buildHighResTrailMeshes(scene, world) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorldPos;')
       .replace(
+        '#include <normal_fragment_maps>',
+        `
+        #include <normal_fragment_maps>
+        float camDistNorm = length(cameraPosition - vSnowWorldPos);
+        float cordFade = 1.0 - smoothstep(14.0, 48.0, camDistNorm);
+        normal = normalize(mix(nonPerturbedNormal, normal, cordFade));
+        `
+      )
+      .replace(
         '#include <dithering_fragment>',
         `
+        float camDistSp = length(cameraPosition - vSnowWorldPos);
         vec3 sViewDir = normalize(cameraPosition - vSnowWorldPos);
-        vec2 cell = floor(vSnowWorldPos.xz * 7.5);
+        vec2 cell = floor(vSnowWorldPos.xz * 9.0);
         float rnd1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
         float rnd2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
-        vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.65, 1.0, (rnd2 - 0.5) * 0.65));
-        vec3 sunDir = normalize(vec3(0.62, 0.42, 0.66));
-        float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 42.0);
-        float distFade = 1.0 - smoothstep(12.0, 95.0, length(cameraPosition - vSnowWorldPos));
-        gl_FragColor.rgb += vec3(0.95, 0.98, 1.0) * glint * distFade * 0.65;
+        vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.58, 1.0, (rnd2 - 0.5) * 0.58));
+        vec3 sunDir = normalize(vec3(0.86, 0.34, 0.38));
+        float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 46.0);
+        float distFade = 1.0 - smoothstep(8.0, 58.0, camDistSp);
+        gl_FragColor.rgb += vec3(0.98, 0.99, 1.0) * glint * distFade * 0.55;
         #include <dithering_fragment>
         `
       );
@@ -191,7 +201,7 @@ export function buildHighResTrailMeshes(scene, world) {
         world.getNormal(wx, wz, tmpN);
         allPos.push(wx, wy, wz);
         allNorm.push(tmpN.x, tmpN.y, tmpN.z);
-        allUv.push(u * (hw / 4.2), cumDist / 16);
+        allUv.push(u * (hw / 1.18), cumDist / 14);
 
         let r = 1.0, g = 1.0, b = 1.0;
         if (absS > 0.78) {

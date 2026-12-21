@@ -171,10 +171,22 @@ async function fetchJson(url, options = {}, timeoutMs = 30000) {
 async function detectApiAndBalance() {
   const candidates = [
     {
-      version: 'v2-ai',
-      balanceUrl: 'https://api.tripo3d.ai/v2/openapi/user/balance',
-      submitUrl: 'https://api.tripo3d.ai/v2/openapi/task',
-      taskUrl: (id) => `https://api.tripo3d.ai/v2/openapi/task/${id}`,
+      version: 'v3-com',
+      balanceUrl: 'https://openapi.tripo3d.com/v3/account/balance',
+      submitUrl: 'https://openapi.tripo3d.com/v3/generation/text-to-model',
+      taskUrl: (id) => `https://openapi.tripo3d.com/v3/tasks/${id}`,
+      buildBody: (m) => ({
+        prompt: m.prompt,
+        face_limit: m.faceLimit,
+        texture: true,
+        pbr: true,
+      }),
+    },
+    {
+      version: 'v2-com',
+      balanceUrl: 'https://api.tripo3d.com/v2/openapi/user/balance',
+      submitUrl: 'https://api.tripo3d.com/v2/openapi/task',
+      taskUrl: (id) => `https://api.tripo3d.com/v2/openapi/task/${id}`,
       buildBody: (m) => ({
         type: 'text_to_model',
         prompt: m.prompt,
@@ -196,24 +208,12 @@ async function detectApiAndBalance() {
       }),
     },
     {
-      version: 'v2-cn',
-      balanceUrl: 'https://api.tripo3d.cn/v2/openapi/user/balance',
-      submitUrl: 'https://api.tripo3d.cn/v2/openapi/task',
-      taskUrl: (id) => `https://api.tripo3d.cn/v2/openapi/task/${id}`,
+      version: 'v2-ai',
+      balanceUrl: 'https://api.tripo3d.ai/v2/openapi/user/balance',
+      submitUrl: 'https://api.tripo3d.ai/v2/openapi/task',
+      taskUrl: (id) => `https://api.tripo3d.ai/v2/openapi/task/${id}`,
       buildBody: (m) => ({
         type: 'text_to_model',
-        prompt: m.prompt,
-        face_limit: m.faceLimit,
-        texture: true,
-        pbr: true,
-      }),
-    },
-    {
-      version: 'v3-cn',
-      balanceUrl: 'https://openapi.tripo3d.cn/v3/account/balance',
-      submitUrl: 'https://openapi.tripo3d.cn/v3/generation/text-to-model',
-      taskUrl: (id) => `https://openapi.tripo3d.cn/v3/tasks/${id}`,
-      buildBody: (m) => ({
         prompt: m.prompt,
         face_limit: m.faceLimit,
         texture: true,

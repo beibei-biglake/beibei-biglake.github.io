@@ -301,16 +301,76 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
   world.queryNearbyNets = netSystem.queryNearbyNets;
   world.netSegmentCount = netSystem.netSegmentCount;
 
-  // 4. 14,000 棵全山吉林雾凇松林（优先热替换 Tripo GLB 精模；无 GLB 时使用 V0.4 升级版 4 层锯齿雪枝松树 + 开启实时树影！）
-  onProgress(82, '布置 14,000 棵带实时树影的吉林雾凇松林...');
+  // 4. 全山吉林雾凇松林 + 核心雪道拦网外侧（8m–35m）近景加密林带（完全复用 sim/models/ GLB 槽位，0 额外 Draw Call）
+  onProgress(82, '布置全山与核心道两侧近景雾凇松林...');
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
 
+  // 沿 D14 与核心精修道两侧拦网外 8m–35m 补充确定性近景林带（严格避开所有雪道面与岔口开口）
+  const extraTrees = [];
+  let tSeed = 20261221;
+  const tRnd = () => ((tSeed = (tSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const junctions = world.junctions || [];
+
+  for (const tr of world.featuredTrails) {
+    if (tr.isPark || !tr.points || tr.points.length < 2) continue;
+    const isHero = tr.id === 'd14-qingyun';
+    const spacing = isHero ? 11 : 17;
+    const rowsPerSide = isHero ? 3 : 2;
+    let carry = 0;
+
+    for (let i = 1; i < tr.points.length; i++) {
+      const a = tr.points[i - 1], b = tr.points[i];
+      const seg = Math.hypot(b[0] - a[0], b[2] - a[2]);
+      if (seg < 0.5) continue;
+      const dx = (b[0] - a[0]) / seg, dz = (b[2] - a[2]) / seg;
+      const rx = -dz, rz = dx;
+
+      let d = spacing - carry;
+      while (d <= seg) {
+        const t = d / seg;
+        const cx = a[0] + (b[0] - a[0]) * t;
+        const cz = a[2] + (b[2] - a[2]) * t;
+
+        for (const side of [-1, 1]) {
+          for (let r = 0; r < rowsPerSide; r++) {
+            const lat = tr.halfWidth + 8.5 + r * 8.5 + tRnd() * 7.5; // 严格落在拦网外侧 8.5m–35m
+            const along = (tRnd() - 0.5) * spacing * 0.75;
+            const tx = cx + rx * side * lat + dx * along;
+            const tz = cz + rz * side * lat + dz * along;
+
+            // 严禁落入任何雪道面（含邻道/引线）或岔口开口区
+            const surf = world.getSurfaceInfo(tx, tz);
+            if (surf.piste > 0.05) continue;
+            let nearJunc = false;
+            for (const j of junctions) {
+              const jx = tx - j.x, jz = tz - j.z;
+              if (jx * jx + jz * jz < 30 * 30) { nearJunc = true; break; }
+            }
+            if (nearJunc) continue;
+
+            const ty = getHeight(tx, tz);
+            const sc = (r === 0 ? 0.92 : 1.05) + tRnd() * 0.45;
+            const rot = tRnd() * Math.PI * 2;
+            extraTrees.push(tx, ty, tz, sc, rot);
+          }
+        }
+        d += spacing;
+      }
+      carry = seg - (d - spacing);
+    }
+  }
+
+  const totalTreeCount = world.treeCount + extraTrees.length / 5;
+  const allTrees = new Float32Array(totalTreeCount * 5);
+  allTrees.set(world.trees, 0);
+  if (extraTrees.length > 0) allTrees.set(extraTrees, world.trees.length);
+
   const glbPines = [modelSlots?.pine1Parts, modelSlots?.pine2Parts].filter(Boolean);
   if (glbPines.length > 0) {
-    // 使用 Tripo GLB 精模实例化渲染全山雾凇林
+    // 使用 Tripo/Blender GLB 精模实例化渲染全山 + 道边加密雾凇林
     const buckets = glbPines.map(() => []);
-    for (let i = 0; i < world.treeCount; i++) buckets[i % glbPines.length].push(i);
+    for (let i = 0; i < totalTreeCount; i++) buckets[i % glbPines.length].push(i);
     glbPines.forEach((parts, bIdx) => {
       const indices = buckets[bIdx];
       for (const part of parts) {
@@ -320,9 +380,9 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
         inst.frustumCulled = false;
         indices.forEach((treeIdx, k) => {
           const ti = treeIdx * 5;
-          const sc = world.trees[ti + 3];
-          dummy.position.set(world.trees[ti], world.trees[ti + 1] - 0.3, world.trees[ti + 2]);
-          dummy.rotation.set(0, world.trees[ti + 4], 0);
+          const sc = allTrees[ti + 3];
+          dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.3, allTrees[ti + 2]);
+          dummy.rotation.set(0, allTrees[ti + 4], 0);
           dummy.scale.set(sc, sc * (0.9 + (treeIdx % 5) * 0.05), sc);
           dummy.updateMatrix();
           inst.setMatrixAt(k, dummy.matrix);
@@ -372,19 +432,19 @@ export function buildBeidahuSceneObjects(scene, world, onProgress = () => {}, mo
       [1.22, 2.2, 10.45, 0.2, 6],
     ]);
 
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4e3929, roughness: 0.95 }), world.treeCount);
-    const pineInst = new THREE.InstancedMesh(pineGeo, new THREE.MeshStandardMaterial({ color: 0x264d4b, roughness: 0.88 }), world.treeCount);
-    const rimeInst = new THREE.InstancedMesh(rimeGeo, new THREE.MeshStandardMaterial({ color: 0xf4faff, roughness: 0.62 }), world.treeCount);
+    const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4e3929, roughness: 0.95 }), totalTreeCount);
+    const pineInst = new THREE.InstancedMesh(pineGeo, new THREE.MeshStandardMaterial({ color: 0x264d4b, roughness: 0.88 }), totalTreeCount);
+    const rimeInst = new THREE.InstancedMesh(rimeGeo, new THREE.MeshStandardMaterial({ color: 0xf4faff, roughness: 0.62 }), totalTreeCount);
     trunkInst.castShadow = true;
     pineInst.castShadow = true;
     rimeInst.castShadow = true;
     pineInst.receiveShadow = true;
     rimeInst.receiveShadow = true;
 
-    for (let i = 0; i < world.treeCount; i++) {
+    for (let i = 0; i < totalTreeCount; i++) {
       const ti = i * 5;
-      const tx = world.trees[ti], ty = world.trees[ti + 1], tz = world.trees[ti + 2];
-      const sc = world.trees[ti + 3], rot = world.trees[ti + 4];
+      const tx = allTrees[ti], ty = allTrees[ti + 1], tz = allTrees[ti + 2];
+      const sc = allTrees[ti + 3], rot = allTrees[ti + 4];
       dummy.position.set(tx, ty - 0.35, tz);
       dummy.rotation.set(0, rot, 0);
       dummy.scale.set(sc, sc * (0.9 + (i % 5) * 0.05), sc);
