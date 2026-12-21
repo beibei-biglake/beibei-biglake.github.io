@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-  <title>北大湖 3D 模拟滑雪 · 北北的大湖 (V0.1.5)</title>
-  <meta name="description" content="北大湖全山真实地形 3D 模拟滑雪：D14 青云大道、沿线实景岔口路牌与全山拓扑认路小地图。" />
+  <title>北大湖 3D 模拟滑雪 · 北北的大湖 (V0.2)</title>
+  <meta name="description" content="北大湖全山真实地形 3D 模拟滑雪 V0.2：6 大核心招牌道全线防护拦网、四大标志性地标、双板双轨雪痕与幽灵车竞速。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
 </head>
@@ -14,70 +14,55 @@
   <!-- 加载遮罩 -->
   <div class="loading-overlay" id="loading-overlay">
     <div class="loading-card">
-      <div class="loading-badge">BEIDAHU 3D SIM · V0.1.5</div>
-      <h1>正在铺设北大湖全山雪道…</h1>
-      <p id="loading-status">加载真实高程模型、70 条全山雪道拓扑与雾凇林…</p>
+      <div class="loading-badge">BEIDAHU 3D SIM · V0.2</div>
+      <h1>正在铺设北大湖全山 6 大招牌雪道…</h1>
+      <p id="loading-status">加载 2049 高精地形、全线防护拦网、四大标志地标与雾凇林…</p>
       <div class="loading-bar"><div class="loading-bar__fill" id="loading-fill"></div></div>
-      <p class="loading-sub" id="loading-meta">全山真实数据 · 零外链纯静态托管</p>
+      <p class="loading-sub" id="loading-meta">1:1 真实高程 · 6 道自由切换 · 零外链纯静态</p>
     </div>
   </div>
 
-  <!-- 开滑前路线导览面板 -->
+  <!-- 开滑前选道与导览面板 -->
   <div class="briefing-overlay" id="briefing-overlay" hidden>
-    <div class="briefing-card">
+    <div class="briefing-card briefing-card--wide">
       <div class="briefing-head">
         <div>
-          <span class="chip chip--ice">V0.1.5 高精地形 + 防护拦网 · 顶门 1,205m</span>
-          <h2>北大湖 · D14 青云大道认路试滑</h2>
+          <span class="chip chip--ice">V0.2 全山 6 大招牌道 · 高精地形 + 拦网 + 幽灵车</span>
+          <h2>选择出发雪道，开启北大湖 3D 试滑</h2>
         </div>
         <a class="btn btn--ghost btn--sm" href="../">← 返回小站</a>
       </div>
 
       <p class="briefing-lead">
-        基于北大湖真实地形与全山 70 条雪道拓扑构建。一边畅滑 <strong>2.9 km / 673 m 落差</strong>的青云大道，一边在实景 3D 路牌和拓扑小地图里彻底摸清 <strong>D9 / D12 / D15 / D16 / M索分流口</strong>。
+        6 条北大湖核心招牌道已全线精修（<strong>2.5m 压雪面条雪 + 两侧橙红防护拦网 + 实景岔口路牌</strong>），滑行中可随时从岔口自由切入其他雪道；首次冲线后自动保存轨迹，再次挑战同屏开启<strong>历史最佳幽灵车（Ghost）</strong>竞速！
       </p>
+
+      <div class="panel-box" style="margin-bottom:14px">
+        <div class="panel-box__title">1. 选择出发雪道（点击即切换预览山峰视角）</div>
+        <div class="trail-select-grid" id="trail-select-grid"></div>
+      </div>
 
       <div class="briefing-grid">
         <div class="panel-box">
-          <div class="panel-box__title">1. 选择认路目标</div>
-          <div class="mode-list" id="guide-mode-list">
-            <label class="mode-item is-active">
-              <input type="radio" name="guideMode" value="classic" checked />
-              <div>
-                <strong>🎯 经典全程 · 顶门 → 奥体中心 (G索)</strong>
-                <span>沿 D14 青云大道识清全部 6 处岔口，在 J4 大右弯安全滑回 Base-1 主广场</span>
-              </div>
-            </label>
-            <label class="mode-item">
-              <input type="radio" name="guideMode" value="beimei" />
-              <div>
-                <strong>🎯 切线演练 · 顶门 → 北美时光 (D16)</strong>
-                <span>沿 D14 至 J4 分流口后左切入 D16，体验滑往北美时光 / J索方向</span>
-              </div>
-            </label>
-            <label class="mode-item">
-              <input type="radio" name="guideMode" value="free" />
-              <div>
-                <strong>🧭 自由认路 · 关闭高亮引导</strong>
-                <span>仅凭实景 3D 路牌与左下角拓扑小地图判断走向，检验是否真认熟了路</span>
-              </div>
-            </label>
+          <div class="panel-box__title">2. 认路导览与单/双板</div>
+          <div class="board-switch" id="board-switch">
+            <button type="button" class="board-btn is-active" data-board="snowboard">
+              <span>🏂 单板 Snowboard</span>
+              <small>单轨深切雪痕 · 弹性起跳</small>
+            </button>
+            <button type="button" class="board-btn" data-board="ski">
+              <span>🎿 双板 Ski</span>
+              <small>双平行铁轨雪痕 · 快换刃</small>
+            </button>
+          </div>
+          <div class="mode-row" id="guide-mode-list">
+            <label class="mode-pill is-active"><input type="radio" name="guideMode" value="classic" checked /> 🎯 认路导览开启（3D光柱+岔口预告）</label>
+            <label class="mode-pill"><input type="radio" name="guideMode" value="free" /> 🧭 自由认路（仅靠实景路牌）</label>
           </div>
         </div>
 
         <div class="panel-box">
-          <div class="panel-box__title">2. 选择雪板与操控</div>
-          <div class="board-switch" id="board-switch">
-            <button type="button" class="board-btn is-active" data-board="snowboard">
-              <span>🏂 单板 Snowboard</span>
-              <small>大倾角走刃 · 弹性起跳</small>
-            </button>
-            <button type="button" class="board-btn" data-board="ski">
-              <span>🎿 双板 Ski</span>
-              <small>快换刃 · 稳健控速</small>
-            </button>
-          </div>
-
+          <div class="panel-box__title">3. 快捷键速查</div>
           <div class="key-grid">
             <div><kbd>A</kbd><kbd>D</kbd> / <kbd>←</kbd><kbd>→</kbd><span>压刃转向</span></div>
             <div><kbd>W</kbd> / <kbd>↑</kbd><span>抱团加速</span></div>
@@ -86,21 +71,20 @@
             <div><kbd>Tab</kbd> / <kbd>C</kbd><span>追尾 / 俯视</span></div>
             <div><kbd>R</kbd><span>回上一岔口</span></div>
             <div><kbd>M</kbd><span>全山拓扑大图</span></div>
-            <div><kbd>T</kbd><span>一键回顶门</span></div>
+            <div><kbd>T</kbd><span>一键回起点</span></div>
           </div>
         </div>
       </div>
 
       <div class="briefing-actions">
-        <button class="btn btn--primary btn--lg" id="btn-start-run" type="button">从大顶子山顶门出发 ⛷️</button>
-        <span class="briefing-tip">按 <kbd>Enter</kbd> 或点击直接开滑 · 支持任意时刻按 <kbd>R</kbd> 退回刚过的岔口重选</span>
+        <button class="btn btn--primary btn--lg" id="btn-start-run" type="button">从 D14 青云大道出发 ⛷️</button>
+        <span class="briefing-tip">按 <kbd>Enter</kbd> 直接开滑 · 冲线后自动存为本道最佳幽灵车</span>
       </div>
     </div>
   </div>
 
   <!-- 滑行 HUD -->
   <div class="hud" id="hud" hidden>
-    <!-- 左上：当前雪道与认路进度 -->
     <div class="hud-topleft">
       <div class="trail-pill">
         <span class="level-dot level-dot--blue" id="hud-trail-dot"></span>
@@ -110,20 +94,18 @@
         </div>
       </div>
       <div class="progress-chips">
-        <span class="mini-chip" id="hud-junc-count">已认岔口 0 / 6</span>
+        <span class="mini-chip" id="hud-junc-count">已认岔口 0</span>
         <span class="mini-chip" id="hud-dist-left">距终点 2.91 km</span>
-        <span class="mini-chip mini-chip--accent" id="hud-goal-badge">目标：回奥体大厅</span>
+        <span class="mini-chip mini-chip--ghost" id="hud-ghost-split" hidden>👻 幽灵车 --</span>
       </div>
     </div>
 
-    <!-- 中上：动态岔口预告与语义拐错提示 -->
     <div class="hud-banner" id="hud-banner" hidden>
-      <div class="hud-banner__tag" id="hud-banner-tag">前方 120m · J3 H索超级枢纽</div>
+      <div class="hud-banner__tag" id="hud-banner-tag"></div>
       <div class="hud-banner__text" id="hud-banner-text"></div>
       <div class="hud-banner__branches" id="hud-banner-branches"></div>
     </div>
 
-    <!-- 右上：速度/海拔/用时 + 快捷操作 -->
     <div class="hud-topright">
       <div class="telemetry-card">
         <div class="speed-box">
@@ -132,23 +114,23 @@
           <em id="hud-stance">滑行中</em>
         </div>
         <div class="telemetry-meta">
-          <div><span>海拔</span><strong id="hud-elev">1205 m</strong></div>
+          <div><span>海拔</span><strong id="hud-elev">1206 m</strong></div>
           <div><span>已降</span><strong id="hud-drop">0 m</strong></div>
           <div><span>用时</span><strong id="hud-time">00:00</strong></div>
         </div>
       </div>
       <div class="hud-tools">
-        <button class="tool-btn" id="btn-cam" type="button" title="切换追尾/斜俯视 [Tab/C]">🎥 追尾视角</button>
+        <button class="tool-btn" id="btn-trails" type="button" title="切换 6 条核心雪道">⛷ 换雪道</button>
+        <button class="tool-btn" id="btn-cam" type="button" title="切换追尾/斜俯视 [Tab/C]">🎥 追尾</button>
         <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板">🏂 单板</button>
-        <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一个岔口 [R]">↺ 回岔口</button>
-        <button class="tool-btn" id="btn-map" type="button" title="全山雪道拓扑图 [M]">🗺 全山图</button>
-        <button class="tool-btn" id="btn-restart" type="button" title="回顶门重开 [T]">⬆ 回顶门</button>
+        <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">↺ 回岔口</button>
+        <button class="tool-btn" id="btn-map" type="button" title="全山拓扑大图 [M]">🗺 全山图</button>
+        <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [T]">⬆ 重开</button>
         <button class="tool-btn" id="btn-audio" type="button" title="开关雪声风声">🔊</button>
-        <a class="tool-btn" href="../" title="返回北北的大湖主页">🏠</a>
+        <a class="tool-btn" href="../" title="返回主页">🏠</a>
       </div>
     </div>
 
-    <!-- 左下：实时拓扑小地图 -->
     <div class="minimap-box" id="minimap-box">
       <div class="minimap-head">
         <span>实时雪道拓扑</span>
@@ -160,63 +142,73 @@
         <span><i class="lg lg--blue"></i>中级</span>
         <span><i class="lg lg--black"></i>高级</span>
         <span><i class="lg lg--lift"></i>索道</span>
-        <span><i class="lg lg--hero"></i>D14主线</span>
+        <span><i class="lg lg--hero"></i>当前道</span>
       </div>
     </div>
 
-    <!-- 右下：操控微提示与合规署名 -->
     <div class="hud-bottomright">
       <div class="micro-keys">AD转向 · W加速 · S搓雪 · Space跳 · Tab切视角 · R回岔口 · M全山图</div>
       <div class="attribution" id="hud-attribution">
-        Terrain: AWS Terrarium · Trails: © OpenStreetMap / OpenSkiMap (ODbL)
+        Terrain: AWS Terrarium z14 · Trails: © OpenStreetMap / OpenSkiMap (ODbL)
       </div>
     </div>
   </div>
 
-  <!-- 全山拓扑大图弹窗（M 键切换） -->
+  <!-- 全山拓扑大图 -->
   <div class="fullmap-overlay" id="fullmap-overlay" hidden>
     <div class="fullmap-card">
       <div class="fullmap-head">
         <div>
-          <h3>北大湖全山真实雪道拓扑图（70 条雪道 · 19 条索道）</h3>
-          <p>对标官方全山图视角（山顶在上 · 山脚在下）：红点为你的实时位置，金线为 D14 青云大道</p>
+          <h3>北大湖全山真实雪道拓扑图（70 条雪道 · 6 条核心精修 · 19 条索道）</h3>
+          <p>对标官方全山图视角（山顶在上 · 南楼山在左 · 大顶子山在右）：金线为当前出发道，青点为幽灵车</p>
         </div>
         <button class="btn btn--ghost btn--sm" id="btn-fullmap-close" type="button">关闭 [M / Esc]</button>
       </div>
       <canvas id="fullmap-canvas" width="960" height="600"></canvas>
       <div class="fullmap-foot">
-        <span><i class="lg lg--hero"></i>D14 青云大道（V0.1 精修主道）</span>
-        <span><i class="lg lg--green"></i>绿道（初级）</span>
-        <span><i class="lg lg--blue"></i>蓝道（中级）</span>
-        <span><i class="lg lg--black"></i>黑道（高级）</span>
+        <span><i class="lg lg--hero"></i>当前雪道</span>
+        <span><i class="lg lg--green"></i>初级绿道</span>
+        <span><i class="lg lg--blue"></i>中级蓝道</span>
+        <span><i class="lg lg--black"></i>高级黑道</span>
         <span><i class="lg lg--lift"></i>索道缆车</span>
-        <span><i class="lg lg--me"></i>当前位置与滑行轨迹</span>
+        <span><i class="lg lg--me"></i>玩家位置与轨迹</span>
       </div>
     </div>
   </div>
 
-  <!-- 终点认路复盘结算弹窗 -->
+  <!-- 终点复盘与 PB 结算弹窗 -->
   <div class="finish-overlay" id="finish-overlay" hidden>
-    <div class="finish-card">
-      <span class="chip chip--ice" id="finish-badge">抵达山脚广场</span>
-      <h2 id="finish-title">冲线成功！</h2>
-      <p class="finish-sub" id="finish-sub"></p>
+    <div class="finish-card finish-card--wide">
+      <div class="finish-top-row">
+        <div>
+          <span class="chip chip--ice" id="finish-badge">抵达终点</span>
+          <span class="chip chip--pb" id="finish-pb-badge" hidden>🏆 刷新个人最佳 PB！</span>
+          <h2 id="finish-title">冲线成功！</h2>
+          <p class="finish-sub" id="finish-sub"></p>
+        </div>
+      </div>
 
       <div class="finish-stats">
         <div><span>滑行用时</span><strong id="fin-time">00:00</strong></div>
         <div><span>最高时速</span><strong id="fin-maxspd">0 km/h</strong></div>
         <div><span>垂直落差</span><strong id="fin-drop">0 m</strong></div>
-        <div><span>已认岔口</span><strong id="fin-junc">0 / 6</strong></div>
+        <div><span>幽灵对比</span><strong id="fin-pb-delta">首次完赛</strong></div>
       </div>
 
-      <div class="route-chain-box">
-        <div class="panel-box__title">本趟实际滑行拓扑路径链</div>
-        <div class="route-chain" id="fin-route-chain"></div>
+      <div class="finish-replay-grid">
+        <div class="route-chain-box">
+          <div class="panel-box__title">本趟实际滑行拓扑路径链</div>
+          <div class="route-chain" id="fin-route-chain"></div>
+        </div>
+        <div class="route-chain-box">
+          <div class="panel-box__title">全山轨迹复盘</div>
+          <canvas id="finish-replay-canvas" width="320" height="170"></canvas>
+        </div>
       </div>
 
       <div class="finish-actions">
-        <button class="btn btn--primary" id="btn-fin-replay" type="button">再滑一趟（顶门出发）</button>
-        <button class="btn btn--ghost" id="btn-fin-briefing" type="button">换路线 / 换雪板</button>
+        <button class="btn btn--primary" id="btn-fin-replay" type="button">再刷一趟（挑战幽灵车 👻）</button>
+        <button class="btn btn--ghost" id="btn-fin-briefing" type="button">切换 6 大招牌雪道</button>
         <button class="btn btn--ghost" id="btn-fin-continue" type="button">继续自由滑行</button>
       </div>
     </div>

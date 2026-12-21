@@ -108,42 +108,76 @@ export class RiderVisuals {
 }
 
 /**
- * 环形缓冲动态雪痕（单板 1 条宽轨 / 双板 2 条平行轨，固定内存零 GC）
+ * V0.2 环形缓冲动态雪痕：
+ * - 单板：1 条深宽压刃切痕（立刃越深雪痕越明显）
+ * - 双板：2 条清晰平行铁轨雪槽
  */
 export class TrailRibbon {
-  constructor(scene, maxSegments = 320) {
+  constructor(scene, maxSegments = 340) {
     this.maxSegments = maxSegments;
-    this.count = 0;
     this.lastPos = new THREE.Vector3(1e9, 0, 1e9);
+    this.lastBoard = 'snowboard';
 
-    const verts = new Float32Array((maxSegments + 1) * 2 * 3);
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-    const idx = [];
-    for (let i = 0; i < maxSegments; i++) {
-      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-      idx.push(a, c, b, b, c, d);
-    }
-    geo.setIndex(idx);
-    geo.setDrawRange(0, 0);
+    // 支持 2 条独立带（双板用左右双轨，单板仅用主轨）
+    const makeTrackMesh = () => {
+      const verts = new Float32Array((maxSegments + 1) * 2 * 3);
+      const cols = new Float32Array((maxSegments + 1) * 2 * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      const idx = [];
+      for (let i = 0; i < maxSegments; i++) {
+        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+        idx.push(a, c, b, b, c, d);
+      }
+      geo.setIndex(idx);
+      geo.setDrawRange(0, 0);
+      const mat = new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.62,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.frustumCulled = false;
+      scene.add(mesh);
+      return { mesh, points: [] };
+    };
 
-    const mat = new THREE.MeshBasicMaterial({
-      color: 0x9ec5e8,
-      transparent: true,
-      opacity: 0.48,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-    this.mesh = new THREE.Mesh(geo, mat);
-    this.mesh.frustumCulled = false;
-    scene.add(this.mesh);
-    this.points = [];
+    this.trackA = makeTrackMesh();
+    this.trackB = makeTrackMesh();
   }
 
   clear() {
-    this.points.length = 0;
+    this.trackA.points.length = 0;
+    this.trackB.points.length = 0;
     this.lastPos.set(1e9, 0, 1e9);
-    this.mesh.geometry.setDrawRange(0, 0);
+    this.trackA.mesh.geometry.setDrawRange(0, 0);
+    this.trackB.mesh.geometry.setDrawRange(0, 0);
+  }
+
+  _pushTrackPoint(track, lx, y, lz, rx, rz, depthTone) {
+    track.points.push([lx, y, lz, rx, y, rz, depthTone]);
+    if (track.points.length > this.maxSegments + 1) track.points.shift();
+    const posArr = track.mesh.geometry.attributes.position.array;
+    const colArr = track.mesh.geometry.attributes.color.array;
+    for (let i = 0; i < track.points.length; i++) {
+      const p = track.points[i];
+      const o = i * 6;
+      posArr[o] = p[0]; posArr[o + 1] = p[1]; posArr[o + 2] = p[2];
+      posArr[o + 3] = p[3]; posArr[o + 4] = p[4]; posArr[o + 5] = p[5];
+      // 立刃越深雪槽越偏冷蓝深邃
+      const d = p[6];
+      const cr = 0.62 - d * 0.22;
+      const cg = 0.78 - d * 0.16;
+      const cb = 0.94 - d * 0.08;
+      colArr[o] = cr; colArr[o + 1] = cg; colArr[o + 2] = cb;
+      colArr[o + 3] = cr; colArr[o + 4] = cg; colArr[o + 5] = cb;
+    }
+    track.mesh.geometry.attributes.position.needsUpdate = true;
+    track.mesh.geometry.attributes.color.needsUpdate = true;
+    track.mesh.geometry.setDrawRange(0, Math.max(0, track.points.length - 1) * 6);
   }
 
   update(phys) {
@@ -151,34 +185,38 @@ export class TrailRibbon {
       this.lastPos.set(1e9, 0, 1e9);
       return;
     }
-    const dist = phys.pos.distanceTo(this.lastPos);
-    if (dist < 1.3) return;
-    if (dist > 30) {
-      // 瞬移重置后清空旧轨
+    if (phys.boardType !== this.lastBoard) {
+      this.lastBoard = phys.boardType;
       this.clear();
     }
+    const dist = phys.pos.distanceTo(this.lastPos);
+    if (dist < 1.15) return;
+    if (dist > 30) this.clear();
     this.lastPos.copy(phys.pos);
 
-    const halfW = phys.boardType === 'snowboard' ? 0.34 : 0.42;
-    const rx = -Math.cos(phys.heading) * halfW;
-    const rz = Math.sin(phys.heading) * halfW;
-    const y = phys.pos.y + 0.08;
-    this.points.push([phys.pos.x - rx, y, phys.pos.z - rz, phys.pos.x + rx, y, phys.pos.z + rz]);
-    if (this.points.length > this.maxSegments + 1) {
-      this.points.shift();
-    }
+    const rx = -Math.cos(phys.heading);
+    const rz = Math.sin(phys.heading);
+    const y = phys.pos.y + 0.15;
+    const depthTone = Math.min(1, 0.25 + phys.carveIntensity * 0.75);
 
-    const posAttr = this.mesh.geometry.attributes.position;
-    const arr = posAttr.array;
-    for (let i = 0; i < this.points.length; i++) {
-      const p = this.points[i];
-      const o = i * 6;
-      arr[o] = p[0]; arr[o + 1] = p[1]; arr[o + 2] = p[2];
-      arr[o + 3] = p[3]; arr[o + 4] = p[4]; arr[o + 5] = p[5];
+    if (phys.boardType === 'snowboard') {
+      const hw = 0.28 + phys.carveIntensity * 0.18;
+      this._pushTrackPoint(
+        this.trackA,
+        phys.pos.x - rx * hw, y, phys.pos.z - rz * hw,
+        phys.pos.x + rx * hw, phys.pos.z + rz * hw,
+        depthTone
+      );
+      this.trackB.mesh.geometry.setDrawRange(0, 0);
+    } else {
+      // 双板双平行铁轨雪槽（间距 0.56m，单槽宽 0.17m）
+      const sep = 0.28;
+      const hw = 0.095;
+      const cxL = phys.pos.x - rx * sep, czL = phys.pos.z - rz * sep;
+      const cxR = phys.pos.x + rx * sep, czR = phys.pos.z + rz * sep;
+      this._pushTrackPoint(this.trackA, cxL - rx * hw, y, czL - rz * hw, cxL + rx * hw, czL + rz * hw, depthTone);
+      this._pushTrackPoint(this.trackB, cxR - rx * hw, y, czR - rz * hw, cxR + rx * hw, czR + rz * hw, depthTone);
     }
-    posAttr.needsUpdate = true;
-    const segs = Math.max(0, this.points.length - 1);
-    this.mesh.geometry.setDrawRange(0, segs * 6);
   }
 }
 

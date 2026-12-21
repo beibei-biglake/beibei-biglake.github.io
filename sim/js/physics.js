@@ -68,8 +68,10 @@ export class SkiPhysics {
     this.finished = false;
     this.finishBase = '';
 
-    // 拓扑认路状态
+    // 拓扑认路与多道切换状态
+    this.activeTrail = world.heroTrail;
     this.currentTrail = world.heroTrail;
+    this.runDistanceM = 0;
     this.lastCheckpoint = null;
     this.visitedJunctions = new Set();
     this.routeChain = ['顶门驿站 (G/M索)'];
@@ -79,7 +81,7 @@ export class SkiPhysics {
     this.offTrailHint = null;
     this.upcomingJunction = null;
 
-    this.resetToSummit();
+    this.resetToTrail(world.heroTrail.id);
   }
 
   setBoardType(type) {
@@ -89,21 +91,29 @@ export class SkiPhysics {
   }
 
   resetToSummit() {
-    const pts = this.world.heroTrail.points;
+    this.resetToTrail(this.activeTrail?.id || this.world.heroTrail.id);
+  }
+
+  resetToTrail(trailId) {
+    const tr = this.world.trails.find((t) => t.id === trailId) || this.world.heroTrail;
+    this.activeTrail = tr;
+    this.currentTrail = tr;
+    const pts = tr.points;
     const p0 = pts[0];
     const p1 = pts[2] || pts[1];
     const yaw = Math.atan2(p1[0] - p0[0], p1[2] - p0[2]);
-    this.spawnAt(p0[0], p0[2], yaw, 4.5);
+    this.spawnAt(p0[0], p0[2], yaw, 4.8);
     this.startElev = this.pos.y;
     this.verticalDrop = 0;
+    this.runDistanceM = 0;
     this.maxSpeedReached = 0;
     this.elapsedSec = 0;
     this.finished = false;
     this.finishBase = '';
     this.visitedJunctions.clear();
-    this.routeChain = ['顶门驿站 (G/M索)', 'D14 青云大道'];
+    this.routeChain = [tr.startLift || '起点发车台', tr.name];
     this.breadcrumb = [[this.pos.x, this.pos.z]];
-    this.lastCheckpoint = { x: p0[0], z: p0[2], yaw, label: '顶门发车台' };
+    this.lastCheckpoint = { x: p0[0], z: p0[2], yaw, label: `${tr.name}起点` };
     this.offTrailHint = null;
   }
 
@@ -358,6 +368,7 @@ export class SkiPhysics {
 
     this.speed = Math.hypot(this.vel.x, this.vel.z);
     if (this.speed > this.maxSpeedReached) this.maxSpeedReached = this.speed;
+    if (!this.finished) this.runDistanceM += this.speed * dt;
     this.verticalDrop = Math.max(this.verticalDrop, Math.max(0, this.startElev - this.pos.y));
 
     // 记录轨迹面包屑（每 18m 记一点）
@@ -433,11 +444,12 @@ export class SkiPhysics {
         if (this.routeChain[this.routeChain.length - 1] !== label) {
           this.routeChain.push(label);
         }
-        if (!bestTrail.isHero) {
+        if (bestTrail.id !== this.activeTrail.id) {
           this.offTrailHint = {
             trailName: bestTrail.name,
             difficulty: bestTrail.difficulty,
             targetBase: bestTrail.targetBase,
+            isFeatured: Boolean(bestTrail.isFeatured),
           };
         } else {
           this.offTrailHint = null;
@@ -445,22 +457,26 @@ export class SkiPhysics {
       }
     }
 
-    // 3. 检测是否滑抵四大山脚落点区（奥体中心 / 北美时光 / J索 / M索）
-    if (!this.finished && this.pos.y < 558 && this.verticalDrop > 300) {
-      let nearestBase = this.world.manifest.baseAreas[0];
-      let minBD = Infinity;
-      for (const b of this.world.manifest.baseAreas) {
-        const d = Math.hypot(x - b.x, z - b.z);
-        if (d < minBD) {
-          minBD = d;
-          nearestBase = b;
+    // 3. 检测是否滑抵所选雪道终点或四大山脚落点区
+    const activeEnd = this.activeTrail.points[this.activeTrail.points.length - 1];
+    const distToActiveEnd = Math.hypot(x - activeEnd[0], z - activeEnd[2]);
+    const minDropRequired = Math.min(260, (this.activeTrail.verticalDrop || 260) * 0.65);
+
+    if (!this.finished && this.verticalDrop > minDropRequired) {
+      if (distToActiveEnd < 95 || this.pos.y <= (this.activeTrail.finishElevM || 555)) {
+        let nearestBase = this.world.manifest.baseAreas[0];
+        let minBD = Infinity;
+        for (const b of this.world.manifest.baseAreas) {
+          const d = Math.hypot(x - b.x, z - b.z);
+          if (d < minBD) { minBD = d; nearestBase = b; }
         }
-      }
-      if (minBD < 190 || this.pos.y < 540) {
         this.finished = true;
-        this.finishBase = nearestBase.name;
-        if (this.routeChain[this.routeChain.length - 1] !== nearestBase.name) {
-          this.routeChain.push(nearestBase.name);
+        this.finishBase =
+          distToActiveEnd < 110 && this.activeTrail.targetBase
+            ? this.activeTrail.targetBase
+            : nearestBase.name;
+        if (this.routeChain[this.routeChain.length - 1] !== this.finishBase) {
+          this.routeChain.push(this.finishBase);
         }
       }
     }

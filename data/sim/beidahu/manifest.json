@@ -1,8 +1,15 @@
 {
-  "version": "0.1.5",
+  "version": "0.2.0",
   "resort": "北大湖滑雪度假区",
   "heroTrailId": "d14-qingyun",
-  "heroTrailName": "D14 青云大道",
+  "featuredTrailIds": [
+    "d14-qingyun",
+    "d15-xiaoyao",
+    "d16-beimei",
+    "d9-jiuhao",
+    "h6-gangliang",
+    "xingguang"
+  ],
   "demSource": "terrarium-z14 (z=14) -> 2049x2049 RG16 (4.0m/texel)",
   "worldSizeM": 8192,
   "heightmapSize": 2049,
@@ -14,28 +21,28 @@
     43.4125,
     126.6175
   ],
-  "treeCount": 12000,
+  "treeCount": 13500,
   "trailCount": 70,
   "liftCount": 19,
   "peaks": [
     {
       "name": "南楼山 1404.8m",
       "x": 2974.1,
-      "y": 1388.5,
+      "y": 1388.4,
       "z": 71.3,
       "elev": 1405
     },
     {
       "name": "大顶子山 1200m",
       "x": -881.8,
-      "y": 1214,
+      "y": 1214.3,
       "z": 1561.1,
       "elev": 1214
     },
     {
       "name": "顶门驿站 (G/M索)",
       "x": -1043.2,
-      "y": 1206.9,
+      "y": 1207.1,
       "z": 1433.6,
       "elev": 1207
     }
@@ -45,29 +52,59 @@
       "id": "base-1",
       "name": "Base-1 奥体中心 (G/E/C索)",
       "x": -283,
-      "y": 532.5,
+      "y": 532.2,
       "z": -533.4
     },
     {
       "id": "base-2",
       "name": "Base-2 北美时光 (H/K索)",
-      "x": -784.4,
-      "y": 515.5,
-      "z": -855.7
+      "x": -727.8,
+      "y": 521.8,
+      "z": -789
     },
     {
       "id": "base-3",
       "name": "Base-3 J索酒店群",
       "x": -1261.5,
-      "y": 506.4,
+      "y": 506.2,
       "z": -1222.5
     },
     {
       "id": "base-4",
       "name": "Base-4 M索山谷",
       "x": -2401.7,
-      "y": 524.4,
+      "y": 524.3,
       "z": -466.8
+    }
+  ],
+  "landmarks": [
+    {
+      "id": "summit-chalet",
+      "name": "大顶子山顶门小木屋",
+      "x": -1018.9,
+      "y": 1208.4,
+      "z": 1455.8
+    },
+    {
+      "id": "nanlou-deck",
+      "name": "南楼山 1404.8m 顶峰观景台",
+      "x": 2974.1,
+      "y": 1388.4,
+      "z": 71.3
+    },
+    {
+      "id": "olympic-lodge",
+      "name": "奥体中心滑雪综合服务中心",
+      "x": -226.4,
+      "y": 532.2,
+      "z": -600.1
+    },
+    {
+      "id": "beimei-village",
+      "name": "北美时光度假小镇",
+      "x": -703.5,
+      "y": 519,
+      "z": -811.3
     }
   ],
   "attribution": "Terrain: AWS Terrain Tiles z14 (Terrarium) · Trails & Lifts: © OpenStreetMap contributors / OpenSkiMap (ODbL)"
