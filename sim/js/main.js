@@ -881,6 +881,7 @@ async function init() {
       arMarkersEnabled,
       arMarkersCount: lastArMarkers.length,
       arMarkers: lastArMarkers,
+      arDebug: lastArDebug,
       rig: riderVis.getRigInfo(),
       shadowsEnabled: Boolean(renderer.shadowMap.enabled && sunLight.castShadow),
       loadedModels: modelSlots.loadedNames,
@@ -1113,6 +1114,7 @@ async function init() {
   }
 
   let lastArMarkers = [];
+  let lastArDebug = { totalBranches: 0, rejectedDist: 0, rejectedCone: 0, rejectedOccluded: 0, rejectedScreen: 0, rejectedOverlap: 0 };
   const _arCamFwd = new THREE.Vector3();
   const _arProj = new THREE.Vector3();
   const _arToPt = new THREE.Vector3();
@@ -1134,35 +1136,55 @@ async function init() {
     return null;
   }
 
+  /**
+   * 门禁 1 辅助：沿真连通岔口支道前进 15–25m 取真实入口地表锚点（紧贴 terrainY + 0.35m，不漂浮不插坡）
+   */
   function sampleBranchEntryPoint(tr, junc, br) {
-    const jY = world.getHeight(junc.x, junc.z);
     if (tr && tr.points && tr.points.length >= 2) {
       let bestI = 0, bestD = Infinity;
       for (let i = 0; i < tr.points.length; i++) {
         const d = Math.hypot(tr.points[i][0] - junc.x, tr.points[i][2] - junc.z);
         if (d < bestD) { bestD = d; bestI = i; }
       }
-      // 沿支道入口向前走出 ~28–42m（刚好落在岔口弯道开口处，不掉到坡坎视线盲区下方）
-      let accD = 0;
-      let targetIdx = bestI;
-      for (let i = bestI + 1; i < tr.points.length; i++) {
-        accD += Math.hypot(tr.points[i][0] - tr.points[i - 1][0], tr.points[i][2] - tr.points[i - 1][2]);
-        targetIdx = i;
-        if (accD >= 34) break;
+      // 若最近点本身已偏离岔口过远（>45m），说明该折线起点未接在岔口处，改用岔口实测方向偏移 20m
+      if (bestD <= 45) {
+        let accD = 0;
+        let targetIdx = bestI;
+        for (let i = bestI + 1; i < tr.points.length; i++) {
+          accD += Math.hypot(tr.points[i][0] - tr.points[i - 1][0], tr.points[i][2] - tr.points[i - 1][2]);
+          targetIdx = i;
+          if (accD >= 20) break;
+        }
+        const p = tr.points[targetIdx];
+        const py = world.getHeight(p[0], p[2]);
+        return [p[0], py, p[2]];
       }
-      const p = tr.points[targetIdx];
-      const py = world.getHeight(p[0], p[2]);
-      return [p[0], Math.max(py + 2.2, jY - 2.5), p[2]];
     }
     const rx = -(junc.dz || -1), rz = junc.dx || 0;
     const sideSign = br.dir === 'left' ? -1 : br.dir === 'right' ? 1 : 0;
-    const ax = junc.x + rx * sideSign * 26 + (junc.dx || 0) * 24;
-    const az = junc.z + rz * sideSign * 26 + (junc.dz || -1) * 24;
-    const py = world.getHeight(ax, az);
-    return [ax, Math.max(py + 2.2, jY - 2.0), az];
+    const ax = junc.x + rx * sideSign * 20 + (junc.dx || 0) * 18;
+    const az = junc.z + rz * sideSign * 20 + (junc.dz || -1) * 18;
+    return [ax, world.getHeight(ax, az), az];
   }
 
-  function buildArMeta(tr, br, anchor, distM, priority) {
+  /**
+   * 门禁 4：真实地形高度场视线遮挡检测（18 点射线采样，只要被前方山坡/翻坎/山脊遮挡立刻隐藏，杜绝穿山透视）
+   */
+  function hasTerrainLineOfSight(camPos, tx, ty, tz) {
+    const SAMPLES = 18;
+    for (let s = 0; s < SAMPLES; s++) {
+      const t = 0.06 + (s / (SAMPLES - 1)) * 0.88; // t = 0.06 .. 0.94
+      const rx = camPos.x + (tx - camPos.x) * t;
+      const ry = camPos.y + (ty - camPos.y) * t;
+      const rz = camPos.z + (tz - camPos.z) * t;
+      if (ry < world.getHeight(rx, rz) + 0.65) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function buildArMeta(tr, br, anchorGround, distM, priority) {
     const levelKey = tr?.isPark ? 'park' : (br?.level || tr?.difficulty || 'intermediate');
     const rawName = (tr?.name || (br?.label || '').replace(/^[⚠★⚡]\s*/, '').replace(/\s*\([^)]*\)/g, '')).trim();
     const m = rawName.match(/^([A-Z]\d+[A-Z]?)\s+(.+)$/);
@@ -1172,23 +1194,28 @@ async function init() {
     const dropM = tr?.verticalDrop || Math.round(lenM * (levelKey === 'advanced' ? 0.27 : levelKey === 'easy' ? 0.12 : 0.19));
     const slopePct = Math.max(6, Math.min(42, Math.round((dropM / Math.max(100, lenM)) * 100)));
     const destRaw = (tr?.targetBase || br?.dest || '奥体中心').replace(/^Base-\d\s*·\s*/, '');
+    const detailText = tr
+      ? `坡 ${slopePct}% · ${(lenM / 1000).toFixed(1)}km · 往${destRaw}`
+      : destRaw;
     return {
       key: tr?.id || `${code}:${name}`,
       levelKey,
       code,
       name: name || '支道',
       distM: Math.round(distM),
-      detail: `坡 ${slopePct}% · ${(lenM / 1000).toFixed(1)}km · 往${destRaw}`,
-      anchor,
+      detail: detailText,
+      anchorGround,
       priority,
     };
   }
 
   function updateArTrailMarkers() {
     if (!ui.arTrailLayer) return;
+    const dbg = { totalBranches: 0, rejectedDist: 0, rejectedCone: 0, rejectedOccluded: 0, rejectedScreen: 0, rejectedOverlap: 0 };
     if (!arMarkersEnabled || (state !== 'playing' && state !== 'inspect') || ui.hud.hidden) {
       ui.arTrailLayer.hidden = true;
       lastArMarkers = [];
+      lastArDebug = dbg;
       return;
     }
     ui.arTrailLayer.hidden = false;
@@ -1198,98 +1225,134 @@ async function init() {
     camera.updateMatrixWorld();
 
     const curTrail = phys.currentTrail;
+    const activeTrailId = phys.activeTrail?.id || curTrail?.id;
+    const riderFwdX = Math.sin(phys.heading);
+    const riderFwdZ = Math.cos(phys.heading);
+
+    // 门禁 1：只从当前所在雪道前方最近 1–2 个真实连通分岔口提取可切入分支（彻底禁止全山无差别扫描）
+    const upcomingJuncs = [];
+    for (const j of world.junctions || []) {
+      const matchesCurrent =
+        (curTrail && j.trailId === curTrail.id) ||
+        (activeTrailId && j.trailId === activeTrailId);
+      if (!matchesCurrent) continue;
+      const dx = j.x - phys.pos.x;
+      const dz = j.z - phys.pos.z;
+      const distToJ = Math.hypot(dx, dz);
+      if (distToJ < 12 || distToJ > 245) continue;
+      // 必须在滑行前进方向前方
+      if (dx * riderFwdX + dz * riderFwdZ <= 0) continue;
+      upcomingJuncs.push({ j, distToJ });
+    }
+    upcomingJuncs.sort((a, b) => a.distToJ - b.distToJ);
+    const nearJuncs = upcomingJuncs.slice(0, 2);
+
     const candidates = [];
     const seenKeys = new Set();
 
-    // 1. 优先采集前方 24m–480m 真实分岔口上的可拐支道入口点
-    for (const j of world.junctions || []) {
-      const dx = j.x - phys.pos.x, dz = j.z - phys.pos.z;
-      const distToJ = Math.hypot(dx, dz);
-      if (distToJ < 18 || distToJ > 480) continue;
+    for (const { j } of nearJuncs) {
       for (const br of j.branches || []) {
-        if (br.dir === 'straight') continue; // 当前主道已由顶部中央胶囊显示，AR 标专注提示“要拐下去的支道”
+        if (br.dir === 'straight') continue;
         const tr = resolveTrailForBranch(br, curTrail);
         if (tr && curTrail && tr.id === curTrail.id) continue;
-        const anchor = sampleBranchEntryPoint(tr, j, br);
-        const dist = Math.hypot(anchor[0] - phys.pos.x, anchor[2] - phys.pos.z);
-        if (dist < 18 || dist > 520) continue;
-        const meta = buildArMeta(tr, br, anchor, dist, 1200 - dist);
-        meta.isJunctionBranch = true;
+        dbg.totalBranches++;
+
+        const ground = sampleBranchEntryPoint(tr, j, br);
+        const ax = ground[0], ay = ground[1], az = ground[2];
+        const dx = ax - phys.pos.x, dz = az - phys.pos.z;
+        const dist = Math.hypot(dx, dz);
+
+        // 门禁 2：严格距离窗口 25m ~ 220m（彻底消灭 >220m 远标）
+        if (dist < 25 || dist > 220) {
+          dbg.rejectedDist++;
+          continue;
+        }
+
+        // 门禁 3a：正前方 ±50° 视野锥过滤（cos 50° ≈ 0.6428）
+        const hDot = (dx * riderFwdX + dz * riderFwdZ) / Math.max(0.001, dist);
+        _arToPt.set(ax - camera.position.x, (ay + 2.2) - camera.position.y, az - camera.position.z).normalize();
+        const camDot = _arToPt.dot(_arCamFwd);
+        if (hDot < 0.64 || camDot < 0.64) {
+          dbg.rejectedCone++;
+          continue;
+        }
+
+        // 门禁 4：18 点地形高度场视线遮挡检测（被前坡、翻坎或山脊挡住即刻隐藏，严禁穿山透视）
+        if (!hasTerrainLineOfSight(camera.position, ax, ay + 2.2, az)) {
+          dbg.rejectedOccluded++;
+          continue;
+        }
+
+        const meta = buildArMeta(tr, br, ground, dist, 1000 - dist);
         if (seenKeys.has(meta.key)) continue;
         seenKeys.add(meta.key);
         candidates.push(meta);
       }
     }
 
-    // 2. 补充视野前方 95m–760m 内清晰可见的相邻雪道（如右前方山脊上的可切换雪道）
-    for (const tr of world.trails || []) {
-      if ((!tr.isFeatured && !tr.isBranch) || !tr.points || tr.points.length < 3) continue;
-      if (curTrail && tr.id === curTrail.id) continue;
-      if (seenKeys.has(tr.id)) continue;
-
-      let bestPt = null, bestScore = -1, bestDist = Infinity;
-      const stride = Math.max(2, Math.floor(tr.points.length / 18));
-      for (let i = 1; i < tr.points.length - 1; i += stride) {
-        const p = tr.points[i];
-        const dist = Math.hypot(p[0] - phys.pos.x, p[2] - phys.pos.z);
-        if (dist < 95 || dist > 760) continue;
-        _arToPt.set(p[0] - camera.position.x, p[1] - camera.position.y, p[2] - camera.position.z).normalize();
-        const dot = _arToPt.dot(_arCamFwd);
-        if (dot < 0.58) continue;
-        const score = dot * 260 - dist * 0.25;
-        if (score > bestScore) {
-          bestScore = score;
-          bestDist = dist;
-          bestPt = [p[0], world.getHeight(p[0], p[2]) + 1.8, p[2]];
-        }
-      }
-      if (bestPt) {
-        seenKeys.add(tr.id);
-        candidates.push(buildArMeta(tr, null, bestPt, bestDist, 450 - bestDist * 0.4));
-      }
-    }
-
     candidates.sort((a, b) => b.priority - a.priority);
 
-    // 投影至屏幕并做安全边界裁剪 + 防主角遮挡 + 防卡片互叠（最多 3 个最清晰 AR 标）
+    // 门禁 3b + 门禁 5：屏幕安全内框（横 10%~90%、纵 14%~76%）+ 同屏最多 2 个 + 严格 >=20px 防重叠互斥
     const placed = [];
     for (const cand of candidates) {
-      if (placed.length >= 3) break;
-      _arProj.set(cand.anchor[0], cand.anchor[1], cand.anchor[2]).project(camera);
-      if (_arProj.z >= 1 || _arProj.z < -1) continue;
+      if (placed.length >= 2) break;
+      const [ax, ay, az] = cand.anchorGround;
+      // 垂直引导光针底部锚点精准贴在真实地表 terrainY + 0.35m
+      _arProj.set(ax, ay + 0.35, az).project(camera);
+      if (_arProj.z >= 1 || _arProj.z < -1) {
+        dbg.rejectedScreen++;
+        continue;
+      }
       const sx = (_arProj.x * 0.5 + 0.5) * w;
-      let sy = (-_arProj.y * 0.5 + 0.5) * h;
+      const sy = (-_arProj.y * 0.5 + 0.5) * h;
 
-      // 即将到达的分岔支道若刚好略跌过坡坎视线边缘，允许光针柔和停驻在坡坎上方指向该拐口
-      if (cand.isJunctionBranch && sx > 110 && sx < w - 195 && sy > h - 135 && sy < h + 95) {
-        sy = h - 148;
+      const isFar = cand.distM > 175;
+      const stemH = isFar ? 44 : 56;
+      const cardH = isFar ? 32 : 50;
+      const cardHalfW = isFar ? 78 : 112;
+      const topY = sy - stemH - cardH;
+
+      // 严格屏幕安全内框（横 10%~90%，纵 14%~76%）+ 顶部中央胶囊/底部速度/右下小地图/主角中心安全隔离
+      if (
+        sx < w * 0.10 || sx > w * 0.90 ||
+        sy < h * 0.14 || sy > h * 0.76 ||
+        topY < Math.max(88, h * 0.12) ||
+        (sx > w - 215 && sy > h - 245) ||
+        (sx < 265 && sy > h - 145) ||
+        (Math.abs(sx - w * 0.5) < 76 && sy > h * 0.52)
+      ) {
+        dbg.rejectedScreen++;
+        continue;
       }
 
-      // 安全视口检查（绝不压住中央主道胶囊、左下速度胶囊或右下小地图/按钮！）
-      const isFar = cand.distM > 225;
-      const stemH = isFar ? 44 : 58;
-      const cardH = isFar ? 30 : 48;
-      const topY = sy - stemH - cardH;
-      if (sx < 118 || sx > w - 118 || sy < 145 || sy > h - 115 || topY < 86) continue;
-      // 严禁落入右下角小地图及按钮安全禁区、左下速度禁区
-      if (sx > w - 210 && sy > h - 235) continue;
-      if (sx < 260 && sy > h - 140) continue;
-      // 避开屏幕正中偏下的主角剪影区
-      if (Math.abs(sx - w * 0.5) < 86 && sy > h * 0.48) continue;
-
-      // 与已放置的 AR 标防重叠（若水平接近则避让或跳过）
+      // 门禁 5：任意两个 AR 标包围盒至少保留 20px 净空，绝不上下叠罗汉
       let collided = false;
       for (const prev of placed) {
-        if (Math.abs(sx - prev.sx) < 178 && Math.abs(topY - prev.topY) < 62) {
+        const horizGap = Math.abs(sx - prev.sx) - (cardHalfW + prev.cardHalfW);
+        const vertGap = Math.max(topY - (prev.topY + prev.cardH), prev.topY - (topY + cardH));
+        if (horizGap < 20 && vertGap < 20) {
           collided = true;
           break;
         }
       }
-      if (collided) continue;
+      if (collided) {
+        dbg.rejectedOverlap++;
+        continue;
+      }
 
-      placed.push({ ...cand, sx, sy, topY, stemH, isFar });
+      // 门禁 2 平滑淡入淡出：180–220m 淡入 (0→1)，25–45m 淡出 (0→1)
+      let alpha = 1.0;
+      if (cand.distM > 180) alpha = Math.max(0, Math.min(1, (220 - cand.distM) / 40));
+      else if (cand.distM < 45) alpha = Math.max(0, Math.min(1, (cand.distM - 25) / 20));
+      if (alpha <= 0.04) {
+        dbg.rejectedDist++;
+        continue;
+      }
+
+      placed.push({ ...cand, sx, sy, topY, stemH, cardH, cardHalfW, isFar, alpha });
     }
 
+    lastArDebug = dbg;
     lastArMarkers = placed.map((p) => ({
       key: p.key,
       code: p.code,
@@ -1297,6 +1360,7 @@ async function init() {
       distM: p.distM,
       sx: Math.round(p.sx),
       sy: Math.round(p.sy),
+      opacity: +p.alpha.toFixed(2),
       isFar: p.isFar,
     }));
 
@@ -1316,9 +1380,8 @@ async function init() {
       slot.dist.textContent = `${item.distM}m`;
       slot.detail.textContent = item.detail;
       slot.el.style.setProperty('--stem-h', `${item.stemH}px`);
-      // 将 .ar-anchor 中心精准对齐到 3D 雪面投影点 (sx, sy)
       slot.el.style.transform = `translate3d(${item.sx.toFixed(1)}px, ${item.sy.toFixed(1)}px, 0) translate(-50%, calc(-100% + 4.5px))`;
-      slot.el.style.opacity = item.isFar ? '0.88' : '1';
+      slot.el.style.opacity = String(+item.alpha.toFixed(2));
     }
   }
 
