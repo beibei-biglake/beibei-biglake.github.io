@@ -23,13 +23,7 @@ export function snowHeightSampler(world, geometry, gridStep) {
   return (x, z) => {
     // Match terrain.js's two triangles per quad, including quality changes.
     const step = gridStep();
-    const x0 = Math.floor((x + half) / step) * step - half;
-    const z0 = Math.floor((z + half) / step) * step - half;
-    const u = (x - x0) / step, w = (z - z0) / step;
-    const bY = world.getHeight(x0 + step, z0), cY = world.getHeight(x0, z0 + step);
-    let y = u + w <= 1
-      ? world.getHeight(x0, z0) * (1-u-w) + bY*u + cY*w
-      : world.getHeight(x0+step, z0+step) * (u+w-1) + bY*(1-w) + cY*(1-u);
+    let y=terrainHeight(world,x,z,step,half);
     const bucket = buckets.get(key(Math.floor(x/cell), Math.floor(z/cell)));
     if (!bucket) return y;
     for (const t of bucket) {
@@ -44,6 +38,16 @@ export function snowHeightSampler(world, geometry, gridStep) {
     }
     return y;
   };
+}
+
+export function terrainHeight(world,x,z,step,half=world.manifest.worldSizeM/2){
+  const x0 = Math.floor((x + half) / step) * step - half;
+  const z0 = Math.floor((z + half) / step) * step - half;
+  const u = (x - x0) / step, w = (z - z0) / step;
+  const bY = world.getHeight(x0 + step, z0), cY = world.getHeight(x0, z0 + step);
+  return u + w <= 1
+    ? world.getHeight(x0, z0) * (1-u-w) + bY*u + cY*w
+    : world.getHeight(x0+step, z0+step) * (u+w-1) + bY*(1-w) + cY*(1-u);
 }
 
 const up = new THREE.Vector3(0, 1, 0);

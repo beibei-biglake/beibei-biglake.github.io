@@ -1,3 +1,4 @@
+import { createLiftSystem } from './lift-system.js';
 import { plazaLight } from './resort-light.js';
 import { addTerminal, cabinPaint } from './lift-terminal.js';
 import { stationLayouts } from './station-layout.js';
@@ -644,196 +645,11 @@ export function buildBeidahuSceneObjects(
   // Use the actual camera distance for fine branches, including photo mode.
   onProgress(82,'布置雾凇、白桦和山坡林带…');
   const dummy = new THREE.Object3D();
-  const colorTmp = new THREE.Color();
   const forest=createWinterForest(scene,world,modelSlots,mountainLight.uniforms,()=>currentTerrainSegs);
 
-  // 5. 19 条真实索道缆车 + 动态吊箱（塔架与吊箱全部 InstancedMesh，极大压缩 Draw Calls）
-  onProgress(88, '架设全山 19 条索道塔架与动态吊厢...');
-  const liftGroup = new THREE.Group();
-  const pylonGeo = new THREE.CylinderGeometry(0.45, 0.75, 16, 6);
-  const crossGeo = new THREE.BoxGeometry(6.4, 0.65, 0.8);
-  const pylonMat = new THREE.MeshLambertMaterial({ color: 0x64748b });
-  // V0.8 距离渐隐冷灰钢缆材质（≤220m 清晰呈现，220m→540m 平滑消融，彻底消灭远山黑色铁轨线！）
-  const cableMat = new THREE.ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    uniforms: {
-      uColor: { value: new THREE.Color(0x4b5f75) },
-      uFogColor: { value: new THREE.Color(0xd0e6fa) },
-    },
-    vertexShader: `
-      varying float vCamDist;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vCamDist = length(cameraPosition - wp.xyz);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: `
-      uniform vec3 uColor;
-      uniform vec3 uFogColor;
-      varying float vCamDist;
-      void main() {
-        float fade = 1.0 - smoothstep(210.0, 540.0, vCamDist);
-        if (fade <= 0.015) discard;
-        vec3 col = mix(uColor, uFogColor, smoothstep(140.0, 480.0, vCamDist) * 0.72);
-        gl_FragColor = vec4(col, fade * 0.78);
-      }
-    `,
-  });
-
-  const animatedCabins = [];
-  const majorLiftRegex = /^(G|大G|K|H|J|M|E|D|C|A索|B)$/;
-  const pylonTransforms = [];
-
-  for (const lift of world.lifts) {
-    if (lift.points.length < 2) continue;
-    const a = lift.points[0], b = lift.points[lift.points.length - 1];
-    const totalLen = Math.hypot(b[0] - a[0], b[2] - a[2]);
-    if (totalLen < 120) continue;
-
-    const cablePtsL = [];
-    const cablePtsR = [];
-    const pylonCount = Math.max(3, Math.min(14, Math.floor(totalLen / 180)));
-    const yaw = Math.atan2(b[0] - a[0], b[2] - a[2]);
-    const perpX = Math.cos(yaw), perpZ = -Math.sin(yaw);
-    const sheaveOff = 3.55; // 与 lift-tower.glb 宽 8.25m 顶部双侧滑轮组精准对齐
-    for (let k = 0; k <= pylonCount; k++) {
-      const t = k / pylonCount;
-      const px = a[0] + (b[0] - a[0]) * t;
-      const pz = a[2] + (b[2] - a[2]) * t;
-      const py = getHeight(px, pz);
-      cablePtsL.push(new THREE.Vector3(px - perpX * sheaveOff, py + 15.65, pz - perpZ * sheaveOff));
-      cablePtsR.push(new THREE.Vector3(px + perpX * sheaveOff, py + 15.65, pz + perpZ * sheaveOff));
-      pylonTransforms.push({ x: px, y: py, z: pz, yaw });
-    }
-    liftGroup.add(
-      new THREE.Line(new THREE.BufferGeometry().setFromPoints(cablePtsL), cableMat),
-      new THREE.Line(new THREE.BufferGeometry().setFromPoints(cablePtsR), cableMat)
-    );
-
-    if (majorLiftRegex.test(lift.name)) {
-      const cabinCount = Math.min(8, Math.max(3, Math.floor(totalLen / 280)));
-      const isRed = lift.name.includes('G') || lift.name === 'M' || lift.name === 'D';
-      for (let c = 0; c < cabinCount; c++) {
-        const upSide = c % 2 === 0;
-        animatedCabins.push({
-          pts: upSide ? cablePtsL : cablePtsR,
-          t: c / cabinCount,
-          speed: (upSide ? 1 : -1) * (0.009 + (c % 2) * 0.0005),
-          isRed,
-        });
-      }
-    }
-  }
-
-  if (pylonTransforms.length > 0) {
-    if (modelSlots?.liftTowerParts) {
-      for (const part of modelSlots.liftTowerParts) {
-        if (part.geometry?.attributes?.color && part.material) {
-          part.material.vertexColors = true;
-          part.material.color?.setHex(0xffffff);
-        }
-        // 远景（>700m）索道塔架柔和融入大气雾，避免远山出现暗黑斑点
-        if (part.material && !part.material.userData?._v08HazePatched) {
-          part.material.userData = { ...(part.material.userData || {}), _v08HazePatched: true };
-          part.material.onBeforeCompile = (shader) => {
-            shader.vertexShader = shader.vertexShader
-              .replace('#include <common>', '#include <common>\nvarying float vTowerCamDist;')
-              .replace(
-                '#include <worldpos_vertex>',
-                `#include <worldpos_vertex>
-                vec4 twPos = vec4(transformed, 1.0);
-                #ifdef USE_INSTANCING
-                  twPos = instanceMatrix * twPos;
-                #endif
-                twPos = modelMatrix * twPos;
-                vTowerCamDist = length(cameraPosition - twPos.xyz);`
-              );
-            shader.fragmentShader = shader.fragmentShader
-              .replace('#include <common>', '#include <common>\nvarying float vTowerCamDist;')
-              .replace(
-                '#include <fog_fragment>',
-                `#include <fog_fragment>
-                float towerHaze = smoothstep(650.0, 1650.0, vTowerCamDist);
-                gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.76, 0.85, 0.94), towerHaze * 0.78);`
-              );
-          };
-          part.material.customProgramCacheKey = () => 'beidahu-tower-haze-v08';
-        }
-        const inst = new THREE.InstancedMesh(part.geometry, part.material, pylonTransforms.length);
-        inst.castShadow = true;
-        inst.receiveShadow = true;
-        inst.frustumCulled = false;
-        pylonTransforms.forEach((pt, idx) => {
-          dummy.position.set(pt.x, pt.y - 0.15, pt.z);
-          dummy.rotation.set(0, pt.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-          inst.setMatrixAt(idx, dummy.matrix);
-        });
-        inst.instanceMatrix.needsUpdate = true;
-        liftGroup.add(inst);
-      }
-    } else {
-      const pylonInst = new THREE.InstancedMesh(pylonGeo, pylonMat, pylonTransforms.length);
-      const crossInst = new THREE.InstancedMesh(crossGeo, pylonMat, pylonTransforms.length);
-      const basePadInst = new THREE.InstancedMesh(
-        new THREE.CylinderGeometry(0.95, 1.05, 2.2, 8),
-        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.65 }),
-        pylonTransforms.length
-      );
-      pylonInst.castShadow = true;
-      crossInst.castShadow = true;
-      basePadInst.castShadow = true;
-      pylonTransforms.forEach((pt, idx) => {
-        dummy.position.set(pt.x, pt.y + 7.5, pt.z);
-        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-        pylonInst.setMatrixAt(idx, dummy.matrix);
-
-        dummy.position.set(pt.x, pt.y + 1.1, pt.z);
-        dummy.updateMatrix();
-        basePadInst.setMatrixAt(idx, dummy.matrix);
-
-        dummy.position.set(pt.x, pt.y + 15.3, pt.z);
-        dummy.rotation.set(0, pt.yaw, 0); dummy.updateMatrix();
-        crossInst.setMatrixAt(idx, dummy.matrix);
-      });
-      pylonInst.instanceMatrix.needsUpdate = true;
-      crossInst.instanceMatrix.needsUpdate = true;
-      basePadInst.instanceMatrix.needsUpdate = true;
-      liftGroup.add(pylonInst, crossInst, basePadInst);
-    }
-  }
-
-  // 所有动态吊厢合并为 InstancedMesh（完整支持多子网格 Blender lift-cabin.glb 热替换 + 顺索道朝向！）
-  const cabinInstList = [];
+  onProgress(88,'架设山地索道、回转轮和吊厢…');
   const cabinMaterial=cabinPaint(mountainLight.uniforms);
-  const cabinIsGlb = Boolean(modelSlots?.liftCabinParts?.length);
-  if (cabinIsGlb) {
-    for (const part of modelSlots.liftCabinParts) {
-      const inst = new THREE.InstancedMesh(part.geometry, cabinMaterial, Math.max(1, animatedCabins.length));
-      inst.castShadow = true;
-      inst.receiveShadow = true;
-      inst.frustumCulled = false;
-      liftGroup.add(inst);
-      cabinInstList.push(inst);
-    }
-  } else {
-    const cabinInst = new THREE.InstancedMesh(
-      new THREE.BoxGeometry(2.5, 2.3, 3.0),
-      new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.2 }),
-      Math.max(1, animatedCabins.length)
-    );
-    cabinInst.castShadow = true;
-    animatedCabins.forEach((cab, idx) => {
-      colorTmp.setHex(cab.isRed ? 0xe11d48 : 0x0284c7);
-      cabinInst.setColorAt(idx, colorTmp);
-    });
-    if (cabinInst.instanceColor) cabinInst.instanceColor.needsUpdate = true;
-    cabinInst.frustumCulled = false;
-    liftGroup.add(cabinInst);
-    cabinInstList.push(cabinInst);
-  }
-  scene.add(liftGroup);
+  const lifts=createLiftSystem(scene,world,modelSlots,mountainLight.uniforms,cabinMaterial);
 
   // 6. 北大湖两大山顶实景打卡广场（大顶子山 1200M 顶门 + 南楼山 1404.8M 主峰）+ 山脚地标与终点拱门
   onProgress(93, '搭建北大湖山顶打卡标志物（海拔牌、顶门咖啡、雪狐、测风旗）...');
@@ -1116,7 +932,7 @@ export function buildBeidahuSceneObjects(
   scene.add(signpostGroup);
 
   return {
-    mountainLight, forest, snow,
+    mountainLight, forest, snow, lifts,
     setTerrainQuality,
     getTerrainStats: () => ({
       segsPerChunk: currentTerrainSegs,
@@ -1128,32 +944,7 @@ export function buildBeidahuSceneObjects(
     }),
     updateAnimated(dt, timeSec, guideEnabled) {
       forest.update(timeSec);
-      const safeDt = Math.max(0, dt);
-      // 鲜红 8 人大吊厢抱索器中心 (0, 2.90, 0)，精准挂接钢缆
-      const cabinYOff = cabinIsGlb ? 2.90 : 2.3;
-      for (let idx = 0; idx < animatedCabins.length; idx++) {
-        const item = animatedCabins[idx];
-        item.t = ((item.t + item.speed * safeDt) % 1 + 1) % 1;
-        const pts = item.pts;
-        const scaled = item.t * (pts.length - 1);
-        const i0 = Math.max(0, Math.min(pts.length - 1, Math.floor(scaled)));
-        const i1 = Math.min(pts.length - 1, i0 + 1);
-        const f = scaled - i0;
-        const p0 = pts[i0], p1 = pts[i1];
-        const yaw = Math.atan2(p1.x - p0.x, p1.z - p0.z);
-        dummy.position.set(
-          p0.x + (p1.x - p0.x) * f,
-          p0.y + (p1.y - p0.y) * f - cabinYOff,
-          p0.z + (p1.z - p0.z) * f
-        );
-        dummy.rotation.set(0, yaw, Math.sin(timeSec * 1.4 + idx) * 0.03);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        for (const inst of cabinInstList) inst.setMatrixAt(idx, dummy.matrix);
-      }
-      if (animatedCabins.length > 0) {
-        for (const inst of cabinInstList) inst.instanceMatrix.needsUpdate = true;
-      }
+      lifts.update(dt,timeSec);
 
       for (const fl of animatedFlags) fl.update(timeSec);
 
