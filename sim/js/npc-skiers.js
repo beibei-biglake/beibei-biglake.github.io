@@ -1,3 +1,4 @@
+import { buildGuide, nearestDistance, startLine, joinLine, advanceSkier, animateSkier } from './npc-line.js';
 import { nearSkiers } from './npc-detail.js';
 import { jacketColors as JACKET_COLORS, wardrobeFor, dressCrowd } from './npc-wardrobe.js';
 import { SnowContact } from './snow-contact.js';
@@ -6,12 +7,10 @@ import { NpcWake } from './npc-wake.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
- * V0.9 自由滑行 AI 雪友生态（40 名动态自由滑行单/双板 AI 雪友）
- * - 动态就近生态调度：始终围绕玩家所在雪道与相连支道保持 10–12 名活跃雪友，确保任何索道出站或任意主力道视野内都有 4–8 名雪友陪滑/超车/汇入（绝不突兀刷在玩家脸上）
- * - 4 种真实滑行风格：新手慢速宽弧 / 中级稳健 S 弯 / 高手高速深压刃（更大倾角与压刃雪浪）/ 单板自由式（小起伏轻跳）
- * - 真实拓扑岔口自主择道（复用 world.trailGraph），抵达岔口自主决定直行或切入支道平滑过渡
- * - 柔性避让玩家与同行 AI + 护网边界约束绝不穿树林
- * - 近景使用带独立骨架和雪具的分色雪服，远处复用轻量人群批次，缺省时使用占位模型
+ * 自由滑行雪友。四种滑法共用连续路线引导，实际速度和转向驱动压刃与雪雾。
+ * - 通过 world.trailGraph 选择支道，只更新目标，不重置雪友的位置和速度。
+ * - 以玩家所在雪道为中心补充远处雪友。靠近时预估相交点，提前让线。
+ * - 使用独立近景骨架与共用远景模型，缺少外部资产时使用占位模型。
  */
 
 const NPC_COUNT = 40;
@@ -186,6 +185,7 @@ export class NpcSkiersSystem {
       const total = cum[cum.length - 1];
       if (total < 160) continue;
       const entry = { tr, cum, total };
+      buildGuide(entry);
       this.trailTables.set(tr.id, entry);
       if (tr.isFeatured && !tr.isPark) this.featuredTables.push(entry);
     }
@@ -244,7 +244,7 @@ export class NpcSkiersSystem {
         root,
         body,
         dist: table.total * frac,
-        speed,
+        speed, cruise:speed, relocate:true,
         swayFreq: style.swayFreq * (0.85 + rnd() * 0.3),
         swayPhase: rnd() * Math.PI * 2,
         swayAmp: Math.min(Math.max(3.2, hw * style.ampRatio), 10.5),
@@ -319,6 +319,7 @@ export class NpcSkiersSystem {
     this.wake.reset();
     for (const ag of this.agents) {
       this.imprints?.detach(ag.id);
+      ag.relocate=true;
       ag.contact.reset();
       ag.emit=ag.hop=ag.landing=0;
     }
@@ -352,14 +353,7 @@ export class NpcSkiersSystem {
   }
 
   _findDistOnTrail(table, x, z) {
-    const pts = table.tr.points;
-    let bestI = 0;
-    let bestD = Infinity;
-    for (let i = 0; i < pts.length; i += 2) {
-      const d = Math.hypot(pts[i][0] - x, pts[i][2] - z);
-      if (d < bestD) { bestD = d; bestI = i; }
-    }
-    return table.cum[bestI] || 0;
+    return nearestDistance(table,x,z);
   }
 
   /**
@@ -373,7 +367,7 @@ export class NpcSkiersSystem {
     if (!hostTable) return;
     const pDist = this._findDistOnTrail(hostTable, phys.pos.x, phys.pos.z);
 
-    // 在玩家前方 18m ~ 225m（7 名）与后方 42m ~ 125m（3 名）自然布置 10 名多风格雪友，视野内立刻可见 3–6 名活跃雪友
+    // 留出起步和切换机位的空间，错开前后两组。
     const offsets = [18, 34, 54, 78, 108, 146, 192, -44, -84, -122];
     let assigned = 0;
     for (let i = 0; i < this.agents.length && assigned < offsets.length; i++) {
@@ -385,9 +379,7 @@ export class NpcSkiersSystem {
       }
       ag.table = hostTable;
       ag.dist = targetDist;
-      ag.avoidOffset = 0;
-      ag.transitionLat = 0;
-      ag.lastJuncId = '';
+      ag.relocate=true;
       const hw = hostTable.tr.halfWidth || 20;
       ag.swayAmp = Math.min(Math.max(3.0, hw * ag.style.ampRatio), 9.5);
       // 错开左右车道，避免排队堵路
@@ -433,15 +425,14 @@ export class NpcSkiersSystem {
       if (targetDist < 26 || targetDist > hostTable.total - 60) {
         targetDist = Math.max(26, Math.min(hostTable.total - 65, pDist + 110 + k * 42));
       }
-      // 二次距离确认：绝不刷在玩家 62m 脸前
+      // 发卡弯另一侧可能很近，要用空间距离和前后间隔再检查一次。
       const sp = this._sampleTrailAt(hostTable, targetDist);
-      if (Math.hypot(sp.x - px, sp.z - pz) < 62) continue;
+      if (Math.hypot(sp.x - px, sp.z - pz) < 76) continue;
+      if (this.agents.some(b=>b!==ag&&b.table===hostTable&&Math.abs(b.dist-targetDist)<14))continue;
 
       ag.table = hostTable;
       ag.dist = targetDist;
-      ag.avoidOffset = 0;
-      ag.transitionLat = 0;
-      ag.lastJuncId = '';
+      ag.relocate=true;
       const hw = hostTable.tr.halfWidth || 20;
       ag.swayAmp = Math.min(Math.max(3.0, hw * ag.style.ampRatio), 9.5);
       ag.laneBias = (((ag.id + k) % 3) - 1) * Math.min(hw * 0.28, 4.8);
@@ -452,13 +443,14 @@ export class NpcSkiersSystem {
    * 抵达真实拓扑岔口时自主决定直行或切入支道（平滑横向衔接）
    */
   _maybeTakeJunction(ag) {
+    if (ag.airDuration>0 || ag.dist<ag.lockDistance || ag.rest>0) return;
     const jList = this.world.trailGraph?.get(ag.table.tr.id);
     if (!jList || jList.length === 0) return;
 
     for (const node of jList) {
       if (node.id === ag.lastJuncId) continue;
       const delta = node.distM - ag.dist;
-      if (delta < -6 || delta > 10) continue;
+      if (delta < -6 || delta > 2.2) continue;
 
       ag.lastJuncId = node.id;
       // 确定性抖动概率决定是否拐进支道
@@ -478,18 +470,7 @@ export class NpcSkiersSystem {
       const nextTable = this.trailTables.get(chosen.targetTrailId);
       if (!nextTable) return;
 
-      // 计算当前位置相对新雪道中心线的横向偏差，平滑过渡到新雪道（零瞬移！）
-      const nextDist = Math.max(0, Math.min(nextTable.total - 90, chosen.targetEntryDistM));
-      const ns = this._sampleTrailAt(nextTable, nextDist);
-      const nrx = -ns.dz, nrz = ns.dx;
-      const curLatOnNext = (ag.wx - ns.x) * nrx + (ag.wz - ns.z) * nrz;
-
-      ag.table = nextTable;
-      ag.dist = nextDist;
-      ag.transitionLat = Math.max(-18, Math.min(18, curLatOnNext));
-      const nhw = nextTable.tr.halfWidth || 18;
-      ag.swayAmp = Math.min(Math.max(2.8, nhw * ag.style.ampRatio), 9.0);
-      ag.laneBias = Math.max(-nhw * 0.25, Math.min(nhw * 0.25, ag.laneBias));
+      joinLine(ag,nextTable,chosen.targetEntryDistM);
       return;
     }
   }
@@ -511,96 +492,32 @@ export class NpcSkiersSystem {
 
     for (let i = 0; i < this.agents.length; i++) {
       const ag = this.agents[i];
-      ag.dist += ag.speed * safeDt;
-      if (ag.dist > ag.table.total - 55) {
-        // 滑到底站后自然回到本道或一条主力道顶部续滑
-        ag.dist = 32 + (i % 5) * 14;
-        ag.lastJuncId = '';
-        ag.transitionLat = 0;
-      }
-
-      // 检查是否抵达真实拓扑岔口并自主择道
-      if (safeDt > 0) this._maybeTakeJunction(ag);
-
-      const s = this._sampleTrailAt(ag.table, ag.dist);
-      const rx = -s.dz, rz = s.dx;
-      const hw = Math.max(8, (ag.table.tr.halfWidth || 18) - 2.6);
-
-      // 切道横向过渡平滑归零
-      ag.transitionLat *= Math.exp(-safeDt * 2.2);
-
-      // 柔性避让玩家（<18m 提前平稳让线）+ 避让邻近 AI（<8.5m 错开车道）
-      let targetAvoid = 0;
-      if (phys) {
-        const toPx = px - ag.wx;
-        const toPz = pz - ag.wz;
-        const pDist = Math.hypot(toPx, toPz);
-        if (pDist > 0.1 && pDist < 18) {
-          const sideOfPlayer = toPx * rx + toPz * rz; // >0 玩家在右侧 -> 向左让
-          const push = (1 - pDist / 18) * 5.2;
-          targetAvoid += sideOfPlayer >= 0 ? -push : push;
+      if(ag.rest>.35 && (!phys || Math.hypot(px-ag.wx,pz-ag.wz)>142)){
+        const dest=32+(i%5)*14;
+        const start=this._sampleTrailAt(ag.table,dest);
+        const clear=!phys||Math.hypot(start.x-px,start.z-pz)>95;
+        if(clear){
+          ag.dist=dest;
+          ag.relocate=true;
         }
       }
-      // 抽查紧邻编号的同道 AI 避让，O(1) 开销极低
-      for (let off = -2; off <= 2; off++) {
-        if (off === 0) continue;
-        const other = this.agents[(i + off + this.agents.length) % this.agents.length];
-        if (!other || other.table !== ag.table) continue;
-        const dx = other.wx - ag.wx;
-        const dz = other.wz - ag.wz;
-        const d = Math.hypot(dx, dz);
-        if (d > 0.1 && d < 8.5) {
-          const side = dx * rx + dz * rz;
-          targetAvoid += (side >= 0 ? -1 : 1) * (1 - d / 8.5) * 3.0;
-        }
-      }
-      ag.avoidOffset += (targetAvoid - ag.avoidOffset) * Math.min(1, safeDt * 4.5);
-
-      const ph = ag.dist * ag.swayFreq + ag.swayPhase;
-      const rawLat = ag.laneBias + Math.sin(ph) * ag.swayAmp + ag.avoidOffset + ag.transitionLat;
-      // 严格约束在雪道护网安全界内，绝不穿网进树林
-      const clampedLat = Math.max(-hw, Math.min(hw, rawLat));
-      const dLatDs = clampedLat===rawLat ? Math.cos(ph) * ag.swayAmp * ag.swayFreq : 0;
-
-      const wx = s.x + rx * clampedLat;
-      const wz = s.z + rz * clampedLat;
-      let hopY = 0;
-      if (ag.style.id === 'freestyle') {
-        const hWave = Math.sin(this.elapsed * 1.45 + ag.hopPhase);
-        if (hWave > 0.88) hopY = ((hWave - 0.88) / 0.12) * 0.55;
-      }
-      const height = this.world.snowHeight || this.world.getHeight;
-      const c = ag.contact;
-      const moved = Math.hypot(wx-ag.wx,wz-ag.wz);
-      const fresh = c.fresh || moved>6;
-      if (fresh) ag.emit=ag.hop=ag.landing=0;
-      const vx = fresh || moved < .001 ? s.dx + rx*dLatDs : wx-ag.wx;
-      const vz = fresh || moved < .001 ? s.dz + rz*dLatDs : wz-ag.wz;
-      const yaw = Math.atan2(vx,vz);
-      const diff = yaw-ag.yaw;
-      ag.yaw += Math.atan2(Math.sin(diff),Math.cos(diff))*(fresh ? 1 : 1-Math.exp(-14*safeDt));
-
-      // Bank into curvature at the apex, not across the fall line at
-      // edge change. v²/R gives a different stance for each skill level.
-      const curvature = -Math.sin(ph)*ag.swayAmp*ag.swayFreq**2/(1+dLatDs*dLatDs)**1.5;
-      const leanTarget = THREE.MathUtils.clamp(Math.atan2(curvature*ag.speed**2*ag.style.leanGain,9.81),-.54,.54);
-      ag.lean += (leanTarget-ag.lean)*(fresh ? 1 : 1-Math.exp(-10*safeDt));
-      const wasNear = ag.detail;
-      ag.detail = (wx-px)**2 + (wz-pz)**2 < 125*125;
-      const landed = !fresh && ag.hop>0 && hopY===0;
-      ag.landing = landed ? 1 : ag.landing*Math.exp(-8*safeDt);
-      const tuck = Math.min(.59,(ag.speed/25)**2)*(1-Math.abs(ag.lean)*1.6);
-      ag.tuck = Math.max(tuck,ag.landing*.82);
-      ag.hop = hopY;
-      ag.pitch = -.16*hopY/.55;
-      ag.wx=wx; ag.wz=wz;
+      const fresh=ag.relocate;
+      if(fresh)startLine(ag);
+      if(safeDt>0)this._maybeTakeJunction(ag);
+      advanceSkier(ag,this.agents,phys,safeDt);
+      const height=this.world.snowHeight || this.world.getHeight;
+      const landed=animateSkier(ag,height,safeDt);
+      const {wx,wz,contact:c,hop:hopY}=ag;
+      const wasNear=ag.detail;
+      ag.detail=ag.close || (wx-px)**2+(wz-pz)**2<125*125;
 
       if (ag.detail) {
         if (fresh || !wasNear) c.reset();
         const rider=this.surfaceInput;
         rider.pos.set(wx,0,wz);
         rider.heading=ag.yaw;
-        rider.leanAngle=ag.lean*(1-hopY);
+        rider.leanAngle=ag.lean*Math.max(0,1-hopY);
+        rider.brakeAmount=ag.brake;
         rider.boardType=ag.isSki ? 'ski' : 'snowboard';
         rider.speed=ag.speed;
         c.update(rider,this.world,safeDt,this.useInstancedGlb);
@@ -614,7 +531,7 @@ export class NpcSkiersSystem {
         c.forward.set(sin,-(c.normal.x*sin+c.normal.z*cos)/c.normal.y,cos).normalize();
         c.left.crossVectors(c.normal,c.forward).normalize();
         c.ground.setFromRotationMatrix(c.basis.makeBasis(c.left,c.normal,c.forward));
-        c.roll=ag.lean*.73;
+        c.roll=ag.lean*(ag.isSki ? .66 : .73)*Math.max(0,1-hopY);
         c.lift=.02+Math.abs(c.roll)*(ag.isSki ? .058 : .145);
         c.fresh=false;
       }
@@ -624,7 +541,7 @@ export class NpcSkiersSystem {
         ag.root.position.copy(c.center).addScaledVector(c.normal,c.lift);
         ag.root.position.y+=hopY;
         ag.root.quaternion.copy(c.ground);
-        ag.body.rotation.set(ag.pitch,0,c.roll);
+        ag.body.rotation.set(ag.pitch,ag.spin,c.roll);
       }
     }
 
@@ -638,7 +555,7 @@ export class NpcSkiersSystem {
           dummy.position.copy(c.center).addScaledVector(c.normal,c.lift*ag.look.height);
           dummy.position.y+=ag.hop;
           const roll = ag.isSki && batch.animated ? 0 : c.roll;
-          this._bank.setFromEuler(this._bankAngles.set(ag.pitch,0,roll));
+          this._bank.setFromEuler(this._bankAngles.set(ag.pitch,ag.spin,roll));
           dummy.quaternion.copy(c.ground).multiply(this._bank);
           dummy.updateMatrix();
           ag.skierMatrix.copy(dummy.matrix);

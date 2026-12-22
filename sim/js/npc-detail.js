@@ -84,11 +84,12 @@ function makeGuest(source, player, spec) {
       bank.setFromEuler(rotation.set(ag.pitch,ag.spin||0,ski?0:c.roll));
       group.quaternion.multiply(bank);
       phys.vel.copy(c.forward).multiplyScalar(ag.speed);
+      phys.vel.y+=ag.vy;
       phys.speed=ag.speed;
       phys.grounded=ag.hop<.002;
-      phys.leanAngle=ag.lean*(1-ag.hop);
+      phys.leanAngle=ag.lean*Math.max(0,1-ag.hop);
       phys.tuckAmount=Math.min(1,ag.tuck*(advanced?1.21:.97));
-      phys.brakeAmount=isNovice ? .11+.064*Math.sin(time*1.637+look.phase):0;
+      phys.brakeAmount=Math.max(ag.brake,isNovice ? .11+.064*Math.sin(time*1.637+look.phase):0);
       phys.airTime=ag.hopAge||0;
       phys.isGrabbing=Boolean(ag.grabbing);
       if(fresh)rig.snapFromPhysics(phys);
