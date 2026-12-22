@@ -2,7 +2,10 @@ import * as THREE from '../vendor/three.module.min.js';
 
 // Paint both sides into one sheet. Leave a white gutter between the two
 // prints for the untextured edges and end caps. Dimensions in design units.
+const prints=new Map();
 export function deckArt(ski) {
+  if(prints.has(ski))return prints.get(ski);
+  if(typeof document==='undefined')return null;
   const canvas = document.createElement('canvas');
   canvas.width = ski ? 512 : 1024;
   canvas.height = 2048;
@@ -143,5 +146,6 @@ export function deckArt(ski) {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 8;
+  prints.set(ski,texture);
   return texture;
 }

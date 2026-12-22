@@ -94,20 +94,27 @@ export function wardrobeUniforms() {
 export function dressCrowd(mesh,list,night) {
   const {geometry,material}=mesh;
   const tmp=new THREE.Color();
-  const attrs=[];
+  const attrs=[],colors=[];
+  const fitted=new Array(list.length);
+  function assign(k,look){
+    if(fitted[k]===look)return;
+    fitted[k]=look;
+    for(let i=0;i<6;i++){
+      tmp.setHex(look.palette[i]);
+      const extra=i===0?look.cut:i===1?Number(look.pack):i===2?look.palette[6]:i===3?look.phase:0;
+      colors[i].setXYZW(k,tmp.r,tmp.g,tmp.b,extra);
+      colors[i].needsUpdate=true;
+    }
+  }
   let panels=tailored.replaceAll('uCut','int(fit0.a)');
   for(let i=0;i<6;i++){
     const data=new THREE.InstancedBufferAttribute(new Float32Array(list.length*4),4);
-    for(let k=0;k<list.length;k++){
-      const look=list[k].look;
-      tmp.setHex(look.palette[i]);
-      const extra=i===0?look.cut:i===1?Number(look.pack):i===2?look.palette[6]:0;
-      data.setXYZW(k,tmp.r,tmp.g,tmp.b,extra);
-    }
+    colors.push(data);
     geometry.setAttribute('fit'+i,data);
     attrs.push('attribute vec4 fit'+i+';');
     panels=panels.replaceAll('uSuit['+i+']','fit'+i+'.rgb');
   }
+  list.forEach((entry,k)=>assign(k,entry.look));
   const header='attribute vec4 _kit;\n';
   const hidePack=`
     #include <project_vertex>
@@ -138,4 +145,5 @@ export function dressCrowd(mesh,list,night) {
   depth.onBeforeCompile=shader=>{
     shader.vertexShader=header+'attribute vec4 fit1;\n'+shader.vertexShader.replace('#include <project_vertex>',hidePack);
   };
+  return assign;
 }

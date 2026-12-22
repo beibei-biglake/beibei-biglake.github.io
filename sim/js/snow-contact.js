@@ -1,3 +1,4 @@
+import { platformHeight } from './platform-cut.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 // Render-only. Physics and replay positions remain in the original heightfield.
@@ -23,7 +24,7 @@ export function snowHeightSampler(world, geometry, gridStep) {
   return (x, z) => {
     // Match terrain.js's two triangles per quad, including quality changes.
     const step = gridStep();
-    let y=terrainHeight(world,x,z,step,half);
+    let y=platformHeight(world,x,z,terrainHeight(world,x,z,step,half),true);
     const bucket = buckets.get(key(Math.floor(x/cell), Math.floor(z/cell)));
     if (!bucket) return y;
     for (const t of bucket) {
@@ -49,7 +50,8 @@ export function terrainHeight(world,x,z,step,half=world.manifest.worldSizeM/2){
   const original=u + w <= 1
     ? sample(x0, z0) * (1-u-w) + bY*u + cY*w
     : sample(x0+step, z0+step) * (u+w-1) + bY*(1-w) + cY*(1-u);
-  return step===8 && world.banks ? world.banks.altitude(x,z,original) : original;
+  const y=step===8 && world.banks ? world.banks.altitude(x,z,original) : original;
+  return platformHeight(world,x,z,y);
 }
 
 const up = new THREE.Vector3(0, 1, 0);

@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import { createVisorProbe } from './visor-probe.js';
+import { createVisorProbe, terrainReflection } from './visor-probe.js';
 
 // The sewing pattern, exposure and material IDs travel in the GLB. Decode
 // the IDs at the vertices: interpolating the integer itself across a taped
@@ -45,39 +45,11 @@ const fragment = `
     return fract((v.x+v.y)*v.z);
   }
 
+  ${terrainReflection}
   vec3 lensLight(vec3 ray, float facing, float pool, float width) {
-    float yaw = atan(ray.x,ray.z)*.15915494;
-    vec4 site = mix(textureLod(uVisor,vec2(yaw,.25),0.),
-                    textureLod(uVisor,vec2(yaw,.75),0.),uVisorMix);
-    vec3 elevation = site.rgb*2.-1.;
-    float y = max(0.,ray.y);
-    float forward = max(0.,dot(ray,uSunVector));
-    float hot = 1. - forward;
-    vec3 sky = mix(uSky[0], uSky[1], smoothstep(.0,.163,y));
-    sky = mix(sky, uSky[2], smoothstep(.06,.48,y));
-    sky = mix(sky, uSky[3], smoothstep(.39,1.,y));
-    float alt = asin(clamp(y,0.,1.))*1.27324;
-    vec2 uv = vec2(yaw+.25+uDrift,alt);
-    vec3 atlas = textureLod(uAtlas,uv,clamp(log2(160.*width),0.,5.)).rgb;
-    float cloud = smoothstep(.07,.92,atlas.r)*smoothstep(.019,.154,alt);
-    sky = mix(sky,mix(uSky[4],uSky[5],atlas.g/max(.12,atlas.r)),cloud*.78);
-    sky = mix(sky,uSky[4],uSnowfall*.72);
-    sky += uSky[6] * (1.-.63*cloud)*(.54*exp(-hot*40.)+1.15*exp(-hot*489.));
-
-    float edge = max(.0033,width*.55);
-    float terrain = smoothstep(-edge,edge,elevation.r-ray.y);
-    float farSnow = smoothstep(-edge,edge,elevation.b-ray.y);
-    float trees = min(.065,abs(elevation.g-elevation.r))*(.6+.4*sin(yaw*1639.));
-    float treeLine = elevation.g - trees*(1.-smoothstep(.025,.108,width));
-    float cover = smoothstep(-edge,edge,treeLine-ray.y)*site.a;
-    vec3 flank = mix(vec3(.144,.216,.319),vec3(.036,.057,.097),uNight);
-    vec3 slope = mix(vec3(.899,.931,1.),vec3(.124,.187,.297),uNight);
-    slope += uNight*pool*vec3(.762,.61,.478);
-    slope *= .641+.359*smoothstep(-.5,-.024,ray.y);
-    vec3 snow = mix(vec3(.286,.332,.413),slope, .39+.61*smoothstep(.09,.699,elevation.b-ray.y));
-    vec3 reflected = mix(sky,flank,terrain);
-    reflected = mix(reflected,flank*.46,cover);
-    reflected = mix(reflected,snow,farSnow);
+    vec4 horizon;
+    vec3 reflected=terrainReflection(ray,pool,width,horizon);
+    float ridge=horizon.x, hot=horizon.y, terrain=horizon.z, cloud=horizon.w;
 
     // Warm and cool interference coatings, seen through curved polycarbonate.
     float t = clamp(1.-facing,0.,1.);
@@ -88,7 +60,7 @@ const fragment = `
     vec3 coated = (reflected*.76+.022)*tint;
     coated += vec3(.022,.026,.061) * (.86+.76*t);
     coated += mix(vec3(.799,.275,.114),vec3(.18,.35,.682),uLensBlue)
-              *(.23+.25*uNight)*exp(-abs(ray.y-elevation.r)*13.);
+              *(.23+.25*uNight)*exp(-abs(ray.y-ridge)*13.);
     coated = mix(coated,reflected,min(.92,.036+.96*t*t*t));
     float glint = (1.-smoothstep(.00015,.0015+width*.031,hot))*(1.-terrain);
     return coated + uSky[6]*glint*(1.-.55*cloud)*(1.-.81*uSnowfall)*3.;

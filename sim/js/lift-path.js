@@ -1,7 +1,9 @@
 import { terrainHeight } from './snow-contact.js';
 import * as T from '../vendor/three.module.min.js';
 
-const wheelRadius=3.55;
+export const wheelRadius=3.55;
+export const cabinPivot=4.07; // floor to rope axis, metres
+export const sheaveRadius=.207;
 const sheaveHeight=15.65;
 const terminalSpeed=1.37;
 const major=/^(G|大G|K|H|J|M|E|D|C|A索|B)$/;
@@ -79,7 +81,7 @@ function fitClearance(towers,upper,lower){
   }
   for(let i=1;i<towers.length;i++){
     const a=towers[i-1],b=towers[i];
-    const steps=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/2.5);
+    const steps=Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/1.59);
     let raise=0;
     for(const side of [-1,1]){
       const lo=grip(a,side),hi=grip(b,side);
@@ -87,8 +89,14 @@ function fitClearance(towers,upper,lower){
       for(let j=0;j<=steps;j++){
         const t=j/steps;
         const y=lo.y+(hi.y-lo.y)*t-4*drop*t*(1-t);
-        const ground=upper(lo.x+(hi.x-lo.x)*t,lo.z+(hi.z-lo.z)*t);
-        raise=Math.max(raise,ground+10.3-y);
+        // The floor and an outward ski rack follow the cross slope
+        // up to 1.85 m away from the centre of the rope. A bank in
+        // that strip can be much higher than a centre sample suggests.
+        const x=lo.x+(hi.x-lo.x)*t,z=lo.z+(hi.z-lo.z)*t;
+        const dx=1.85*T.MathUtils.lerp(a.cos,b.cos,t);
+        const dz=-1.85*T.MathUtils.lerp(a.sin,b.sin,t);
+        const ground=Math.max(upper(x,z),upper(x+dx,z+dz),upper(x-dx,z-dz));
+        raise=Math.max(raise,ground+10.46-y);
       }
     }
     a.anchor+=raise;
@@ -107,11 +115,18 @@ export function buildLiftPath(line,height,upper=height,lower=height){
   fitClearance(towers,upper,lower);
   const first=towers[0],last=towers.at(-1);
   const path=[{point:grip(first,-1)}];
-  for(let i=1;i<towers.length;i++)span(path,towers[i-1],towers[i],-1);
+  for(const tower of towers)tower.saddles=[];
+  for(let i=1;i<towers.length;i++){
+    span(path,towers[i-1],towers[i],-1);
+    if(i<towers.length-1)towers[i].saddles.push(path.length-1);
+  }
   const endUphill=path.length-1;
   turn(path,last,-1);
   const top=path.length-1;
-  for(let i=towers.length-2;i>=0;i--)span(path,towers[i+1],towers[i],1);
+  for(let i=towers.length-2;i>=0;i--){
+    span(path,towers[i+1],towers[i],1);
+    if(i>0)towers[i].saddles.push(path.length-1);
+  }
   const endDownhill=path.length-1;
   turn(path,first,1);
   path.at(-1).point.copy(path[0].point);
@@ -162,7 +177,7 @@ export function liftRoutes(world){
 
 // Each segment has a constant acceleration. Integrating it makes both the
 // position and speed continuous at a change in grade or terminal slowdown.
-export function rideLift(route,seconds,position,direction){
+export function rideLift(route,seconds,position,direction,car=null){
   const time=T.MathUtils.euclideanModulo(seconds,route.seconds);
   const path=route.path;
   let low=0,high=path.length-1;
@@ -174,8 +189,31 @@ export function rideLift(route,seconds,position,direction){
   const a=path[low],b=path[high];
   const elapsed=time-a.seconds,duration=b.seconds-a.seconds;
   const v=a.speed+(b.speed-a.speed)*elapsed/duration;
+  if(car){
+    car.speed=v;
+    car.accel=(b.speed-a.speed)/duration;
+    car.time=time;
+    car.segment=low;
+  }
   const f=clamp(.5*(a.speed+v)*elapsed/(b.distance-a.distance),0,1);
   position.lerpVectors(a.point,b.point,f);
   direction.lerpVectors(a.direction,b.direction,f).normalize();
   return T.MathUtils.lerp(a.arc||0,b.arc||0,f);
+}
+
+// Arc-length sample a short train of rollers on each side of a support.
+// The longitudinal separation stays constant even on a steep span.
+export function supportFrame(route,node,offset=0){
+  const path=route.path;
+  const at=path[node].distance+offset;
+  let k=node;
+  while(k>0&&path[k].distance>at)k--;
+  while(k<path.length-2&&path[k+1].distance<at)k++;
+  const a=path[k],b=path[k+1];
+  const f=(at-a.distance)/(b.distance-a.distance);
+  const t=b.point.clone().sub(a.point).normalize();
+  if(offset===0)t.copy(path[node].direction);
+  const x=new T.Vector3(t.z,0,-t.x).normalize();
+  const y=new T.Vector3().crossVectors(t,x).normalize();
+  return new T.Matrix4().makeBasis(x,y,t).setPosition(a.point.clone().lerp(b.point,f));
 }

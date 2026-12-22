@@ -82,3 +82,44 @@ export function createVisorProbe() {
     },
   };
 }
+
+// Same horizon and cloud colours in goggles, bodywork and panoramic glass.
+export const terrainReflection=`
+  vec3 terrainReflection(vec3 ray, float pool, float width, out vec4 horizon){
+    float yaw = atan(ray.x,ray.z)*.15915494;
+    vec4 site = mix(textureLod(uVisor,vec2(yaw,.25),0.),
+                    textureLod(uVisor,vec2(yaw,.75),0.),uVisorMix);
+    vec3 elevation = site.rgb*2.-1.;
+    float y = max(0.,ray.y);
+    float forward = max(0.,dot(ray,uSunVector));
+    float hot = 1. - forward;
+    vec3 sky = mix(uSky[0], uSky[1], smoothstep(.0,.163,y));
+    sky = mix(sky, uSky[2], smoothstep(.06,.48,y));
+    sky = mix(sky, uSky[3], smoothstep(.39,1.,y));
+    float alt = asin(clamp(y,0.,1.))*1.27324;
+    vec2 uv = vec2(yaw+.25+uDrift,alt);
+    vec3 atlas = textureLod(uAtlas,uv,clamp(log2(160.*width),0.,5.)).rgb;
+    float cloud = smoothstep(.07,.92,atlas.r)*smoothstep(.019,.154,alt);
+    sky = mix(sky,mix(uSky[4],uSky[5],atlas.g/max(.12,atlas.r)),cloud*.78);
+    sky = mix(sky,uSky[4],uSnowfall*.72);
+    sky += uSky[6] * (1.-.63*cloud)*(.54*exp(-hot*40.)+1.15*exp(-hot*489.));
+
+    float edge = max(.0033,width*.55);
+    float terrain = smoothstep(-edge,edge,elevation.r-ray.y);
+    float farSnow = smoothstep(-edge,edge,elevation.b-ray.y);
+    float trees = min(.065,abs(elevation.g-elevation.r))*(.6+.4*sin(yaw*1639.));
+    float treeLine = elevation.g - trees*(1.-smoothstep(.025,.108,width));
+    float cover = smoothstep(-edge,edge,treeLine-ray.y)*site.a;
+    vec3 flank = mix(vec3(.144,.216,.319),vec3(.036,.057,.097),uNight);
+    vec3 slope = mix(vec3(.899,.931,1.),vec3(.124,.187,.297),uNight);
+    slope += uNight*pool*vec3(.762,.61,.478);
+    slope *= .641+.359*smoothstep(-.5,-.024,ray.y);
+    vec3 snow = mix(vec3(.286,.332,.413),slope, .39+.61*smoothstep(.09,.699,elevation.b-ray.y));
+    vec3 reflected = mix(sky,flank,terrain);
+    reflected = mix(reflected,flank*.46,cover);
+    reflected = mix(reflected,snow,farSnow);
+
+    horizon=vec4(elevation.r,hot,terrain,cloud);
+    return reflected;
+  }
+`;

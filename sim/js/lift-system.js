@@ -1,5 +1,7 @@
 import * as T from '../vendor/three.module.min.js';
-import {liftRoutes,rideLift} from './lift-path.js';
+import {liftRoutes,rideLift,cabinPivot,wheelRadius} from './lift-path.js';
+import { gondolas, parkedCabins } from './gondolas.js';
+import { supports } from './lift-support.js';
 import {ResortMesh,steel,backlit,frost} from './resort-mesh.js';
 
 // All haul ropes share a single mesh. Expand in view space with a subpixel
@@ -71,23 +73,39 @@ function wheelHead(uniforms){
   for(let i=0;i<32;i++){
     const a=i*Math.PI/16;
     m.at(0,0,0,a,()=>{
-      m.box(0,.081,3.362,.719,.328,.279,dark);
-      m.box(0,.284,3.381,.708,.086,.313,pale);
+      m.box(0,.081,3.317,.674,.328,.231,dark);
+      m.box(0,.284,3.337,.666,.086,.229,pale);
       if(i%4===0)m.box(0,.049,1.874,.212,.26,2.731,dark);
     });
   }
-  m.box(0,.885,0,7.945,.449,1.624,dark);
-  m.box(0,1.161,0,7.92,.153,1.751,frost);
-  for(const side of [-1,1])m.box(side*3.732,.882,0,.506,.48,1.667,backlit(0xd73427));
+  m.post(0,-.244,0,.512,1.265,dark);
+  for(let i=0;i<16;i++)m.at(0,0,0,i*Math.PI/8,()=>{
+    m.box(0,.429,2.146,.069,.097,2.37,dark);
+    m.box(0,.468,3.32,.113,.113,.095,i%2===0?backlit(0xe23b2a):frost);
+  });
   return m.build().children[0];
 }
 
 function pylonMaterial(uniforms){
   const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.57,metalness:.14});
-  mat.customProgramCacheKey=()=>'lift-towers-3';
+  mat.customProgramCacheKey=()=>'lift-towers-4';
   mat.onBeforeCompile=shader=>{
     Object.assign(shader.uniforms,uniforms);
-    shader.fragmentShader='uniform float uNight;\n'+shader.fragmentShader
+    shader.vertexShader='attribute vec3 stock; varying float beacon;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        beacon=1.-step(.5,abs(stock.z-4.));
+      `);
+    shader.fragmentShader='uniform float uNight; varying float beacon;\n'+shader.fragmentShader
+      .replace('#include <opaque_fragment>',`
+        float rim=pow(1.-saturate(dot(normal,normalize(vViewPosition))),2.);
+        vec3 n=normal*mat3(viewMatrix);
+        vec3 bounce=vec3(.184,.252,.369)*(.68-.34*n.y);
+        outgoingLight+=diffuseColor.rgb*bounce*(.57+.39*uNight);
+        outgoingLight+=vec3(.039,.055,.087)*rim*(.61+.38*uNight);
+        outgoingLight+=diffuseColor.rgb*beacon*(1.14+1.72*uNight);
+        #include <opaque_fragment>
+      `)
       .replace('#include <fog_fragment>',`
         #include <fog_fragment>
         float farTower=smoothstep(440.,1270.,length(vViewPosition));
@@ -108,15 +126,7 @@ function batch(group,geo,mat,capacity,name){
   return inst;
 }
 
-function fallbackTower(){
-  const m=new ResortMesh('support',{});
-  m.post(0,8,0,.714,16,steel(0x61768c),.639);
-  m.box(0,15.33,0,8.1,.624,.877,steel(0x405a71));
-  m.post(0,1.19,0,1.097,2.49,0xe87528,.967);
-  return [{geometry:m.solid.compile()}];
-}
-
-export function createLiftSystem(scene,world,slots,uniforms,paint){
+export function createLiftSystem(scene,world,slots,uniforms,weather){
   const routes=liftRoutes(world);
   const group=new T.Group();
   group.name='Mountain lifts';
@@ -124,44 +134,53 @@ export function createLiftSystem(scene,world,slots,uniforms,paint){
   const pylons=routes.flatMap(r=>r.towers);
   const cars=routes.flatMap((route,j)=>Array.from({length:route.cars},(_,i)=>({
     route,phase:route.seconds*((i+.29+(j*.376)%1)/route.cars),
-    grip:new T.Vector3(),dir:new T.Vector3(),matrix:new T.Matrix4(),
+    id:i,grip:new T.Vector3(),dir:new T.Vector3(),matrix:new T.Matrix4(),
+    clamp:new T.Matrix4(),roll:0,pitch:0,sway:0,surge:0,speed:0,
   })));
   const steelwork=pylonMaterial(uniforms);
-  const towerMeshes=(slots?.liftTowerParts||fallbackTower()).map(p=>batch(group,p.geometry,steelwork,pylons.length,'Pylons'));
-  const wheel=wheelHead(uniforms);
-  const wheelMesh=batch(group,wheel.geometry,wheel.material,routes.length*2,'Return wheels');
-  const fallback=new T.BoxGeometry(2.22,2.11,1.907).translate(0,1.055,0);
-  const vehicles=slots?.liftCabinParts?.length?
-    slots.liftCabinParts.map(p=>batch(group,p.geometry,paint,cars.length,'Aerial cabins')):
-    [batch(group,fallback,new T.MeshStandardMaterial({color:0xc72234}),cars.length,'Fallback cabins')];
-  const batches=[...towerMeshes,wheelMesh,...vehicles];
-  const unit=new T.Vector3(1,1,1),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3();
-  for(const line of routes){
-    for(const t of line.towers){
-      const height=t.anchor-t.foot;
-      t.matrix=new T.Matrix4().makeRotationY(t.yaw);
-      t.matrix.scale(v.set(1,height/15.8,1)).setPosition(t.x,t.foot,t.z);
-      t.center=new T.Vector3(t.x,t.foot+height*.5,t.z);
-      if(t===line.towers[0]||t===line.towers.at(-1)){
-        t.wheel=new T.Matrix4().makeRotationY(t.yaw).setPosition(t.x,t.anchor,t.z);
-      }
-    }
+  const batches=[];
+  function add(geometry,material,capacity,name){
+    const mesh=batch(group,geometry,material,capacity,name);
+    batches.push(mesh);
+    return mesh;
   }
+  const towers=supports(routes,add,steelwork);
+  const wheel=wheelHead(uniforms);
+  const wheelMesh=add(wheel.geometry,wheel.material,routes.length*2,'Return wheels');
+  const parked=parkedCabins(world,routes);
+  const fleet=cars.concat(parked);
+  const vehicles=gondolas(world,uniforms,weather,add,fleet,slots);
+  const unit=new T.Vector3(1,1,1),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3();
+  const wheelTurn=new T.Matrix4(),hub=new T.Matrix4();
   const stats={cars:0,pylons:0,routeCount:routes.length};
   const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere();
   const eye=new T.Vector3();
-  let seconds=0;
+  let seconds=0,lastRender=0;
   function update(dt,t){
     seconds+=Math.max(0,dt);
     for(let i=0;i<cars.length;i++){
       const c=cars[i];
-      const curve=rideLift(c.route,seconds+c.phase,c.grip,c.dir);
+      const time=seconds+c.phase;
+      const curve=rideLift(c.route,time,c.grip,c.dir,c);
       const yaw=Math.atan2(c.dir.x,c.dir.z);
-      const roll=.024*Math.sin(t*1.754+i*.688)+.011*Math.sin(t*.631+c.grip.z*.015)-.047*curve;
-      const pitch=.011*Math.sin(t*1.42+i*.376);
-      q.setFromEuler(e.set(pitch,yaw,roll,'YXZ'));
-      // Pendulum pivot is the grip at y=2.90 in the GLB, never its floor.
-      v.set(0,-2.9,0).applyQuaternion(q).add(c.grip);
+      // A detachable grip runs parallel to the rope. The lower body is
+      // suspended below a pivot and does not tip with the incline.
+      const grade=Math.asin(T.MathUtils.clamp(c.dir.y,-1,1));
+      c.clamp.makeRotationFromEuler(e.set(-grade,yaw,0,'YXZ')).setPosition(c.grip);
+      const wind=.018*Math.sin(t*1.52+i*.688)+.012*Math.sin(t*.631+c.grip.z*.015);
+      const desired=wind-.047*curve;
+      const fore=.008*Math.sin(t*1.42+i*.376)+T.MathUtils.clamp(c.accel*.049,-.057,.057);
+      if(dt<=0||dt>.18){
+        c.roll=desired;c.pitch=fore;c.sway=c.surge=0;
+      }else{
+        const k=Math.min(dt,.053);
+        c.sway+=(4.23*(desired-c.roll)-1.257*c.sway)*k;
+        c.surge+=(4.88*(fore-c.pitch)-1.428*c.surge)*k;
+        c.roll+=c.sway*k;
+        c.pitch+=c.surge*k;
+      }
+      q.setFromEuler(e.set(c.pitch,yaw,c.roll,'YXZ'));
+      v.set(0,-cabinPivot,0).applyQuaternion(q).add(c.grip);
       c.matrix.compose(v,q,unit);
     }
   }
@@ -177,15 +196,19 @@ export function createLiftSystem(scene,world,slots,uniforms,paint){
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(vp);
     for(const b of batches)b.count=0;
+    wheelTurn.makeRotationY(seconds*1.37/wheelRadius);
     for(const t of pylons){
-      if(!visible(t.center,t.anchor-t.center.y+3,shadows))continue;
-      for(const b of towerMeshes)b.setMatrixAt(b.count++,t.matrix);
-      if(t.wheel)wheelMesh.setMatrixAt(wheelMesh.count++,t.wheel);
+      if(!visible(t.center,t.anchor-t.center.y+(t.wheel?5:3),shadows))continue;
+      towers.put(t,eye,seconds);
+      if(t.wheel)wheelMesh.setMatrixAt(wheelMesh.count++,hub.multiplyMatrices(t.wheel,wheelTurn));
     }
-    for(const c of cars){
-      if(!visible(c.grip,3.9,shadows))continue;
-      for(const b of vehicles)b.setMatrixAt(b.count++,c.matrix);
+    vehicles.begin();
+    for(const c of fleet){
+      if(!visible(c.grip,5.36,shadows))continue;
+      vehicles.put(c,eye,seconds);
     }
+    vehicles.finish(seconds-lastRender);
+    lastRender=seconds;
     for(const b of batches){
       b.visible=b.count>0;
       if(!b.visible)continue;
@@ -193,8 +216,9 @@ export function createLiftSystem(scene,world,slots,uniforms,paint){
       buf.clearUpdateRanges();buf.addUpdateRange(0,16*b.count);
       buf.needsUpdate=true;
     }
-    stats.cars=vehicles[0].count;
-    stats.pylons=towerMeshes[0].count;
+    stats.cars=vehicles.count;
+    stats.near=vehicles.near;
+    stats.pylons=towers.count();
   }
   scene.add(group);
   const previous=scene.onBeforeRender;
@@ -203,5 +227,5 @@ export function createLiftSystem(scene,world,slots,uniforms,paint){
     select(camera,renderer.shadowMap.enabled);
   };
   update(0,0);
-  return {routes,cars,stats,group,pylons,select,update};
+  return {routes,cars,parked,stats,group,pylons,select,update};
 }

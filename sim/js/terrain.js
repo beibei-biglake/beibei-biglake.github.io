@@ -1,3 +1,4 @@
+import { cutPlatforms, platformReach } from './platform-cut.js';
 import {createSpindrift} from './spindrift.js';
 import {createAirborne} from './airborne.js';
 import {createSnowmaking} from './snowmaking.js';
@@ -9,7 +10,7 @@ import { patchCliff } from './crag-material.js';
 import { addFoothills } from './foothills.js';
 import { createLiftSystem } from './lift-system.js';
 import { plazaLight } from './resort-light.js';
-import { addTerminal, cabinPaint } from './lift-terminal.js';
+import { addTerminal } from './lift-terminal.js';
 import { stationLayouts } from './station-layout.js';
 import { buildOlympicLodge, lobbyLights, lobbyCover } from './olympic-lodge.js';
 import { buildSummitCafe, cafeLights, cafeCover } from './summit-cafe.js';
@@ -560,6 +561,8 @@ export function buildBeidahuSceneObjects(
         geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
         geo.setIndex(new THREE.BufferAttribute(finalIndices, 1));
         refineBankMesh(geo,world.banks,cx,cz);
+        cutPlatforms(geo,world.liftExits.filter(st=>st.stationX>x0-platformReach&&st.stationX<x0+chunkSpan+platformReach&&
+          st.stationZ>z0-platformReach&&st.stationZ<z0+chunkSpan+platformReach));
         geo.computeBoundingSphere();
 
         const mesh = new THREE.Mesh(geo, terrainMat);
@@ -628,8 +631,7 @@ export function buildBeidahuSceneObjects(
   const forest=createWinterForest(scene,world,modelSlots,mountainLight.uniforms,()=>currentTerrainSegs);
 
   onProgress(88,'架设山地索道、回转轮和吊厢…');
-  const cabinMaterial=cabinPaint(mountainLight.uniforms);
-  const lifts=createLiftSystem(scene,world,modelSlots,mountainLight.uniforms,cabinMaterial);
+  const lifts=createLiftSystem(scene,world,modelSlots,mountainLight.uniforms,terrainOpts.weather);
 
   // 6. 北大湖两大山顶实景打卡广场（大顶子山 1200M 顶门 + 南楼山 1404.8M 主峰）+ 山脚地标与终点拱门
   onProgress(93, '搭建北大湖山顶打卡标志物（海拔牌、顶门咖啡、雪狐、测风旗）...');
@@ -710,7 +712,7 @@ export function buildBeidahuSceneObjects(
     const tr=world.trails.find(t=>t.id===exitDef.primaryTrailId)||world.heroTrail;
     const {stationX:stX,stationZ:stZ,exitYaw,sin:edx,cos:edz}=exitDef;
     const erx=-edz,erz=edx;
-    addTerminal(landmarkGroup,exitDef,world,modelSlots,mountainLight.uniforms,cabinMaterial,snow.pools);
+    addTerminal(landmarkGroup,exitDef,world,modelSlots,mountainLight.uniforms,snow.pools);
 
     // 每个主力索道/雪道入口旁立起北大湖同款红底白字雪道参数公示牌
     const specBoard = createRedTrailSpecBoard(tr);

@@ -1,3 +1,4 @@
+import { cutPlatforms } from './platform-cut.js';
 import { inStation,addApron,apronWidth,apronDepth } from './station-layout.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -157,6 +158,7 @@ export function buildPisteGeometry(world) {
   geo.setAttribute('course',new THREE.BufferAttribute(course,3));
   geo.setAttribute('color',new THREE.BufferAttribute(color,3,true));
   geo.setIndex(new THREE.BufferAttribute(index,1));
+  cutPlatforms(geo,exits,pisteCount);
   geo.computeBoundingSphere();
   return geo;
 }

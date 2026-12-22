@@ -8,7 +8,7 @@ import { GLTFLoader } from '../vendor/GLTFLoader.js';
  * V0.85 全 Blender 精模加载器（18 套纯静态 GLB，零外链 CDN，无需 Draco）
  * 严格遵循资产原点约定：
  * - 树木（birch/deciduous）保留树干根部原点 (0,0,0)，不按树冠包围盒平移
- * - 站房（lift-station）/ 石碑（landmark-qingyun-stone）/ 吊厢（lift-cabin）/ 道具保留原始毫米级局部坐标系
+ * - 站房（lift-station）/ 石碑（landmark-qingyun-stone）/ 道具保留原始毫米级局部坐标系
  * - 绑骨主角保留 37 骨 SkinnedMesh 绑定矩阵与 board_root=(0,0,0)
  * - 18km 外围群山环按世界绝对坐标直载
  */
@@ -171,8 +171,6 @@ export async function loadOptionalModelSlots(basePath = './models', surveyedRang
     'birch2',
     'deciduous1',
     'ledges',
-    'liftTower',
-    'liftCabin',
     'liftStation',
     'propSnowgun',
     'propGroomer',
@@ -202,8 +200,6 @@ export async function loadOptionalModelSlots(basePath = './models', surveyedRang
     birch1Parts: raw.birch1 ? extractOriginPreservedParts(raw.birch1) : null,
     birch2Parts: raw.birch2 ? extractOriginPreservedParts(raw.birch2) : null,
     deciduous1Parts: raw.deciduous1 ? extractOriginPreservedParts(raw.deciduous1) : null,
-    liftTowerParts: raw.liftTower ? extractInstancedParts(raw.liftTower, 16.0) : null,
-    liftCabinParts: raw.liftCabin ? extractOriginPreservedParts(raw.liftCabin) : null,
     liftStation: raw.liftStation ? prepareOriginPreservedScene(raw.liftStation) : null,
     propSnowgunParts: raw.propSnowgun ? extractOriginPreservedParts(raw.propSnowgun) : null,
     propGroomer: raw.propGroomer ? prepareOriginPreservedScene(raw.propGroomer) : null,

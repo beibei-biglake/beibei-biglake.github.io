@@ -61,7 +61,7 @@ export function addApron(world,st,buffers,start,write){
       const target=ground+.212-.54*T.MathUtils.smoothstep(t,.76,1);
       let h=stationY+.037+T.MathUtils.smoothstep(t,0,.19)*.042;
       h+=(target-h)*ease;
-      if(side)h=ground-1;
+      if(side)h=Math.min(ground-1,h-.44);
       pos[k*3]=x;pos[k*3+1]=h;pos[k*3+2]=y;
       uv[k*2]=across;uv[k*2+1]=z;
       course[k*3]=-cos;course[k*3+1]=sin;

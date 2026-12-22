@@ -3,7 +3,7 @@ import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
 import { deckArt } from './deck-art.js';
 
-function makeDeck(ski, fitted) {
+export function makeDeck(ski, fitted) {
   const pieces=[], dark=0x0e1e32, edge=0x99bed0, trim=ski ? 0x40e4da:0xff862d;
   const half=ski ? .865 : .826;
   const sections=64;

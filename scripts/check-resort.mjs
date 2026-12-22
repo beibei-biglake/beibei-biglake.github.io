@@ -10,7 +10,7 @@ import {createMountainLight} from '../sim/js/mountain-light.js';
 import {SnowPools} from '../sim/js/resort-snow.js';
 import {buildOlympicLodge,lobbyLights,lobbyCover} from '../sim/js/olympic-lodge.js';
 import {buildSummitCafe,cafeLights,cafeCover} from '../sim/js/summit-cafe.js';
-import {addTerminal,cabinPaint} from '../sim/js/lift-terminal.js';
+import {addTerminal} from '../sim/js/lift-terminal.js';
 
 const world=readWorld();
 const scene=new T.Scene();
@@ -25,7 +25,6 @@ const {uniforms}=createMountainLight();
 const pools=new SnowPools();
 assert.equal(world.liftExits.length,7);
 const cafe=buildSummitCafe(uniforms),lodge=buildOlympicLodge(uniforms);
-const paint=cabinPaint(uniforms);
 cafe.position.set(-1045.785,1205.16,1411.967);
 cafe.rotation.y=-1.782;
 lodge.position.set(-190.4,532.73,-628.1);
@@ -35,7 +34,7 @@ pools.add(cafe,38,cafeLights,cafeCover);
 pools.add(lodge,62,lobbyLights,lobbyCover);
 let trials=0;
 for(const st of world.liftExits){
-  const group=addTerminal(scene,st,world,null,uniforms,paint,pools);
+  const group=addTerminal(scene,st,world,null,uniforms,pools);
   assert.ok(Math.abs(st.sin**2+st.cos**2-1)<1e-5);
   const within=trees.filter(t=>{
     const dx=t.x-st.stationX,dz=t.z-st.stationZ;

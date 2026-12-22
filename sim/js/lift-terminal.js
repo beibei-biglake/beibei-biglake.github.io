@@ -1,5 +1,4 @@
 import { plazaLight } from './resort-light.js';
-import * as T from '../vendor/three.module.min.js';
 import {ResortMesh,steel,backlit,stone,light,frost} from './resort-mesh.js';
 
 const metal=steel(0x4d6174),rim=steel(0x95acbf),dark=steel(0x1d2e43);
@@ -21,41 +20,16 @@ function lineBadge(code,ctx,w,h){
   ctx.fillStyle='#8deec9';ctx.font='bold 27px Arial';ctx.fillText('E  X  I  T     ↓',1036,134);
 }
 
-export function cabinPaint(uniforms){
-  const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.34,metalness:.12});
-  mat.customProgramCacheKey=()=>'resort-cabin-1';
-  mat.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,uniforms);
-    shader.vertexShader='varying vec3 shell;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
-      #include <begin_vertex>
-      shell=position;
-    `);
-    shader.fragmentShader='varying vec3 shell; uniform float uNight,uDawn;\n'+shader.fragmentShader
-      .replace('#include <opaque_fragment>',`
-        float windowBand=step(.81,shell.y)*step(shell.y,1.701);
-        float glass=windowBand*step(.095,diffuseColor.b)*step(diffuseColor.r,diffuseColor.b*.68);
-        float shine=pow(1.-max(0.,dot(normal,normalize(vViewPosition))),2.);
-        float glare=smoothstep(.93,1.67,shell.y+.24*shell.x);
-        vec3 reflected=mix(vec3(.013,.037,.067),vec3(.105,.365,.546),glare);
-        reflected=mix(reflected,vec3(.36,.208,.154),uDawn*glare*.68);
-        reflected=mix(reflected,vec3(.464,.216,.064)*(.41+.66*glare),uNight);
-        outgoingLight+=diffuseColor.rgb*vec3(.265,.172,.122)*(.64+.8*uNight);
-        outgoingLight=mix(outgoingLight,reflected,glass*.79);
-        outgoingLight+=vec3(.21,.244,.293)*shine*(.33+glass);
-        #include <opaque_fragment>
-      `);
-  };
-  return mat;
-}
-
 function decorate(m){
   // Service wall behind the boarding lanes covers the uphill retaining cut.
   m.box(0,1.839,-4.644,12.325,4.028,.284,dark);
   for(const side of [-1,1]){
     const x=3.551*side;
     m.box(x,1.934,-4.469,2.798,3.824,.154,steel(0x121b23));
-    m.box(x,3.567,-.517,.109,.179,8.395,metal);
-    m.box(x,3.669,-.517,.236,.117,8.395,rim);
+    m.box(x,3.567,-.517,.073,.067,8.395,metal);
+    m.box(x+.176,3.712,-.517,.129,.113,8.395,rim);
+    m.box(x+.176,3.816,-.517,.069,.16,8.395,dark);
+    for(const z of [-3.314,.04,3.236])m.box(x+.121,3.643,z,.191,.118,.079,rim);
     m.box(side*4.947,1.769,-4.397,.134,3.59,.155,red);
     for(let i=0;i<7;i++){
       m.box(x,1.492+i*.171,-4.367,2.667,.093,.046,metal);
@@ -97,7 +71,7 @@ function decorate(m){
   }
 }
 
-export function addTerminal(parent,st,world,slots,uniforms,paint,pools){
+export function addTerminal(parent,st,world,slots,uniforms,pools){
   const code=st.liftCode[0];
   const m=new ResortMesh('Terminal '+code,uniforms);
   const at=(x,z)=>world.getHeight(st.stationX+x*st.cos+z*st.sin,st.stationZ-x*st.sin+z*st.cos)-st.stationY;
@@ -122,14 +96,10 @@ export function addTerminal(parent,st,world,slots,uniforms,paint,pools){
   m.box(0,4.828,5.351,6.997,1.033,.182,dark);
   m.box(0,5.385,5.363,7.146,.118,.395,frost);
   m.label(0,4.829,5.447,6.864,.995,(ctx,w,h)=>lineBadge(code,ctx,w,h),1216);
-  // A parked car rides the station's lower carrying rail. Its grip height
-  // matches the GLB. Leave the centre and both exit lanes unobstructed.
-  if(slots?.liftCabinParts?.length)for(const part of slots.liftCabinParts){
-    const cabin=new T.Mesh(part.geometry,paint);
-    cabin.name='Docked cabin '+code;
-    cabin.castShadow=cabin.receiveShadow=true;
-    cabin.position.set(-3.55,.621,1.581);
-    m.group.add(cabin);
+  // The platform cabin and its occupants are drawn by the lift fleet.
+  for(const x of [-3.55,3.55]){
+    m.box(x,.015,1.176,2.304,.036,3.213,dark);
+    for(const s of [-1,1])m.box(x+s*1.088,.037,1.176,.083,.012,3.213,0xfac228);
   }
   const terminal=m.build();
   terminal.position.set(st.stationX,st.stationY,st.stationZ);
