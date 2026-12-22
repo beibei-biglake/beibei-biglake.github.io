@@ -79,6 +79,72 @@ export function collectTrees(world) {
   return result;
 }
 
+// Grow short stands under the haul ropes. Preserve every original trunk
+// and collider. Interpolate along the actual sagging segments on each
+// side, including each return curve and the outward ski pockets.
+export function fitLiftClearings(trees,world,routes){
+  const cells=new Map();
+  const key=(i,j)=>i*65536+j;
+  for(const tree of trees){
+    const id=key(Math.floor(tree.x/32),Math.floor(tree.z/32));
+    if(!cells.has(id))cells.set(id,[]);
+    cells.get(id).push(tree);
+  }
+  const changed=new Map();
+  for(const route of routes){
+    for(let i=1;i<route.path.length;i++){
+      const a=route.path[i-1].point,b=route.path[i].point;
+      const dx=b.x-a.x,dz=b.z-a.z;
+      const span=dx*dx+dz*dz;
+      const x0=Math.floor((Math.min(a.x,b.x)-14)/32),x1=Math.floor((Math.max(a.x,b.x)+14)/32);
+      const z0=Math.floor((Math.min(a.z,b.z)-14)/32),z1=Math.floor((Math.max(a.z,b.z)+14)/32);
+      for(let j=z0;j<=z1;j++)for(let k=x0;k<=x1;k++){
+        const list=cells.get(key(k,j));
+        if(!list)continue;
+        for(const t of list){
+          const x=t.x-a.x,z=t.z-a.z;
+          const u=THREE.MathUtils.clamp((x*dx+z*dz)/span,0,1);
+          const d2=(x-u*dx)**2+(z-u*dz)**2;
+          if(d2>14**2)continue;
+          const level=a.y+u*(b.y-a.y);
+          const right=(x*dz-z*dx)/Math.sqrt(span);
+          const edge=route.cars ? (right<0?10.32:5.05) : 2.78;
+          const crown=TREE_SPECIES[t.species];
+          const margin=Math.min(6.4,t.width*crown.width*.437);
+          const fade=THREE.MathUtils.smoothstep(Math.sqrt(d2),edge,edge+margin);
+          if(fade===1)continue;
+          // Uphill, the forward part of the exterior camera orbit can
+          // be several metres lower than the rope above the same tree.
+          const slope=Math.abs(b.y-a.y)/Math.sqrt(span);
+          const angle=Math.max(0,slope*8.54-.657);
+          const high=level-(route.cars?5.73+angle:1.45);
+          let slot=changed.get(t);
+          if(!slot){
+            let base=world.snowHeight(t.x,t.z);
+            for(const step of [8,16,1024/48,32])base=Math.max(base,terrainHeight(world,t.x,t.z,step));
+            slot={base,scale:1};
+            changed.set(t,slot);
+          }
+          const room=(high-slot.base)/(crown.height*t.height*1.09);
+          const variance=.937+.047*Math.sin(33.1*t.x+4.7*t.z);
+          const fit=THREE.MathUtils.clamp(room*variance,.106,1);
+          slot.scale=Math.min(slot.scale,fit+(1-fit)*fade);
+        }
+      }
+    }
+  }
+  let count=0;
+  for(const [t,{scale}] of changed){
+    if(scale>=1)continue;
+    const trunk=Math.pow(scale,.733);
+    t.width*=trunk;
+    t.height*=scale;
+    t.matrix.scale(new THREE.Vector3(trunk,scale,trunk));
+    count++;
+  }
+  return count;
+}
+
 function barkMap(){
   const side=256, pixels=new Uint8Array(side*side), random=forestRandom(5981);
   for (let i=0;i<pixels.length;i++)pixels[i]=random(0,256);
@@ -221,7 +287,7 @@ function makeBatch(group,geometry,materials,limit) {
 
 // Only lod cells around the active camera need to be considered. Nearby
 // off-screen trees still matter for directional shadows on the piste.
-export function createWinterForest(scene,world,modelSlots,light,getSegments) {
+export function createWinterForest(scene,world,modelSlots,light,getSegments,routes=[]) {
   const group=new THREE.Group();
   group.name='Winter forest';
   const time={value:0}, ranges={value:new THREE.Vector4()};
@@ -229,6 +295,7 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments) {
   const materials=forestMaterials(light,time,needles);
   const floor=createForestFloor(group);
   const trees=collectTrees(world);
+  fitLiftClearings(trees,world,routes);
   const grid=new Map();
   const cellKey=(x,z)=>x*65536+z;
   for(const t of trees){

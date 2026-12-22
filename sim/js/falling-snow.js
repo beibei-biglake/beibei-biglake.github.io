@@ -11,7 +11,7 @@ export const weatherModes=[
 
 const vertex=`
   attribute vec4 initial,grain;
-  uniform float uAirTime,uPixels,uSnowfall,uNight,uDawn;
+  uniform float uAirTime,uPixels,uSnowfall,uNight,uDawn,uShelter;
   uniform vec3 uWind,uCameraSpeed,uSunVector;
   uniform vec2 uTravel;
   uniform sampler2D uPisteLighting;
@@ -37,7 +37,7 @@ const vertex=`
     offset+=vec3(sin(drift),cos(drift*1.189)*.237,sin(drift*.839))*(.34+grain.z*.287);
     vec3 delta=mod(initial.xyz*box+offset-cameraPosition+.5*box,box)-box*.5;
     float d=length(delta);
-    float viewFade=smoothstep(.466,1.31,d)*(1.-smoothstep(.312*box,.494*box,d));
+    float viewFade=smoothstep(.466+uShelter,1.31+uShelter,d)*(1.-smoothstep(.312*box,.494*box,d));
     if(viewFade<.001){
       gl_Position=vec4(0.,0.,2.,1.);
       return;
@@ -122,7 +122,7 @@ export function createSnowfall(scene,uniforms,air){
   const travel=new T.Vector2(),wind=new T.Vector3(),motion=new T.Vector3();
   const old=new T.Vector3(),velocity=new T.Vector3(),buffer=new T.Vector2();
   const values={
-    uAirTime:{value:0},uPixels:{value:720},uCameraSpeed:{value:motion},
+    uAirTime:{value:0},uShelter:{value:0},uPixels:{value:720},uCameraSpeed:{value:motion},
     uWind:{value:wind},uTravel:{value:travel},
     uPisteLighting:uniforms.uPisteLighting,uLightFrame:uniforms.uLightFrame,
     uNight:uniforms.uNight,uDawn:uniforms.uDawn,uSunVector:uniforms.uSunVector,uSnowfall:air.uSnowfall,
@@ -138,7 +138,8 @@ export function createSnowfall(scene,uniforms,air){
   field.visible=false;
   field.onBeforeRender=renderer=>{values.uPixels.value=renderer.getDrawingBufferSize(buffer).y};
   scene.add(field);
-  function update(dt,cam,segments,amount){
+  function update(dt,cam,segments,amount,inside=false){
+    values.uShelter.value=inside?2.19:0;
     const p=cam.position;
     const t=values.uAirTime.value+=dt;
     field.visible=amount>.003;

@@ -628,10 +628,10 @@ export function buildBeidahuSceneObjects(
   // Use the actual camera distance for fine branches, including photo mode.
   onProgress(82,'布置雾凇、白桦和山坡林带…');
   const outcrops=createOutcrops(scene,world,modelSlots,mountainLight,()=>currentTerrainSegs);
-  const forest=createWinterForest(scene,world,modelSlots,mountainLight.uniforms,()=>currentTerrainSegs);
 
   onProgress(88,'架设山地索道、回转轮和吊厢…');
   const lifts=createLiftSystem(scene,world,modelSlots,mountainLight.uniforms,terrainOpts.weather);
+  const forest=createWinterForest(scene,world,modelSlots,mountainLight.uniforms,()=>currentTerrainSegs,lifts.routes);
 
   // 6. 北大湖两大山顶实景打卡广场（大顶子山 1200M 顶门 + 南楼山 1404.8M 主峰）+ 山脚地标与终点拱门
   onProgress(93, '搭建北大湖山顶打卡标志物（海拔牌、顶门咖啡、雪狐、测风旗）...');
@@ -903,10 +903,10 @@ export function buildBeidahuSceneObjects(
       totalMountainTriangles: coreTerrainTriangles + Math.round(distantRingTriangles),
       cyclesActive: terrainUniforms.uUseCyclesTex.value > 0.5 && terrainUniforms.uCyclesMix.value > 0.01,
     }),
-    updateAnimated(dt, timeSec, guideEnabled, camera) {
+    updateAnimated(dt, timeSec, guideEnabled, camera, ride=null) {
       seconds=timeSec;
       forest.update(timeSec);
-      lifts.update(dt,timeSec);
+      lifts.update(dt,timeSec,ride);
 
       for(const fl of animatedFlags){
         if(!camera||fl.group.position.distanceToSquared(camera.position)<440**2)fl.update(timeSec);

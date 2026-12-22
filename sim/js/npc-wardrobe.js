@@ -91,7 +91,9 @@ export function wardrobeUniforms() {
 
 // Six little instanced attributes hold the six fabrics and three fit
 // options. This keeps one draw per sport with no atlas or texture fetch.
-export function dressCrowd(mesh,list,night) {
+export function dressCrowd(mesh,list,night,packs=true) {
+  // The packless seated rig reserves a vertex attribute for sleeve weights.
+  const fabrics=packs?6:5;
   const {geometry,material}=mesh;
   const tmp=new THREE.Color();
   const attrs=[],colors=[];
@@ -99,7 +101,7 @@ export function dressCrowd(mesh,list,night) {
   function assign(k,look){
     if(fitted[k]===look)return;
     fitted[k]=look;
-    for(let i=0;i<6;i++){
+    for(let i=0;i<fabrics;i++){
       tmp.setHex(look.palette[i]);
       const extra=i===0?look.cut:i===1?Number(look.pack):i===2?look.palette[6]:i===3?look.phase:0;
       colors[i].setXYZW(k,tmp.r,tmp.g,tmp.b,extra);
@@ -107,7 +109,8 @@ export function dressCrowd(mesh,list,night) {
     }
   }
   let panels=tailored.replaceAll('uCut','int(fit0.a)');
-  for(let i=0;i<6;i++){
+  if(!packs)panels=panels.replaceAll('uSuit[5]','uSuit[1]');
+  for(let i=0;i<fabrics;i++){
     const data=new THREE.InstancedBufferAttribute(new Float32Array(list.length*4),4);
     colors.push(data);
     geometry.setAttribute('fit'+i,data);
@@ -120,7 +123,7 @@ export function dressCrowd(mesh,list,night) {
     #include <project_vertex>
     if(abs(_kit.w*255.-8.)<.5 && fit1.a<.5) gl_Position=vec4(2.,2.,2.,1.);
   `;
-  material.customProgramCacheKey=()=>'npc-lod-1';
+  material.customProgramCacheKey=()=>'npc-lod-'+fabrics;
   material.onBeforeCompile=shader=>{
     shader.uniforms.uNpcNight=night;
     shader.vertexShader=header+attrs.join('\n')+'\n'+shader.vertexShader

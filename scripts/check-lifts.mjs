@@ -1,3 +1,4 @@
+import {seatGesture} from '../sim/js/seat-gestures.js';
 import {readFile} from 'node:fs/promises';
 import {GLTFLoader} from '../sim/vendor/GLTFLoader.js';
 import {seatedPose} from '../sim/js/passengers.js';
@@ -140,6 +141,7 @@ async function rider(name){
 const source=await rider('rider-ski'),low=await rider('npc-ski');
 for(const mesh of [source,low]){
   const body=seatedPose(source,mesh.geometry);
+  checkGesture(body);
   const {min,max}=body.boundingBox;
   assert.ok(min.x>-.324&&max.x<.324,'adjacent elbows');
   assert.ok(min.y>=.197&&min.y<.25&&max.y<1.787,'floor or overhead rail');
@@ -174,3 +176,51 @@ for(const type of [true,false])for(const side of [-1,1]){
   }
 }
 console.log(ids.size+' unique serials, '+lift.parked.length+' clear doorways');
+
+// Evaluate sleeve articulation at 60 Hz on the original bone weights.
+// Opposing riders sit 1.328 m apart. Adjacent centres are 648 mm apart.
+function checkGesture(body){
+  const {sleeve,position}=body.attributes;
+  const control=new T.Vector4();
+  const S=new T.Vector3(.213,1.2584,.0382),E=new T.Vector3(.2087,.9562,.1001);
+  const W=new T.Vector3(.1029,.9213,.3606);
+  const X=new T.Vector3(1,0,0),Y=new T.Vector3(0,1,0),Z=new T.Vector3(0,0,1);
+  const visor=new T.Box3(new T.Vector3(-.166,1.397,-.119),new T.Vector3(.166,1.679,.244));
+  const a=new T.Vector3(),b=a.clone(),c=a.clone(),p=a.clone(),target=a.clone();
+  let width=0,forward=0,clear=Infinity,peak=0,count=0;
+  const hands=[];
+  for(let i=0;i<position.count;i++)if(sleeve.getX(i)+sleeve.getY(i)+sleeve.getZ(i)>0)hands.push(i);
+  const upper=new T.Quaternion(),fore=upper.clone(),spin=upper.clone(),palm=upper.clone();
+  const elbow=E.clone(),wrist=W.clone();
+  for(const arm of [-1,1])for(const wave of [true,false]){
+    const seat={arm,wave,offset:0};
+    for(let frame=0;frame<=212;frame++){
+      seatGesture(control,seat,frame/60);
+      upper.setFromAxisAngle(X,-Math.abs(control.x));
+      fore.setFromAxisAngle(X,-control.y).multiply(spin.setFromAxisAngle(Y,control.z));
+      palm.setFromAxisAngle(Z,-control.w);
+      elbow.copy(E).sub(S).applyQuaternion(upper).add(S);
+      wrist.copy(W).sub(E).applyQuaternion(fore).add(elbow);
+      assert.ok(Math.abs(elbow.distanceTo(S)-E.distanceTo(S))<1e-8);
+      assert.ok(Math.abs(wrist.distanceTo(elbow)-W.distanceTo(E))<1e-8);
+      for(const i of hands){
+        if((sleeve.getW(i)>.5?1:-1)!==arm)continue;
+        const u=sleeve.getX(i),v=sleeve.getY(i),h=sleeve.getZ(i);
+        p.fromBufferAttribute(position,i);p.x*=arm;
+        a.copy(p).sub(S).applyQuaternion(upper).add(S);
+        b.copy(p).sub(E).applyQuaternion(fore).add(elbow);
+        c.copy(b).sub(wrist).applyQuaternion(palm).add(wrist);
+        target.copy(p).multiplyScalar(1-u-v-h).addScaledVector(a,u).addScaledVector(b,v).addScaledVector(c,h);
+        width=Math.max(width,Math.abs(target.x));
+        forward=Math.max(forward,target.z);
+        if(h>.73){
+          peak=Math.max(peak,target.y);
+          clear=Math.min(clear,visor.distanceToPoint(target));
+        }
+        count++;
+      }
+    }
+  }
+  console.log(count+' sleeve points, lateral reach '+width.toFixed(3)+' m, forward '+forward.toFixed(3)+' m, hand peak '+peak.toFixed(3)+' m, lens gap '+clear.toFixed(3)+' m');
+  assert.ok(width<.324 && forward<.66 && clear>.009 && peak>1.4);
+}

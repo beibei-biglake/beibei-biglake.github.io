@@ -1,3 +1,5 @@
+import {LiftRide,rideFor} from './lift-ride.js';
+import {ridePanel} from './ride-panel.js';
 import {createRiderShadow} from './rider-shadow.js';
 import { createSnowfall } from './falling-snow.js';
 import { snapShadowTarget } from './mountain-light.js';
@@ -275,7 +277,7 @@ async function init() {
   const reqQuality = params.get('quality');
   const reqIdx = reqQuality ? QUALITY_TIERS.findIndex((q) => q.id === reqQuality) : -1;
   qualityIdx = reqIdx >= 0 ? reqIdx : isTouchDevice ? 2 : 0;
-  let state = 'sandbox'; // sandbox | swoop | playing | switcher | fullmap | passport | photo | finished
+  let state = 'sandbox'; // sandbox | ride | swoop | playing | switcher | fullmap | passport | photo | finished
   let sceneAnim = null, imprints = null;
 
   function syncShadowActive() {
@@ -336,11 +338,14 @@ async function init() {
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
   const riderShadow=createRiderShadow(riderVis,sceneAnim.snow.uniforms,sceneAnim.mountainLight.uniforms,floodlights.lamps);
   imprints=new SnowImprints(sceneAnim.snow,initQ.terrainSegs);
-  const ribbon = new TrailRibbon(scene, riderVis.contact, world,720,imprints);
+  const ride=new LiftRide(camera,world);
+  const skierFX=new THREE.Group();
+  scene.add(skierFX);
+  const ribbon = new TrailRibbon(skierFX, riderVis.contact, world,720,imprints);
   const snowfall=createSnowfall(scene,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
   function renderScene(dt=0){
     const snow=atmosphere.updateWeather(dt,camera);
-    snowfall.update(dt,camera,QUALITY_TIERS[qualityIdx].terrainSegs,snow);
+    snowfall.update(dt,camera,QUALITY_TIERS[qualityIdx].terrainSegs,snow,!!ride.car&&ride.mode===1);
     sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
     imprints.draw(renderer,phys.pos);
@@ -348,7 +353,7 @@ async function init() {
     riderShadow.draw(renderer,camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     renderer.render(scene,camera);
   }
-  const spray = new SnowSprayParticles(scene,riderVis.contact,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
+  const spray = new SnowSprayParticles(skierFX,riderVis.contact,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
   const camRig = new DualCameraRig(camera);
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
@@ -776,7 +781,15 @@ async function init() {
           <div class="sw-lift-card__desc">${ex.desc}</div>
         `;
         btn.addEventListener('click', () => launchLiftExit(ex.id, true));
-        ui.switcherLiftGrid.appendChild(btn);
+        const item=document.createElement('div');
+        item.className='sw-departure';
+        const board=document.createElement('button');
+        board.type='button';
+        board.className='sw-board';
+        board.textContent='乘'+ex.liftCode+'观景';
+        board.addEventListener('click',()=>enterRide(ex.id));
+        item.append(btn,board);
+        ui.switcherLiftGrid.appendChild(item);
       }
     }
 
@@ -878,6 +891,62 @@ async function init() {
   const touchState = { leftCount: 0, rightCount: 0, tuck: false, jump: false };
   let jumpQueued = false;
 
+  let restoreTrip=null;
+  const rideUI=ridePanel(ride,renderer.domElement,atmosphere,{
+    sun:cycleAtmosphere,snow:cycleWeather,
+    exit:()=>leaveRide(false),ski:()=>leaveRide(true),
+  });
+  function enterRide(exitId,options={}){
+    const st=world.liftExits.find(ex=>ex.id===exitId);
+    const car=rideFor(sceneAnim.lifts,st);
+    if(!car||ride.car)return false;
+    const objects=[riderVis.root,skierFX,ghost.pbMesh,ghost.challengerMesh];
+    const panels=[ui.sandboxUi,ui.hud,ui.switcherOverlay,ui.touchLayer,ui.arTrailLayer,ui.passportToast].filter(Boolean);
+    restoreTrip={state,objects:objects.map(o=>[o,o.visible]),panels:panels.map(o=>[o,o.hidden]),
+      focus:document.activeElement,azimuth:sandbox.azimuth,pitch:sandbox.pitch,distance:sandbox.distance};
+    for(const o of objects)o.visible=false;
+    for(const o of panels)o.hidden=true;
+    document.activeElement?.blur();
+    sandbox.exitImmediate();
+    state='ride';
+    syncShadowActive();
+    jumpQueued=false;
+    ride.start(st,car,options);
+    sceneAnim.lifts.update(0,0,ride);
+    ride.aim(0);
+    rideUI.open();
+    if(options.clean)rideUI.clear(true);
+    return true;
+  }
+
+  function leaveRide(ski){
+    if(!ride.car)return;
+    const id=ride.station.id;
+    const prev=restoreTrip;
+    ride.stop();
+    rideUI.close();
+    for(const [o,value] of prev.objects)o.visible=value;
+    for(const [o,value] of prev.panels)if(o!==ui.passportToast)o.hidden=value;
+    state=prev.state;
+    restoreTrip=null;
+    sceneAnim.lifts.update(0,0);
+    if(ski){
+      launchLiftExit(id,true);
+      return;
+    }
+    if(state==='sandbox'){
+      enterSandbox();
+      Object.assign(sandbox,{azimuth:prev.azimuth,pitch:prev.pitch,distance:prev.distance});
+      sandbox.updateCamera(0);
+    }
+    syncShadowActive();
+    updateSunFollow(phys.pos.x,phys.pos.y,phys.pos.z);
+    floodlights.updateNearestLights(phys.pos.x,phys.pos.z);
+    prev.focus?.focus({preventScroll:true});
+  }
+  $('btn-ride').addEventListener('click',()=>enterRide(selectedLiftExitId));
+
+
   const keyMap = {
     KeyA: 'left', ArrowLeft: 'left',
     KeyD: 'right', ArrowRight: 'right',
@@ -976,6 +1045,7 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if(state==='ride'){rideUI.key(e);return;}
     if (e.code==='KeyB' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat &&
         (state==='playing' || state==='sandbox')) {
       e.preventDefault();
@@ -1153,6 +1223,19 @@ async function init() {
     ui.chalTitle.textContent = `${pendingChallenger.nick} 向你发起【${tr ? formatTrailInfo(tr, false).display : pendingChallenger.trailId}】幽灵车挑战！`;
     ui.chalDesc.textContent = `TA 滑出了 ${formatTimeTenths(pendingChallenger.bestTime)}（最高时速 ${pendingChallenger.maxSpeedKmh} km/h），点击应战将同屏加载金橙色雪友幽灵车！`;
     ui.chalOverlay.hidden = false;
+  } else if (params.has('ride')) {
+    const id='lift-exit-'+params.get('ride').toUpperCase();
+    const st=world.liftExits.find(e=>e.id===id);
+    if(st){
+      selectedLiftExitId=id;
+      selectedDropId=st.primaryTrailId;
+      ui.sbLiftList.querySelectorAll('.lift-exit-card').forEach(el=>el.classList.toggle('is-active',el.dataset.exitId===id));
+    }
+    enterSandbox();
+    enterRide(id,{
+      progress:params.get('position'),rate:params.get('pace'),view:params.get('cam'),
+      paused:params.get('hold')==='1',clean:params.get('clean')==='1',
+    });
   } else if (params.get('autostart') === '1') {
     const startId = params.get('trail') || 'd14-qingyun';
     launchDrop(startId, null, true);
@@ -2014,7 +2097,17 @@ async function init() {
 
     atmosphere.sky.update(rawDt);
     floodlights.air.update(rawDt);
-    sceneAnim.updateAnimated(rawDt, elapsedAnim, true, camera);
+    const riding=state==='ride';
+    if(riding)ride.step(rawDt);
+    sceneAnim.updateAnimated(rawDt, elapsedAnim, !riding, camera, riding?ride:null);
+    if(riding){
+      ride.aim(rawDt);
+      const p=ride.car.grip;
+      updateSunFollow(p.x,p.y,p.z);
+      floodlights.updateNearestLights(p.x,p.z);
+      npcSkiers.update(rawDt);
+      rideUI.refresh(rawDt);
+    }
     renderScene(rawDt);
   }
 

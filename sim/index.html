@@ -7,6 +7,7 @@
   <meta name="description" content="北大湖 1:1 全山 3D 模拟滑雪 V0.9：全山真实拓扑 3D AR 锚点、40 名自由滑行 AI 雪友、晴天日场/雾凇晨光/星光夜场三氛围、全山打卡护照与无 UI 明信片拍照模式。" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./ride.css" />
 </head>
 <body>
   <div id="canvas-wrap" aria-label="北大湖 3D 模拟滑雪视口"></div>
@@ -57,9 +58,15 @@
     <aside class="sandbox-panel sandbox-panel--clean" id="sandbox-panel">
       <!-- Tab 1: 索道出口出发（默认） -->
       <div id="sb-lifts-view">
-        <div class="panel-box__title">选 1 座主力索道上站 · 直接从站房 4.8m 出口推板出发</div>
+        <div class="panel-box__title">选择上站，可乘缆车观景或直接开滑</div>
         <div class="lift-exit-list" id="sb-lift-list"></div>
-        <button type="button" class="btn btn--primary btn--lg sb-drop-btn" id="btn-sb-lift-drop">🚡 从所选索道出口出发</button>
+        <div class="sb-boarding">
+          <button type="button" class="btn btn--ghost" id="btn-ride">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5 22 2M11 4v4m-5 1h12a2 2 0 0 1 2 2l1 6a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4l1-6a2 2 0 0 1 2-2zM4 16h16m-8 0V9"/></svg>
+            乘缆车
+          </button>
+          <button type="button" class="btn btn--primary" id="btn-sb-lift-drop">从上站开滑</button>
+        </div>
       </div>
 
       <!-- Tab 2: 按雪道出发 -->
@@ -360,6 +367,62 @@
       </div>
     </div>
   </div>
+
+  <section class="ride" id="ride-screen" aria-label="乘坐缆车" hidden>
+    <header class="ride__header">
+      <div class="ride__route">
+        <strong id="ride-line">G</strong>
+        <div>
+          <span id="ride-place"></span>
+          <div class="ride__values"><span id="ride-serial"></span><i></i><span id="ride-altitude"></span></div>
+        </div>
+      </div>
+      <div class="ride__tools">
+        <button id="ride-sun" title="切换时间  T" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+          <span id="ride-light"></span>
+        </button>
+        <button id="ride-snow" title="切换降雪  F" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M8.5 4l3.5 3.4L15.5 4m-7 16 3.5-3.4 3.5 3.4M3 11l5-1.4L6.8 5m10.4 14L16 14.4l5-1.4M21 11l-5-1.4L17.2 5M6.8 19 8 14.4 3 13"/></svg>
+          <span id="ride-weather"></span>
+        </button>
+        <button id="ride-clean" title="隐藏界面  H" aria-label="隐藏界面" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+        <button id="ride-close" title="返回选线  Esc" aria-label="退出乘车" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg>
+        </button>
+      </div>
+    </header>
+    <aside class="ride__bar">
+      <span id="ride-help"></span>
+      <div class="ride__rail">
+        <span id="ride-distance"></span>
+        <label>
+          <span id="ride-towers"></span>
+          <input id="ride-progress" type="range" min="0" max="10000" step="1" value="0" aria-label="缆车行程">
+        </label>
+        <span id="ride-time"></span>
+      </div>
+      <div class="ride__controls">
+        <div class="ride__pair">
+          <button id="ride-play" type="button" title="暂停或继续  空格" aria-label="暂停乘车">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path id="ride-symbol" d="M7 4h3v16H7zM14 4h3v16h-3z"/></svg>
+          </button>
+          <button id="ride-rate" type="button" title="切换倍速" aria-label="切换倍速">4×</button>
+        </div>
+        <div class="ride__views" aria-label="选择机位">
+          <button type="button" data-ride="0" title="外景  1">外景</button>
+          <button type="button" data-ride="1" title="车内  2">车内</button>
+          <button type="button" data-ride="2" title="车头  3">车头</button>
+        </div>
+        <button id="ride-ski" type="button">
+          <span>上站开滑</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+        </button>
+      </div>
+    </aside>
+  </section>
 
   <script type="module" src="./js/main.js"></script>
 </body>

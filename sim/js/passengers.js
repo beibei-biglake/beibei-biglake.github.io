@@ -1,4 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
+import {seatGesture,sleeveSkin,gestureShader} from './seat-gestures.js';
 import {terrainReflection} from './visor-probe.js';
 import {dressCrowd,wardrobeFor} from './npc-wardrobe.js';
 
@@ -86,6 +87,7 @@ export function seatedPose(source,geometry){
   out.setAttribute('normal',new T.Float32BufferAttribute(n,3));
   out.setAttribute('color',new T.Uint16BufferAttribute(inks,4,true));
   out.setAttribute('_kit',new T.Uint8BufferAttribute(kit,4,true));
+  out.setAttribute('sleeve',sleeveSkin(bones,g,map,p.length/3));
   out.setIndex(ids);
   out.computeBoundingBox();
   return out;
@@ -100,7 +102,9 @@ const seatedTurn=`
   float head=float(abs(_kit.w*255.-7.)<.5);
   float torso=smoothstep(.85,1.45,position.y);
   float yaw=look*head+.055*torso*sin(uRide*.628+phase);
-  float nod=lift*head;
+  float greet=smoothstep(.26,.538,abs(movement.x));
+  yaw=mix(yaw,-.262,greet*head);
+  float nod=(lift+.087*greet)*head;
   mat2 tilt=mat2(cos(nod),sin(nod),-sin(nod),cos(nod));
   mat2 glance=mat2(cos(yaw),-sin(yaw),sin(yaw),cos(yaw));
 `;
@@ -108,22 +112,47 @@ const seatedTurn=`
 function passengerBatch(geometry,count,add,light,probe,clock,name){
   const mat=new T.MeshStandardMaterial({vertexColors:true,side:T.DoubleSide,roughness:.74});
   const mesh=add(geometry,mat,count,name);
-  const assign=dressCrowd(mesh,new Array(count),light.uNight);
+  const assign=dressCrowd(mesh,new Array(count),light.uNight,false);
+  const movement=new T.InstancedBufferAttribute(new Float32Array(count*4),4);
+  movement.setUsage(T.DynamicDrawUsage);
+  geometry.setAttribute('movement',movement);
+  const control=new T.Vector4();
+  const depth=mesh.customDepthMaterial;
+  const shadow=depth.onBeforeCompile;
+  depth.customProgramCacheKey=()=>'seated-shadow-2';
+  depth.onBeforeCompile=shader=>{
+    shadow(shader);
+    shader.uniforms.uRide=clock;
+    shader.vertexShader=gestureShader+'uniform float uRide;attribute vec4 fit3;\n'+shader.vertexShader
+      .replace('#include <begin_vertex>',`
+        #include <begin_vertex>
+        ${seatedTurn}
+        transformed=liftArm(transformed,1.);
+        vec3 pivot=vec3(0.,1.453,.042);
+        transformed-=pivot;
+        transformed.yz=tilt*transformed.yz;
+        transformed.xz=glance*transformed.xz;
+        transformed+=pivot;
+        transformed.y+=torso*.0074*sin(phase+uRide*1.99);
+      `);
+  };
   const wardrobe=mat.onBeforeCompile;
   mat.customProgramCacheKey=()=>'cabin-passengers-1';
   mat.onBeforeCompile=shader=>{
     wardrobe(shader);
     Object.assign(shader.uniforms,light,probe?.uniforms);
     shader.uniforms.uRide=clock;
-    shader.vertexShader='uniform float uRide; varying vec2 headGlass;\n'+shader.vertexShader
+    shader.vertexShader=gestureShader+'uniform float uRide; varying vec2 headGlass;\n'+shader.vertexShader
       .replace('#include <beginnormal_vertex>',`
         #include <beginnormal_vertex>
         ${seatedTurn}
+        objectNormal=liftArm(objectNormal,0.);
         objectNormal.yz=tilt*objectNormal.yz;
         objectNormal.xz=glance*objectNormal.xz;
       `)
       .replace('#include <begin_vertex>',`
         #include <begin_vertex>
+        transformed=liftArm(transformed,1.);
         vec3 pivot=vec3(0.,1.453,.042);
         transformed-=pivot;
         transformed.yz=tilt*transformed.yz;
@@ -161,8 +190,14 @@ function passengerBatch(geometry,count,add,light,probe,clock,name){
         #include <opaque_fragment>
       `);
   };
-  return (frame,look)=>{
-    assign(mesh.count,look);
+  return (frame,seat)=>{
+    assign(mesh.count,seat.look);
+    seatGesture(control,seat,clock.value);
+    movement.setXYZW(mesh.count,control.x,control.y,control.z,control.w);
+    if(!mesh.count){
+      movement.clearUpdateRanges();
+      movement.needsUpdate=true;
+    }
     mesh.setMatrixAt(mesh.count++,frame);
   };
 }
@@ -187,7 +222,9 @@ export function prepareSeats(fleet){
       const id=(k*7+j*17+(k%3)*2)%40;
       const look=wardrobeFor(id);
       look.pack=false;
-      return {index,pose:seats[index],look,ski:(id+j*2)%5!==2};
+      const arm=index%3===2?-1:index%3===0?1:(j%2?1:-1);
+      const offset=(k*3.689+j*5.836+index*.311)%18.7;
+      return {index,pose:seats[index],look,ski:(id+j*2)%5!==2,arm,offset,wave:(k+j*3)%5===0};
     });
   }
 }
@@ -207,8 +244,11 @@ export function travellers(slots,fleet,add,light,probe){
       clock.value=time;
       const show=d<14**2?near:far;
       for(const seat of car.seats){
+        if(seat.index===5&&exclude===2){
+          if(seat.greetAt==null)seat.greetAt=time;
+        }else seat.greetAt=null;
         if(seat.index===exclude)continue;
-        show(world.multiplyMatrices(car.matrix,seat.pose),seat.look);
+        show(world.multiplyMatrices(car.matrix,seat.pose),seat);
       }
     }
   };

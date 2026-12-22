@@ -132,6 +132,10 @@ export function createLiftSystem(scene,world,slots,uniforms,weather){
   group.name='Mountain lifts';
   group.add(cableMesh(routes,uniforms));
   const pylons=routes.flatMap(r=>r.towers);
+  for(const route of routes){
+    route.clock={time:0};
+    for(const t of route.towers)t.clock=route.clock;
+  }
   const cars=routes.flatMap((route,j)=>Array.from({length:route.cars},(_,i)=>({
     route,phase:route.seconds*((i+.29+(j*.376)%1)/route.cars),
     id:i,grip:new T.Vector3(),dir:new T.Vector3(),matrix:new T.Matrix4(),
@@ -156,11 +160,16 @@ export function createLiftSystem(scene,world,slots,uniforms,weather){
   const vp=new T.Matrix4(),frustum=new T.Frustum(),sphere=new T.Sphere();
   const eye=new T.Vector3();
   let seconds=0,lastRender=0;
-  function update(dt,t){
+  function update(dt,t,ride=null){
     seconds+=Math.max(0,dt);
+    // The observation ride controls only its own rope. Other lines and
+    // weather keep their normal time, even during a scrub or pause.
+    for(const route of routes){
+      route.clock.time=ride?.route===route?ride.time-ride.car.phase:seconds;
+    }
     for(let i=0;i<cars.length;i++){
       const c=cars[i];
-      const time=seconds+c.phase;
+      const time=c===ride?.car?ride.time:c.route.clock.time+c.phase;
       const curve=rideLift(c.route,time,c.grip,c.dir,c);
       const yaw=Math.atan2(c.dir.x,c.dir.z);
       // A detachable grip runs parallel to the rope. The lower body is
@@ -170,7 +179,7 @@ export function createLiftSystem(scene,world,slots,uniforms,weather){
       const wind=.018*Math.sin(t*1.52+i*.688)+.012*Math.sin(t*.631+c.grip.z*.015);
       const desired=wind-.047*curve;
       const fore=.008*Math.sin(t*1.42+i*.376)+T.MathUtils.clamp(c.accel*.049,-.057,.057);
-      if(dt<=0||dt>.18){
+      if(dt<=0||dt>.18||(ride?.skip&&c.route===ride.route)){
         c.roll=desired;c.pitch=fore;c.sway=c.surge=0;
       }else{
         const k=Math.min(dt,.053);
@@ -196,11 +205,13 @@ export function createLiftSystem(scene,world,slots,uniforms,weather){
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(vp);
     for(const b of batches)b.count=0;
-    wheelTurn.makeRotationY(seconds*1.37/wheelRadius);
     for(const t of pylons){
       if(!visible(t.center,t.anchor-t.center.y+(t.wheel?5:3),shadows))continue;
-      towers.put(t,eye,seconds);
-      if(t.wheel)wheelMesh.setMatrixAt(wheelMesh.count++,hub.multiplyMatrices(t.wheel,wheelTurn));
+      towers.put(t,eye,t.clock.time);
+      if(t.wheel){
+        wheelTurn.makeRotationY(t.clock.time*1.37/wheelRadius);
+        wheelMesh.setMatrixAt(wheelMesh.count++,hub.multiplyMatrices(t.wheel,wheelTurn));
+      }
     }
     vehicles.begin();
     for(const c of fleet){
