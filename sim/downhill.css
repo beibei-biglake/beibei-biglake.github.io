@@ -290,3 +290,12 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
   #hud .trick-toast { top:calc(var(--top) + 62px); left:auto; right:var(--edge); transform:none; padding:5px; gap:6px; font-size:11px; }
   #hud .trick-toast strong { font-size:15px; }
 }
+
+#hud-ghost-split[data-source] { color:#f5faff; border:0; border-left:3px solid #31cffa; }
+#hud-ghost-split[data-source=friend] { border-left-color:#ffb246; }
+#hud-ghost-split.mini-chip--ahead { color:#acffdc; }
+#hud-ghost-split.mini-chip--behind { color:#ffd5bb; }
+@media(max-width:615px){
+  #hud .progress-chips { flex-direction:column; align-items:flex-start; }
+  #hud-ghost-split[data-source] { font-size:11px; }
+}

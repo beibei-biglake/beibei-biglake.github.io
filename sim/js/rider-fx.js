@@ -178,28 +178,8 @@ export class RiderVisuals {
   }
 
   update(phys, world, dt = 1 / 60) {
-    const c = this.contact;
-    c.poles = this.currentBoard === 'ski' ? this.poleSet?.poles : null;
-    c.update(phys, world, dt, Boolean(this.skiRig?.decks));
-    this.root.position.copy(c.center).addScaledVector(c.normal, c.lift);
-    this.root.position.y += c.air;
-    this.root.quaternion.copy(c.ground);
-    const activeRig = this.currentBoard === 'ski' ? this.skiRig : this.snowboardRig;
-    if (activeRig?.ready) {
-      // Separate ski roll lets both inside edges touch the same tangent plane.
-      const articulated = activeRig.decks && phys.grounded;
-      this.leanGroup.rotation.z = articulated ? 0 : c.roll;
-      activeRig.edgeAngle = articulated ? c.roll : 0;
-      if (activeRig.decks) {
-        for (const ski of activeRig.decks) ski.rotation.z = activeRig.edgeAngle;
-      }
-      const flight = Math.min(1, c.air * 2.8);
-      this.leanGroup.rotation.x = flight * (phys.isGrabbing ? 0.21 : THREE.MathUtils.clamp(-phys.vel.y*0.03, -0.18, 0.20));
-      this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.05,c.fall);
-      activeRig.update(dt, phys, c);
-      if (activeRig.isSki) this.poleSet?.update(world,phys,c,dt);
-      if (activeRig.winterKit) this.kitLight?.update(world, this.root.position, dt);
-    } else {
+    const c=this.contact;
+    if (!poseRider(this,phys,world,dt)) {
       // 降级占位低模动作
       this.leanGroup.rotation.z = phys.leanAngle * 1.15;
       this.leanGroup.rotation.x = phys.grounded ? phys.tuckAmount * 0.32 : phys.isGrabbing ? 0.56 : -0.18;
@@ -212,6 +192,35 @@ export class RiderVisuals {
       this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.15,c.fall);
     }
   }
+}
+
+// Share the exact contact, foot lock and shoulder solves with recorded
+// riders. The projection owns its own skeleton and spring state.
+export function poseRider(actor,phys,world,dt){
+  const c = actor.contact;
+  c.poles = actor.currentBoard === 'ski' ? actor.poleSet?.poles : null;
+  c.update(phys, world, dt, Boolean(actor.skiRig?.decks));
+  actor.root.position.copy(c.center).addScaledVector(c.normal, c.lift);
+  actor.root.position.y += c.air;
+  actor.root.quaternion.copy(c.ground);
+  const activeRig = actor.currentBoard === 'ski' ? actor.skiRig : actor.snowboardRig;
+  if (activeRig?.ready) {
+    // Separate ski roll lets both inside edges touch the same tangent plane.
+    const articulated = activeRig.decks && phys.grounded;
+    actor.leanGroup.rotation.z = articulated ? 0 : c.roll;
+    activeRig.edgeAngle = articulated ? c.roll : 0;
+    if (activeRig.decks) {
+      for (const ski of activeRig.decks) ski.rotation.z = activeRig.edgeAngle;
+    }
+    const flight = Math.min(1, c.air * 2.8);
+    actor.leanGroup.rotation.x = flight * (phys.isGrabbing ? 0.21 : THREE.MathUtils.clamp(-phys.vel.y*0.03, -0.18, 0.20));
+    actor.leanGroup.rotation.z = THREE.MathUtils.lerp(actor.leanGroup.rotation.z,1.05,c.fall);
+    activeRig.update(dt, phys, c);
+    if (activeRig.isSki) actor.poleSet?.update(world,phys,c,dt);
+    if (activeRig.winterKit) actor.kitLight?.update(world, actor.root.position, dt);
+    return true;
+  }
+  return false;
 }
 
 export {DualCameraRig} from './chase-camera.js';

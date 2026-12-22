@@ -361,7 +361,7 @@ async function init() {
   ui.btnCamDist.textContent='机位 · '+startingLens.label;
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
-  const ghost = new GhostSystem(scene);
+  const ghost = new GhostSystem(scene,riderVis,modelSlots?.rigSpec);
 
   atmosphere.attachFloodlights(floodlights);
   floodlights.air.setDetail(initQ.shadows);
@@ -2154,12 +2154,14 @@ async function init() {
 
     if (ghost.ghostVisible) {
       ui.hudGhostSplit.hidden = false;
+      ui.hudGhostSplit.dataset.source=ghost.isChallengerActive?'friend':'record';
       if (ghost.splitDeltaSec !== null) {
         const d = ghost.splitDeltaSec;
-        ui.hudGhostSplit.textContent = `👻 ${ghost.ghostLabel} ${d <= 0 ? '' : '+'}${d.toFixed(1)}s`;
+        const gap=Math.abs(d)<.05?'持平':(d<0?'快 ':'慢 ')+Math.abs(d).toFixed(1)+' s';
+        ui.hudGhostSplit.textContent=ghost.ghostLabel+'　'+gap;
         ui.hudGhostSplit.className = `mini-chip ${d <= 0 ? 'mini-chip--ahead' : 'mini-chip--behind'}`;
       } else {
-        ui.hudGhostSplit.textContent = `👻 ${ghost.ghostLabel} 同屏竞速`;
+        ui.hudGhostSplit.textContent = `${ghost.ghostLabel}　同屏竞速`;
         ui.hudGhostSplit.className = 'mini-chip mini-chip--ghost';
       }
     } else {

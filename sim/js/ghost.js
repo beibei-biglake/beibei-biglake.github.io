@@ -1,3 +1,4 @@
+import {ghostRider} from './ghost-rider.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
@@ -9,6 +10,16 @@ import * as THREE from '../vendor/three.module.min.js';
 const STORAGE_PREFIX = 'beibei_beidahu_pb_v2_';
 // A full five-feature run is a different race from the former 202 m split.
 const storageKey=id=>STORAGE_PREFIX+id+(id==='zone-park'?'_full':'');
+
+function snapshot(p,distance){
+  return [
+    +p.elapsedSec.toFixed(3),+distance.toFixed(1),
+    +p.pos.x.toFixed(2),+p.pos.y.toFixed(2),+p.pos.z.toFixed(2),
+    +p.heading.toFixed(3),+p.leanAngle.toFixed(2),+!p.grounded+(p.isGrabbing?2:0),
+    +(p.airSpinAngle||0).toFixed(3),+(p.tuckAmount||0).toFixed(2),
+    +(p.brakeAmount||0).toFixed(2),+(p.airTime||0).toFixed(2),+(p.boxSlide||0).toFixed(2),
+  ];
+}
 
 function bytesToBase64Url(bytes) {
   let bin = '';
@@ -25,19 +36,25 @@ function base64UrlToBytes(str) {
 }
 
 /**
- * 将一次完赛编码为紧凑 #g=<Base64URL> 短链（均匀抽样 36 点，0.5m 差分量化，总长约 260–420 字符）
+ * 常规雪道分享平面线位，公园另存 96 个采样点的高度和姿态。
  */
 export function encodeGhostShareToken({ trailId, boardType, elapsedSec, maxSpeedKmh, nick = '雪友', samples }) {
   if (!samples || samples.length < 2) return null;
   const park=trailId==='zone-park';
   const N = park ? 96 : 36;
-  const heights=[];
+  const heights=[],moves=[];
   const startX = samples[0][2], startZ = samples[0][4];
   const deltas = [];
-  let prevQx = 0, prevQz = 0;
+  let prevQx = 0, prevQz = 0,index=0;
   for (let i = 0; i < N; i++) {
-    const idx = Math.min(samples.length - 1, Math.round((i / (N - 1)) * (samples.length - 1)));
-    if(park)heights.push(Math.round(samples[idx][3]*10));
+    const t=i*elapsedSec/(N-1);
+    while(index+1<samples.length&&Math.abs(samples[index+1][0]-t)<=Math.abs(samples[index][0]-t))index++;
+    const idx=i===N-1?samples.length-1:index;
+    if(park){
+      const frame=samples[idx];
+      heights.push(Math.round(frame[3]*10));
+      moves.push(Math.round((frame[8]||0)*18)*16+(frame[7]||0)+((frame[12]||0)>.3?4:0)+((frame[9]||0)>.5?8:0));
+    }
     const qx = Math.round((samples[idx][2] - startX) * 2); // 0.5m 精度
     const qz = Math.round((samples[idx][4] - startZ) * 2);
     deltas.push(qx - prevQx, qz - prevQz);
@@ -53,6 +70,7 @@ export function encodeGhostShareToken({ trailId, boardType, elapsedSec, maxSpeed
     s: [Math.round(startX), Math.round(startZ)],
     p: deltas,
     h: park ? heights : undefined,
+    a: park ? moves : undefined,
   };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   return bytesToBase64Url(bytes);
@@ -65,13 +83,16 @@ export function decodeGhostShareToken(token, world) {
   try {
     const jsonStr = new TextDecoder().decode(base64UrlToBytes(token));
     const d = JSON.parse(jsonStr);
-    if (!d || d.v !== 1 || !d.t || !Array.isArray(d.p) || d.p.length < 4) return null;
+    if(!d||d.v!==1||typeof d.t!=='string'||!d.t||!Array.isArray(d.p)||d.p.length<4||
+        d.p.length>512||d.p.length%2||!d.p.every(Number.isFinite)||!Array.isArray(d.s)||
+        d.s.length!==2||!d.s.every(Number.isFinite)||!Number.isFinite(d.ms)||d.ms<=0)return null;
     const totalSec = (d.ms || 60000) / 1000;
     const count = Math.floor(d.p.length / 2);
     if(d.t==='zone-park'&&(!Array.isArray(d.h)||d.h.length!==count||!d.h.every(Number.isFinite)))return null;
     const sx = d.s?.[0] ?? 0, sz = d.s?.[1] ?? 0;
     const samples = [];
-    let qx = 0, qz = 0, accDist = 0;
+    const actions=d.t==='zone-park'&&Array.isArray(d.a)&&d.a.length===count&&d.a.every(Number.isInteger);
+    let qx = 0, qz = 0, accDist = 0,airTime=0;
     for (let i = 0; i < count; i++) {
       qx += d.p[i * 2];
       qz += d.p[i * 2 + 1];
@@ -83,19 +104,27 @@ export function decodeGhostShareToken(token, world) {
         accDist += Math.hypot(wx - prev[2], wz - prev[4]);
       }
       const t = (i / Math.max(1, count - 1)) * totalSec;
-      samples.push([+t.toFixed(2), Math.round(accDist), +wx.toFixed(1), +wy.toFixed(1), +wz.toFixed(1), 0, 0]);
+      const frame=[+t.toFixed(2),Math.round(accDist),+wx.toFixed(1),+wy.toFixed(1),+wz.toFixed(1),0,0];
+      if(actions){
+        const move=d.a[i];
+        airTime=move&1?airTime+totalSec/(count-1):0;
+        frame.push(move&3,Math.floor(move/16)/18,(move&8)?1:0,0,airTime,(move&4)?1:0);
+      }
+      samples.push(frame);
     }
     // 补算朝向角
     for (let i = 0; i < samples.length; i++) {
-      const a = samples[i], b = samples[Math.min(samples.length - 1, i + 1)];
-      a[5] = +Math.atan2(b[2] - a[2], b[4] - a[4]).toFixed(2);
+      const prev=samples[Math.max(0,i-1)],a=samples[i],b=samples[Math.min(samples.length-1,i+1)];
+      a[5]=Math.atan2(b[2]-prev[2],b[4]-prev[4]);
+      const yaw=Math.atan2(b[2]-a[2],b[4]-a[4])-Math.atan2(a[2]-prev[2],a[4]-prev[4]);
+      a[6]=i===0||i===samples.length-1?0:THREE.MathUtils.clamp(-Math.sin(yaw)*.63,-.51,.51);
     }
     return {
       trailId: d.t,
       boardType: d.b === 1 ? 'ski' : 'snowboard',
       bestTime: totalSec,
       maxSpeedKmh: d.k || 50,
-      nick: d.n || '雪友',
+      nick: typeof d.n==='string'&&d.n?d.n.slice(0,6):'雪友',
       isChallenger: true,
       samples,
     };
@@ -105,7 +134,7 @@ export function decodeGhostShareToken(token, world) {
 }
 
 export class GhostSystem {
-  constructor(scene) {
+  constructor(scene,player=null,spec=null) {
     this.scene = scene;
     this.recordTimer = 0;
     this.recording = [];
@@ -113,11 +142,15 @@ export class GhostSystem {
     this.challengerData = null; // 来自 #g= 分享短链的雪友挑战者
     this.activeTrailId = null;
 
-    this.pbMesh = this._createGhostMesh(0x22d3ee, 0xa5f3fc, 0x38bdf8);
+    const detailed=spec&&player?.skiRig?.winterKit&&player?.snowboardRig?.winterKit;
+    this.pbRider=detailed?ghostRider(player,spec):null;
+    this.challengerRider=detailed?ghostRider(player,spec,true):null;
+    this.tmp=new THREE.Vector3();
+    this.pbMesh = this.pbRider?.group||this._createGhostMesh(0x22d3ee, 0xa5f3fc, 0x38bdf8);
     this.pbMesh.visible = false;
     scene.add(this.pbMesh);
 
-    this.challengerMesh = this._createGhostMesh(0xf59e0b, 0xfef08a, 0xf97316);
+    this.challengerMesh = this.challengerRider?.group||this._createGhostMesh(0xf59e0b, 0xfef08a, 0xf97316);
     this.challengerMesh.visible = false;
     scene.add(this.challengerMesh);
 
@@ -180,6 +213,9 @@ export class GhostSystem {
 
   startRun(trailId) {
     this.activeTrailId = trailId;
+    this.pbRider?.reset();
+    this.challengerRider?.reset();
+    this.sampleScale=1;
     this.recording = [];
     this.recordTimer = 0;
     this.pbData = this.loadPB(trailId);
@@ -187,7 +223,7 @@ export class GhostSystem {
 
     const useChallenger = Boolean(this.challengerData && this.challengerData.trailId === trailId);
     this.isChallengerActive = useChallenger;
-    this.ghostLabel = useChallenger ? this.challengerData.nick || '雪友' : '幽灵';
+    this.ghostLabel = useChallenger ? this.challengerData.nick || '雪友' : '个人最佳';
 
     this.pbMesh.visible = Boolean(this.pbData && this.pbData.samples?.length >= 2);
     this.challengerMesh.visible = useChallenger;
@@ -217,27 +253,28 @@ export class GhostSystem {
 
   update(dt, phys, progressDistM) {
     this.recordTimer += dt;
-    if (this.recordTimer >= (this.activeTrailId==='zone-park'?.065:.25) && !phys.finished) {
-      this.recordTimer = 0;
-      if (this.recording.length < 1200) {
-        this.recording.push([
-          +phys.elapsedSec.toFixed(2),
-          Math.round(progressDistM),
-          +phys.pos.x.toFixed(1),
-          +phys.pos.y.toFixed(1),
-          +phys.pos.z.toFixed(1),
-          +phys.heading.toFixed(2),
-          +phys.leanAngle.toFixed(2),
-        ]);
+    const park=this.activeTrailId==='zone-park';
+    const last=this.recording.at(-1);
+    const action=!phys.grounded||phys.onBox||(last?.[7]&1);
+    const period=(park?.064:action?.081:.208)*(this.sampleScale||1);
+    if(!phys.finished&&(!last||this.recordTimer>=period)){
+      this.recordTimer=0;
+      // Preserve the end of very slow runs. Never leave a hole from the
+      // last capped sample all the way to the finish line.
+      if(this.recording.length>=1500){
+        this.recording=this.recording.filter((_,i)=>i%2===0);
+        this.sampleScale=(this.sampleScale||1)*2;
       }
+      this.recording.push(snapshot(phys,progressDistM));
     }
 
-    const tmp = new THREE.Vector3();
+    const tmp=this.tmp;
     let primaryRef = null;
 
     if (this.pbData && this.pbData.samples?.length >= 2) {
       this.pbMesh.visible = true;
-      this._updateOneGhost(this.pbMesh, this.pbData, phys.elapsedSec, tmp);
+      if(this.pbRider)this.pbRider.update(this.pbData,phys,dt,tmp);
+      else this._updateOneGhost(this.pbMesh,this.pbData,phys.elapsedSec,tmp);
       if (!this.isChallengerActive) {
         this.ghostPos.copy(tmp);
         primaryRef = this.pbData;
@@ -248,7 +285,8 @@ export class GhostSystem {
 
     if (this.isChallengerActive && this.challengerData?.samples?.length >= 2) {
       this.challengerMesh.visible = true;
-      this._updateOneGhost(this.challengerMesh, this.challengerData, phys.elapsedSec, this.ghostPos);
+      if(this.challengerRider)this.challengerRider.update(this.challengerData,phys,dt,this.ghostPos);
+      else this._updateOneGhost(this.challengerMesh,this.challengerData,phys.elapsedSec,this.ghostPos);
       primaryRef = this.challengerData;
     } else {
       this.challengerMesh.visible = false;
@@ -275,15 +313,7 @@ export class GhostSystem {
     if (!this.activeTrailId || phys.elapsedSec < 4) {
       return { isNewPB: false, prevBest: this.pbData?.bestTime ?? null, deltaSec: null, shareToken: null };
     }
-    this.recording.push([
-      +phys.elapsedSec.toFixed(2),
-      Math.round(progressDistM),
-      +phys.pos.x.toFixed(1),
-      +phys.pos.y.toFixed(1),
-      +phys.pos.z.toFixed(1),
-      +phys.heading.toFixed(2),
-      0,
-    ]);
+    this.recording.push(snapshot(phys,progressDistM));
 
     const prevBest = this.pbData ? this.pbData.bestTime : null;
     const isNewPB = prevBest === null || phys.elapsedSec < prevBest;
