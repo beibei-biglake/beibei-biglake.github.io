@@ -5,6 +5,7 @@ const length = 1.111; // Distance from the gloved palm to the carbide tip.
 const up = new THREE.Vector3(0,1,0);
 const { clamp, smoothstep, lerp } = THREE.MathUtils;
 
+let sharedPoleGeometry;
 function poleGeometry() {
   const parts=[];
   const black=0x111e30, alloy=0xbad8e0, blue=0x176495, ice=0x2fe2d7;
@@ -78,7 +79,8 @@ export function fitPoles(rig, night) {
       'outgoingLight+=diffuseColor.rgb*(.16+.37*uNight);\n#include <opaque_fragment>'
     );
   };
-  const mesh=new THREE.InstancedMesh(poleGeometry(), material, poles.length);
+  sharedPoleGeometry ??= poleGeometry();
+  const mesh=new THREE.InstancedMesh(sharedPoleGeometry, material, poles.length);
   mesh.name='Alpine poles';
   mesh.frustumCulled=false;
   mesh.castShadow=mesh.receiveShadow=true;
@@ -92,6 +94,7 @@ export function fitPoles(rig, night) {
     root.updateWorldMatrix(true,false);
     const transform=root.matrixWorld;
     const surface=world.snowHeight || world.getHeight;
+    const height=transform.getMaxScaleOnAxis();
     normal.copy(up).transformDirection(transform);
     const tuck=rig.smTuck*(1-rig.smAir);
     const ride=smoothstep(phys.speed,0,6);
@@ -114,7 +117,7 @@ export function fitPoles(rig, night) {
       if(arm.touch>.01) drop=lerp(drop,target,arm.touch);
       function locate(down) {
         const run=Math.sqrt(Math.max(0,length*length-down*down));
-        p.point.copy(p.grip).addScaledVector(flat,run).addScaledVector(normal,-down);
+        p.point.copy(p.grip).addScaledVector(flat,run*height).addScaledVector(normal,-down*height);
         return p.point.y-surface(p.point.x,p.point.z);
       }
       // Solve for pitch, never length. Re-sample at the new pole tip
@@ -124,7 +127,7 @@ export function fitPoles(rig, night) {
       let gap=locate(drop);
       if(attempt) {
         const error=gap-contactGap;
-        drop=clamp(drop+error*clamp(normal.y,.24,1),-.39,length-.026);
+        drop=clamp(drop+error*clamp(normal.y,.24,1)/height,-.39,length-.026);
       }
       // Limit angular travel towards the snow. This prevents a tip
       // snapping through an almost vertical pose just after a jump.

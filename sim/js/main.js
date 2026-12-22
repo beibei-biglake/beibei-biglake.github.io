@@ -344,6 +344,7 @@ async function init() {
     sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
     imprints.draw(renderer,phys.pos);
+    npcSkiers.proximity?.sync(camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     riderShadow.draw(renderer,camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     renderer.render(scene,camera);
   }
@@ -355,7 +356,7 @@ async function init() {
 
   atmosphere.attachFloodlights(floodlights);
   floodlights.air.setDetail(initQ.shadows);
-  const npcSkiers = new NpcSkiersSystem(scene,world,modelSlots,imprints,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
+  const npcSkiers = new NpcSkiersSystem(scene,world,modelSlots,imprints,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms,riderVis);
 
   let passportToastTimer = null;
   function syncPassportButtons() {

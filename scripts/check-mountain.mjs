@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import * as T from '../sim/vendor/three.module.min.js';
 import { GLTFLoader } from '../sim/vendor/GLTFLoader.js';
+import { RiderRigController } from '../sim/js/rider-rig.js';
 import { NpcSkiersSystem } from '../sim/js/npc-skiers.js';
 import { blendNpcPose } from '../sim/js/npc-poses.js';
 import { bakeFloodlights } from '../sim/js/mountain-light.js';
@@ -75,7 +76,7 @@ assert.deepEqual(rest,poseSource());
 assert.equal(system.agents.length,40);
 assert.equal(system.instancedBatches.length,2);
 for (const batch of system.instancedBatches) {
-  assert.equal(batch.meshes.length,2);
+  assert.equal(batch.meshes.length,1);
   assert.ok(batch.animated);
   for (const mesh of batch.meshes) {
     const {position,normal}=mesh.geometry.morphAttributes;
@@ -141,4 +142,71 @@ assert.ok(system.wake.snow.chips.life.every(t=>!t));
 const fallback=new NpcSkiersSystem(new T.Scene(),world);
 fallback.seedAroundPlayer(player);
 assert.ok(fallback.agents.every(a=>a.root.position.toArray().every(Number.isFinite)));
-console.log('Mountain OK: light falloff, 40 riders, 4 batches, 5 poses, board contact, jumps and reset.');
+
+// Pool reuse, a moving camera while paused, switch on/off, and a
+// second skier taking over a rig while the player is in an extreme pose.
+function kit(source,ski){
+  const rig=new RiderRigController(source,'rider-'+(ski?'ski':'snowboard'),slots.rigSpec);
+  assert.ok(rig.winterKit);
+  const g=new T.BoxGeometry(.1,.026,1.6);
+  for(const x of ski?[-.154,.154]:[0]){
+    const deck=new T.Mesh(g,new T.MeshStandardMaterial());
+    deck.name=ski?'BDH ski':'BDH snowboard';
+    deck.position.x=x;
+    rig.bones.board_root.add(deck);
+  }
+  rig.snapFromPhysics({leanAngle:-.46,speed:13,tuckAmount:.56,grounded:true});
+  return rig;
+}
+const hero={skiRig:kit(slots.riderSki,true),snowboardRig:kit(slots.riderSnowboard,false),
+  kitLight:{uniforms:{}},night:{value:0}};
+const held=poseSource();
+const group=new T.Scene();
+const busy=new NpcSkiersSystem(group,world,slots,null,undefined,undefined,hero);
+const {pool,active}=busy.proximity;
+const cam=new T.PerspectiveCamera(54,16/9,.1,1000);
+const seen=new Set();
+function checkPool(limit){
+  group.updateMatrixWorld(true);
+  assert.ok(active.size<=limit && pool.length<=10);
+  assert.equal(pool.filter(o=>o.group.visible).length,active.size);
+  for(const o of pool)if(o.guest){
+    const agent=o.guest;
+    seen.add(agent.id);
+    assert.ok(active.has(agent));
+    assert.ok(o.group.visible);
+    assert.equal(o.rig.isSki,agent.isSki);
+    const heroRig=agent.isSki?hero.skiRig:hero.snowboardRig;
+    near(o.group.scale.x,agent.look.height);
+    assert.notEqual(o.rig.bones.hips,heroRig.bones.hips);
+    const geo=o.rig.skinnedMesh.geometry;
+    assert.equal(geo.attributes.position,heroRig.skinnedMesh.geometry.attributes.position);
+    assert.equal(geo.index.count===heroRig.skinnedMesh.geometry.index.count,agent.look.pack);
+    for(const bone of Object.values(o.rig.bones))assert.ok(bone.matrixWorld.elements.every(Number.isFinite));
+    if(o.poles) for(const p of o.poles.poles)assert.ok(p.clearance>=-1e-5);
+  }
+  for(const batch of busy.instancedBatches)for(const a of batch.list) {
+    assert.equal(a.close,active.has(a));
+    const mesh=batch.meshes[0];
+    mesh.getMatrixAt(a.batchSlot,m);
+    if(!a.close) {
+      for(let i=0;i<16;i++)near(m.elements[i],a.skierMatrix.elements[i],1e-4);
+    }else assert.equal(m.elements[13],-100000);
+    assert.equal(mesh.geometry.attributes.fit1.getW(a.batchSlot),Number(a.look.pack));
+    assert.equal(mesh.geometry.attributes.fit0.getW(a.batchSlot),a.look.cut);
+  }
+}
+for(let frame=0;frame<360;frame++){
+  if(frame%3===0)busy.update(1/30,player);
+  const t=busy.agents[(frame*13)%busy.agents.length].contact.center;
+  cam.position.copy(t).add(new T.Vector3(0,2,3));
+  cam.lookAt(t);
+  const k=frame%4;
+  busy.proximity.sync(cam,[128,64,48,32][k]);
+  checkPool([5,4,2,1][k]);
+}
+assert.equal(seen.size,40);
+busy.setEnabled(false);
+checkPool(0);
+assert.deepEqual(held,poseSource());
+console.log('Mountain OK: 40 skiers, two animated batches, five poses, 360 moving camera views, '+pool.length+' shared rigs and no duplicate instances.');

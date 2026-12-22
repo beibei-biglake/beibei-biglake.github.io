@@ -78,6 +78,11 @@ class Suit:
         self.black=('0F1A2A',RUBBER)
         self.strap=('18273A',WEBBING)
         self.metal=('93ADBB',METAL)
+        self.part=0
+        # Dye numbers let the NPC wardrobe recolour cloth without turning
+        # buckles, gloves, reflective tape or woven zips the same colour.
+        self.dyes={self.shell:1,self.deep:2,self.bright:3,self.ice:4,
+                   self.tape:5,self.navy:6,self.strap:7}
 
     def fit_skeleton(self):
         # The motion reference was sketched in a partial turn. Author an
@@ -108,7 +113,7 @@ class Suit:
             local=p[name]-p.get(item['parent'],V((0,0,0)))
             item['restLocal'][:3]=list(local)
 
-    def vert(self,p,paint,weights,uv):
+    def vert(self,p,paint,weights):
         if isinstance(weights,str):weights={weights:1.}
         pairs=sorted([(self.idx[b],w) for b,w in weights.items() if w>1e-6],key=lambda a:-a[1])
         assert 0<len(pairs)<=4
@@ -117,7 +122,12 @@ class Suit:
         self.indices.append([i for i,w in pairs])
         self.weights.append([w/total for i,w in pairs])
         tint,tag=color(paint)
-        self.kit.append([tag,255,*[round(sat(x)*255) for x in uv]])
+        dye=self.dyes.get(paint,0)
+        if self.part==7 and tag==HELMET:
+            dye=8 if tint[0]>.8 and tint[1]>.8 else (9 if max(tint[:3])>.44 else 10)
+        if self.part==4 and tag==TEXTILE:dye=11
+        if self.part==8 and tag==TEXTILE:dye=12
+        self.kit.append([tag,255,dye,self.part])
         self.tint.append(tint)
         self.pos.append(tuple(p))
         return len(self.pos)-1
@@ -134,7 +144,7 @@ class Suit:
             for j,p in enumerate(row):
                 col=paint(i,j,p) if callable(paint) else paint
                 w=bone(i,j,p) if callable(bone) else bone
-                self.vert(p,col,w,(j/(n-1),i/(m-1)))
+                self.vert(p,col,w)
         for i in range(m-1):
             for j in range(n if loop else n-1):
                 a=start+i*n+j; b=start+i*n+(j+1)%n
@@ -255,7 +265,7 @@ class Suit:
 
     def export(self,output,samples=0):
         # Single primitive, with a compact material index, local occlusion
-        # and seam coordinates in one normalized, four-byte custom attribute.
+        # and dye and garment identifiers in one normalized, four-byte custom attribute.
         normal=self.bake(samples)
         views=[];accessors=[];binary=bytearray()
         def accessor(values,kind='VEC3',fmt=5126,normalized=False,bounds=False):

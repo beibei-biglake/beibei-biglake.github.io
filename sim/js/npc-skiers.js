@@ -1,3 +1,5 @@
+import { nearSkiers } from './npc-detail.js';
+import { jacketColors as JACKET_COLORS, wardrobeFor, dressCrowd } from './npc-wardrobe.js';
 import { SnowContact } from './snow-contact.js';
 import { blendNpcPose, makeNpcPoses } from './npc-poses.js';
 import { NpcWake } from './npc-wake.js';
@@ -9,22 +11,10 @@ import * as THREE from '../vendor/three.module.min.js';
  * - 4 种真实滑行风格：新手慢速宽弧 / 中级稳健 S 弯 / 高手高速深压刃（更大倾角与压刃雪浪）/ 单板自由式（小起伏轻跳）
  * - 真实拓扑岔口自主择道（复用 world.trailGraph），抵达岔口自主决定直行或切入支道平滑过渡
  * - 柔性避让玩家与同行 AI + 护网边界约束绝不穿树林
- * - 原生支持 Blender `npc-snowboard.glb` / `npc-ski.glb`（自动克隆 `NPC_Jacket` 材质按 9 色换肤），缺省时使用流线运动姿态占位模型
+ * - 近景使用带独立骨架和雪具的分色雪服，远处复用轻量人群批次，缺省时使用占位模型
  */
 
 const NPC_COUNT = 40;
-
-const JACKET_COLORS = [
-  0xfacc15, // 明黄
-  0x14b8a6, // 青绿
-  0xec4899, // 玫红
-  0xf97316, // 亮橙
-  0x38bdf8, // 天蓝
-  0xa855f7, // 亮紫
-  0x22c55e, // 荧光绿
-  0xf8fafc, // 雪白
-  0xe11d48, // 绯红
-];
 
 // 4 种性格滑行档案（速度单位 m/s）
 const STYLE_PROFILES = [
@@ -142,53 +132,8 @@ function createFallbackNpcMesh(isSki, jacketMat, shared) {
   return body;
 }
 
-// Use the rest position before morphing, so the stripes turn with the sleeve.
-// The existing two material groups and nine instance colours stay batched.
-function dressSkier(material, isSki, night) {
-  const jacket = material.name==='NPC_Jacket';
-  material.customProgramCacheKey = () => jacket ? 'npc-shell' : 'npc-gear';
-  material.onBeforeCompile = shader => {
-    shader.uniforms.uNpcNight=night;
-    shader.uniforms.uSki={value:isSki ? 1 : 0};
-    shader.vertexShader='varying vec3 npcRest;\n'+shader.vertexShader.replace(
-      '#include <begin_vertex>', '#include <begin_vertex>\nnpcRest=position;'
-    );
-    const panels = jacket ? `
-      float arm=abs(mix(npcRest.z-.08,npcRest.x-.165,uSki));
-      float y=npcRest.y+.14*arm;
-      float aa=max(.002,fwidth(y));
-      float contrast=smoothstep(1.284-aa,1.284+aa,y);
-      float stripe=1.-smoothstep(.014-aa,.014+aa,abs(y-1.25));
-      float hem=1.-smoothstep(.82-aa,.82+aa,npcRest.y);
-      vec3 navy=vec3(.015,.044,.096);
-      diffuseColor.rgb=mix(diffuseColor.rgb,navy,.81*max(contrast,hem));
-      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.94,1.),stripe*.91);
-    ` : `
-      float h=npcRest.y;
-      float x=abs(mix(npcRest.x-.116,npcRest.x-.19,uSki));
-      float aa=max(.002,fwidth(x));
-      if(h>1.45 && diffuseColor.g>.76){
-        float band=1.-smoothstep(.013-aa,.013+aa,abs(x-.062));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.074,.18),band);
-      } else if(h>1.45 && diffuseColor.b>.39){
-        diffuseColor.rgb=mix(vec3(.016,.06,.17),vec3(.13,.8,1.),smoothstep(1.50,1.56,h));
-      } else if(h>.9 && h<1.24 && diffuseColor.g>.086){
-        float side=abs(mix(npcRest.z-.024,npcRest.x-.139,uSki));
-        float v=h-side*.55;
-        float width=max(.003,fwidth(v));
-        float tape=1.-smoothstep(.016-width,.016+width,abs(v-1.040));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.87,.91),tape);
-      }
-    `;
-    shader.fragmentShader='uniform float uNpcNight; uniform float uSki; varying vec3 npcRest;\n'+
-      shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n'+panels)
-        .replace('#include <opaque_fragment>',
-          'outgoingLight += diffuseColor.rgb*(.038+.116*uNpcNight);\n#include <opaque_fragment>');
-  };
-}
-
 export class NpcSkiersSystem {
-  constructor(scene, world, modelSlots = null, imprints = null, light, air) {
+  constructor(scene, world, modelSlots = null, imprints = null, light, air, player=null) {
     this.imprints=imprints;
     this.world = world;
     this.modelSlots = modelSlots;
@@ -198,7 +143,7 @@ export class NpcSkiersSystem {
     this.directorAcc = 0;
     this.elapsed = 0;
 
-    // 共享 9 色雪服材质（无论占位或 GLB `NPC_Jacket` 均复用此 9 份材质，保持极低 Draw Calls）
+    // 占位模型也沿用同一套衣服主色。
     const jacketMats = JACKET_COLORS.map((hex) => new THREE.MeshStandardMaterial({
       name: 'NPC_Jacket',
       color: hex,
@@ -267,7 +212,7 @@ export class NpcSkiersSystem {
     const baseTables = this.featuredTables.length ? this.featuredTables : [...this.trailTables.values()];
     for (let i = 0; i < NPC_COUNT; i++) {
       const style = STYLE_PROFILES[i % STYLE_PROFILES.length];
-      const isSki = style.boardPref === 'snowboard' ? false : i % 2 === 1;
+      const isSki = style.boardPref !== 'snowboard' && (i + Math.floor(i/4)) % 2 === 1;
       const jacketHex = JACKET_COLORS[i % JACKET_COLORS.length];
       const jacketMat = jacketMats[i % jacketMats.length];
 
@@ -291,7 +236,7 @@ export class NpcSkiersSystem {
       const speed = style.minSpd + rnd() * (style.maxSpd - style.minSpd);
 
       this.agents.push({
-        id: i,
+        id: i, look: wardrobeFor(i), close: false, skierMatrix: new THREE.Matrix4(),
         style,
         isSki,
         jacketHex,
@@ -320,7 +265,7 @@ export class NpcSkiersSystem {
       });
     }
 
-    // 按板型（单板/双板）× 材质图元（本体 + NPC_Jacket）拆分为 4 个 InstancedMesh，调用 setColorAt 实现 9 色雪服合批（40 名雪友仅 4 Draw Calls！）
+    // 两种滑行姿态各自合批，换色和背包由实例属性控制。
     if (hasGlbNpc) {
       const colorTmp = new THREE.Color();
       const buildTypeBatch = (isSkiType, parts) => {
@@ -337,8 +282,8 @@ export class NpcSkiersSystem {
             mat.color?.setHex(0xffffff);
           }
           const isJacket = mat.name === 'NPC_Jacket';
-          dressSkier(mat,isSkiType,this.night);
           const inst = new THREE.InstancedMesh(part.geometry, mat, list.length);
+          if (posedParts) dressCrowd(inst,list,this.night);
           inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           inst.castShadow = true;
           inst.receiveShadow = true;
@@ -359,6 +304,7 @@ export class NpcSkiersSystem {
       buildTypeBatch(true, modelSlots.npcSkiParts);
     }
 
+    this.proximity = hasGlbNpc ? nearSkiers(this,player,modelSlots.rigSpec) : null;
     scene.add(this.group);
     this.update(0.016, null);
   }
@@ -369,6 +315,7 @@ export class NpcSkiersSystem {
   }
 
   resetEffects() {
+    this.proximity?.reset();
     this.wake.reset();
     for (const ag of this.agents) {
       this.imprints?.detach(ag.id);
@@ -681,18 +628,20 @@ export class NpcSkiersSystem {
       }
     }
 
-    // 批量回写 4 个 InstancedMesh 矩阵（40 名 Blender 精模单/双板雪友全程仅 4 Draw Calls！）
+    // 先更新远景批次，出图时依当前相机切换至近景骨架。
     if (this.useInstancedGlb) {
       const dummy = this._dummy;
       for (const batch of this.instancedBatches) {
         for (let k=0; k<batch.list.length; k++) {
           const ag=batch.list[k], c=ag.contact;
-          dummy.position.copy(c.center).addScaledVector(c.normal,c.lift);
+          dummy.scale.setScalar(ag.look.height);
+          dummy.position.copy(c.center).addScaledVector(c.normal,c.lift*ag.look.height);
           dummy.position.y+=ag.hop;
           const roll = ag.isSki && batch.animated ? 0 : c.roll;
           this._bank.setFromEuler(this._bankAngles.set(ag.pitch,0,roll));
           dummy.quaternion.copy(c.ground).multiply(this._bank);
           dummy.updateMatrix();
+          ag.skierMatrix.copy(dummy.matrix);
           if (batch.animated) blendNpcPose(this.pose.morphTargetInfluences,ag.lean,ag.tuck,ag.hop/.42);
           for (const inst of batch.meshes) {
             inst.setMatrixAt(k,dummy.matrix);

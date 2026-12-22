@@ -172,7 +172,7 @@ export function createKitLight(light, sky) {
   };
 }
 
-export function finishKit(rig, light) {
+export function finishKit(rig, light, wardrobe=null) {
   const mesh = rig.skinnedMesh;
   if (!light || !mesh.geometry.attributes._kit) return;
   const material = mesh.material = mesh.material.clone();
@@ -180,7 +180,7 @@ export function finishKit(rig, light) {
   material.roughness = .74;
   material.metalness = 0;
   material.vertexColors = true;
-  material.customProgramCacheKey = () => 'alpine-material-1';
+  material.customProgramCacheKey = () => wardrobe ? 'alpine-wardrobe-1' : 'alpine-material-1';
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, light.uniforms, { uLensBlue: { value: Number(rig.isSki) } });
     shader.vertexShader = 'attribute vec4 _kit;\n' + varyings + shader.vertexShader
@@ -194,5 +194,6 @@ export function finishKit(rig, light) {
         #include <metalnessmap_fragment>
         metalnessFactor = vFinish.y*.58;`)
       .replace('#include <opaque_fragment>', reflected);
+    wardrobe?.paint(shader);
   };
 }

@@ -23,7 +23,7 @@
 | `landmark-chalet.glb` | 大顶子山 1200M 顶门小木屋 | 高 `6.8 m`（宽 `14 m`），自带露台/长椅/插板架 | 130.0 KB |
 | `landmark-lodge.glb` | 奥体中心雪具大厅主建筑 | 高 `9.5 m`（宽 `26 m`），落位山脚奥体中心主广场 | 184.1 KB |
 | `distant-mountains.glb` | 18km 360° 真实外围群山环 | 世界原点绝对坐标挂载（勿缩放/归零），无缝对接核心区 | 618.0 KB |
-| `npc-snowboard.glb` | V0.9 单板自由滑行 AI 雪友（824 面） | 身高 `1.72 m`，2 图元 InstancedMesh + `NPC_Jacket` 9 色 `setColorAt` | 26.8 KB |
-| `npc-ski.glb` | V0.9 双板自由滑行 AI 雪友（948 面） | 身高 `1.72 m`，2 图元 InstancedMesh + `NPC_Jacket` 9 色 `setColorAt` | 32.9 KB |
+| `npc-snowboard.glb` | 远景单板雪友（2192 面） | 低模衣片和靴板共享蒙皮，5 个混合姿态，15 套配色 | 92 KB |
+| `npc-ski.glb` | 远景双板雪友（2536 面） | 双杖跟随手套，5 个混合姿态，15 套配色 | 105 KB |
 | `landmark-nanlou-monument.glb` | V0.9 南楼山 1404.8M 石碑与木栈道（1,920 面） | 宽 `9.6 m` × 高 `4.2 m`，按 `y - 0.4 m` 埋深落位南楼山顶峰 | 123.7 KB |
 | `prop-floodlight.glb` | V0.9 星光夜场四头高杆照明灯塔（580 面） | 高 `11 m`，79 座 InstancedMesh + `Floodlight_Lamp` 夜场自发光 | 39.7 KB |

@@ -115,7 +115,10 @@ def jacket(s):
         s.cord(tie,.0046,s.strap,torso)
         s.cord(tie[-2:],.0064,s.metal,torso)
         s.ball(tie[2],(.01,.012,.01),s.navy,torso,8,4)
+    previous=s.part
+    s.part=9
     hood(s,cut)
+    s.part=previous
 
 def hood(s,cut):
     # A doubled-over empty hood. A deep fold and a raised binding follow the
