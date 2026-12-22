@@ -3,7 +3,8 @@ import * as THREE from '../vendor/three.module.min.js';
 // Each strip quad is independent. Wrapping the buffer, lifting off or rewinding
 // must never draw a long connector back to the previous track.
 export class TrailRibbon {
-  constructor(scene, contact, world, capacity = 720) {
+  constructor(scene, contact, world, capacity = 720, imprints=null) {
+    this.imprints=imprints;
     this.contact = contact;
     this.height = world.snowHeight || world.getHeight;
     this.capacity = capacity;
@@ -24,7 +25,7 @@ export class TrailRibbon {
     this.material = new THREE.ShaderMaterial({
       uniforms: {
         trough: {value:new THREE.Color()}, ridge: {value:new THREE.Color()},
-        distanceNow:{value:0}, fadeRange:{value:70},
+        gain:{value:1}, distanceNow:{value:0}, fadeRange:{value:70},
       },
       vertexShader: `
         attribute vec4 track;
@@ -36,7 +37,7 @@ export class TrailRibbon {
       fragmentShader: `
         varying vec4 vTrack;
         uniform vec3 trough, ridge;
-        uniform float distanceNow, fadeRange;
+        uniform float gain, distanceNow, fadeRange;
         void main(){
           float fade = 1.-smoothstep(0.55*fadeRange,fadeRange,distanceNow-vTrack.y);
           float powder = vTrack.w;
@@ -48,7 +49,7 @@ export class TrailRibbon {
           float groomed = .38*valley+.57*edge+.95*rim;
           float loose = .71*valley+.11*edge+.53*rim;
           float a = mix(groomed,loose,powder)*vTrack.z*fade;
-          gl_FragColor = vec4(mix(trough,ridge,rim), a*(.88+noise*3.));
+          gl_FragColor = vec4(mix(trough,ridge,rim), a*gain*(.88+noise*3.));
           #include <colorspace_fragment>
         }`,
       transparent:true, depthWrite:false, side:THREE.DoubleSide,
@@ -70,6 +71,7 @@ export class TrailRibbon {
   }
 
   clear() {
+    this.imprints?.clear();
     this.count = this.cursor = this.distance = 0;
     this.link = false;
     this.geometry.setDrawRange(0,0);
@@ -110,12 +112,15 @@ export class TrailRibbon {
       this.board = phys.boardType;
       this.material.uniforms.fadeRange.value = ski ? 46 : 80;
     }
+    this.material.uniforms.gain.value=this.imprints?.target ? .47 : 1;
     if (!phys.grounded || phys.crashTimer>0 || Math.abs(c.spin)>.76) {
       this.link = false;
+      this.imprints?.detach(-1);
       return;
     }
     const d = c.center.distanceTo(this.lastPos);
     if (d>8) this.clear();
+    this.imprints?.player(phys,c);
     if (this.link && d<0.19) return;
     this.distance += Math.min(d, 2);
     this.material.uniforms.distanceNow.value = this.distance;

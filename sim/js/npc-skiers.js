@@ -188,7 +188,8 @@ function dressSkier(material, isSki, night) {
 }
 
 export class NpcSkiersSystem {
-  constructor(scene, world, modelSlots = null) {
+  constructor(scene, world, modelSlots = null, imprints = null) {
+    this.imprints=imprints;
     this.world = world;
     this.modelSlots = modelSlots;
     this.group = new THREE.Group();
@@ -370,6 +371,7 @@ export class NpcSkiersSystem {
   resetEffects() {
     this.wake.reset();
     for (const ag of this.agents) {
+      this.imprints?.detach(ag.id);
       ag.contact.reset();
       ag.emit=ag.hop=ag.landing=0;
     }
@@ -655,6 +657,7 @@ export class NpcSkiersSystem {
         rider.boardType=ag.isSki ? 'ski' : 'snowboard';
         rider.speed=ag.speed;
         c.update(rider,this.world,safeDt,this.useInstancedGlb);
+        this.imprints?.skier(ag,fresh||!wasNear,px,pz);
         this.wake.follow(ag,safeDt);
       } else {
         // Only one height sample for distant silhouettes.

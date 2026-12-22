@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { RiderRigController } from './rider-rig.js';
 
 import { SnowContact } from './snow-contact.js';
-import { contactShade, finishGear } from './rider-finish.js';
+import { finishGear } from './rider-finish.js';
 export { TrailRibbon } from './snow-tracks.js';
 export { SnowSprayParticles } from './snow-spray.js';
 
@@ -17,9 +17,6 @@ export class RiderVisuals {
 
     this.contact = new SnowContact();
     this.night = { value: 0 };
-    this.blobShadow = contactShade();
-    scene.add(this.blobShadow);
-
     this.customSnowboardGroup = new THREE.Group();
     this.customSkiGroup = new THREE.Group();
     this.snowboardRig = null;
@@ -205,12 +202,6 @@ export class RiderVisuals {
       }
       this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.15,c.fall);
     }
-
-    const shadow = this.blobShadow;
-    shadow.position.copy(c.center).addScaledVector(c.normal,0.012);
-    shadow.quaternion.copy(c.ground);
-    shadow.scale.set((this.currentBoard==='ski' ? .96 : .72)+c.air*.25, 1, 2.35+c.air*.1);
-    shadow.material.uniforms.opacity.value = .46 / (1+2.4*c.air);
   }
 }
 

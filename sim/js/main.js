@@ -1,3 +1,5 @@
+import { snapShadowTarget } from './mountain-light.js';
+import { SnowImprints } from './snow-imprints.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { loadBeidahuWorld, loadCyclesTerrainTextures, buildBeidahuSceneObjects } from './terrain.js';
 import { SkiPhysics } from './physics.js';
@@ -256,10 +258,8 @@ async function init() {
 
   function updateSunFollow(px, py, pz) {
     const texel = (SHADOW_EXTENT * 2) / SHADOW_MAP_SIZE;
-    const sx = Math.round(px / texel) * texel;
-    const sz = Math.round(pz / texel) * texel;
-    sunLight.target.position.set(sx, py, sz);
-    sunLight.position.set(sx + SUN_DIR.x * 165, py + SUN_DIR.y * 165, sz + SUN_DIR.z * 165);
+    const target=snapShadowTarget(sunLight.target.position,px,py,pz,SUN_DIR,texel);
+    sunLight.position.copy(target).addScaledVector(SUN_DIR,165);
     sunLight.target.updateMatrixWorld();
   }
 
@@ -274,7 +274,7 @@ async function init() {
   const reqIdx = reqQuality ? QUALITY_TIERS.findIndex((q) => q.id === reqQuality) : -1;
   qualityIdx = reqIdx >= 0 ? reqIdx : isTouchDevice ? 2 : 0;
   let state = 'sandbox'; // sandbox | swoop | playing | switcher | fullmap | passport | photo | finished
-  let sceneAnim = null;
+  let sceneAnim = null, imprints = null;
 
   function syncShadowActive() {
     const allow = QUALITY_TIERS[qualityIdx].shadows && state !== 'sandbox';
@@ -289,6 +289,7 @@ async function init() {
     atmosphere.syncFogDensity();
     atmosphere.floodlights?.air.setDetail(q.shadows);
     syncShadowActive();
+    imprints?.setQuality(q.terrainSegs);
     ui.sbQualityBtn.textContent = `画质: ${q.label}`;
     ui.btnQuality.textContent = q.label;
     if (sceneAnim?.setTerrainQuality) {
@@ -328,7 +329,13 @@ async function init() {
 
   const riderVis = new RiderVisuals(scene, modelSlots);
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
-  const ribbon = new TrailRibbon(scene, riderVis.contact, world);
+  imprints=new SnowImprints(sceneAnim.snow,initQ.terrainSegs);
+  const ribbon = new TrailRibbon(scene, riderVis.contact, world,720,imprints);
+  function renderScene(){
+    sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
+    imprints.draw(renderer,phys.pos);
+    renderer.render(scene,camera);
+  }
   const spray = new SnowSprayParticles(scene, riderVis.contact, floodlights);
   const camRig = new DualCameraRig(camera);
   const audio = new ProceduralSkiAudio();
@@ -337,7 +344,7 @@ async function init() {
 
   atmosphere.attachFloodlights(floodlights);
   floodlights.air.setDetail(initQ.shadows);
-  const npcSkiers = new NpcSkiersSystem(scene, world, modelSlots);
+  const npcSkiers = new NpcSkiersSystem(scene, world, modelSlots,imprints);
 
   let passportToastTimer = null;
   function syncPassportButtons() {
@@ -377,7 +384,7 @@ async function init() {
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
     spray.syncPool();
     if (state === 'photo') updatePhotoModeMeta();
-    renderer.render(scene, camera);
+    renderScene();
     return p.id;
   }
   function cycleAtmosphere() {
@@ -387,7 +394,7 @@ async function init() {
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
     spray.syncPool();
     if (state === 'photo') updatePhotoModeMeta();
-    renderer.render(scene, camera);
+    renderScene();
     return p.id;
   }
   syncAtmosphereButtons();
@@ -442,7 +449,7 @@ async function init() {
     if (ui.arTrailLayer) ui.arTrailLayer.hidden = true;
     if (ui.photoModeBar) ui.photoModeBar.hidden = false;
     updatePhotoModeMeta();
-    renderer.render(scene, camera);
+    renderScene();
   }
   function exitPhotoMode() {
     if (state !== 'photo') return;
@@ -1183,7 +1190,7 @@ async function init() {
         updateArTrailMarkers(0.016, true);
         updateHud();
         minimap.drawMini(phys, ghost);
-        renderer.render(scene, camera);
+        renderScene();
       }
       return true;
     },
@@ -1203,7 +1210,7 @@ async function init() {
         sceneAnim.updateAnimated(0.016, 1.2, false);
         updateHud();
         minimap.drawMini(phys, ghost);
-        renderer.render(scene, camera);
+        renderScene();
       }
       return true;
     },
@@ -1211,7 +1218,7 @@ async function init() {
       switcherTab = tab === 'trails' ? 'trails' : 'lifts';
       if (state === 'inspect') state = 'playing';
       openSwitcher();
-      renderer.render(scene, camera);
+      renderScene();
       return state === 'switcher';
     },
     inspectLiftExit: (exitId = 'lift-exit-G') => {
@@ -1236,7 +1243,7 @@ async function init() {
         updateHud();
         updateArTrailMarkers();
         minimap.drawMini(phys, ghost);
-        renderer.render(scene, camera);
+        renderScene();
       }
       return true;
     },
@@ -1290,7 +1297,7 @@ async function init() {
     },
     closeSwitcher: () => {
       closeSwitcher();
-      renderer.render(scene, camera);
+      renderScene();
       return state === 'playing';
     },
     setQuality: async (id) => {
@@ -1299,7 +1306,7 @@ async function init() {
       applyQuality(idx);
       const q = QUALITY_TIERS[qualityIdx];
       if (sceneAnim?.setTerrainQuality) await sceneAnim.setTerrainQuality(q.terrainSegs, q.texRes);
-      renderer.render(scene, camera);
+      renderScene();
       return QUALITY_TIERS[qualityIdx].id;
     },
     setMinimalHud: (flag) => {
@@ -1315,7 +1322,7 @@ async function init() {
       const p = camRig.setPreset(id);
       if (ui.btnCamDist) ui.btnCamDist.textContent = `📷 机位: ${p.label}`;
       camRig.snap(phys);
-      renderer.render(scene, camera);
+      renderScene();
       return p.id;
     },
     inspectRidge: () => {
@@ -1337,14 +1344,14 @@ async function init() {
       updateHud();
       updateArTrailMarkers();
       minimap.drawMini(phys, ghost);
-      renderer.render(scene, camera);
+      renderScene();
       return true;
     },
     openSandbox: (selectId = 'd14-qingyun') => {
       selectedDropId = selectId;
       enterSandbox();
       sandbox.updateCamera(0.016);
-      renderer.render(scene, camera);
+      renderScene();
       return true;
     },
     inspectDrop: (dropId, distM = 80, opts = {}) => {
@@ -1399,6 +1406,7 @@ async function init() {
           : { left: s >= Math.floor(carveSteps * 0.25), right: false, up: false, down: false, jump: false, grab: false };
         phys.step(1 / 60, stepIn);
         riderVis.update(phys, world, 1 / 60);
+        imprints.advance(1/60);
         ribbon.update(phys);
         spray.update(1 / 60, phys, 1.0);
       }
@@ -1414,7 +1422,7 @@ async function init() {
       updateHud();
       minimap.drawMini(phys, ghost);
       if (freezeFrame) state = 'inspect';
-      renderer.render(scene, camera);
+      renderScene();
       return true;
     },
   };
@@ -1933,6 +1941,7 @@ async function init() {
       riderVis.update(phys, world, rawDt);
       updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
       floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
+      imprints.advance(rawDt);
       ribbon.update(phys);
       spray.update(rawDt, phys, QUALITY_TIERS[qualityIdx].particleScale);
       ghost.update(rawDt, phys, phys.runDistanceM);
@@ -1958,7 +1967,7 @@ async function init() {
     atmosphere.sky.update(rawDt);
     floodlights.air.update(rawDt);
     sceneAnim.updateAnimated(rawDt, elapsedAnim, true);
-    renderer.render(scene, camera);
+    renderScene();
   }
 
   requestAnimationFrame(frame);

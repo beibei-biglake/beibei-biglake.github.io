@@ -1,10 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 
-/**
- * V0.2 全 6 条核心招牌道高精度压雪道面（2.5m 细分 + 压雪机面条雪法线）
- * 与全线高辨识度雪道防护拦网（B-Net + 岔口精准开口 + V 型分流网 + D9 黑道警示门）
- */
-
+// Metre-scale pistes, boundary nets and junction markers.
 function resampleDense(points, stepM = 2.6) {
   if (!points || points.length < 2) return [];
   const out = [points[0]];
@@ -31,233 +27,145 @@ function resampleDense(points, stepM = 2.6) {
   return out;
 }
 
-function createCorduroyTextures() {
-  const size = 512;
-  const dCanvas = document.createElement('canvas');
-  dCanvas.width = size;
-  dCanvas.height = size;
-  const dctx = dCanvas.getContext('2d');
-  dctx.fillStyle = '#ffffff';
-  dctx.fillRect(0, 0, size, size);
-
-  // Keep wear patches periodic at the texture seams. Bake them once on the CPU.
-  const tau = Math.PI * 2;
-  const wear = (u, v) => .67 + .21*Math.cos(tau*(u*2+v)) + .12*Math.sin(tau*(u-3*v));
-  const imgDiff = dctx.createImageData(size, size);
-  const dd = imgDiff.data;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const fx = x / size;
-      const fy = y / size;
-      const rib = Math.sin(fx * tau * 20) * wear(fx, fy);
-      const broad = Math.sin(fx * Math.PI * 2 * 2) * 0.10;
-      const chopped = Math.sin(tau*(fx*6+fy*3)) * Math.cos(tau*(fx*4-fy*5)) * 0.18;
-      const shade = Math.max(0, Math.min(1, 0.66 + rib * 0.14 + broad + chopped));
-      const r = Math.round(234 + shade * 21);
-      const g = Math.round(241 + shade * 14);
-      const b = Math.round(248 + shade * 7);
-      const idx = (y * size + x) * 4;
-      dd[idx] = r; dd[idx + 1] = g; dd[idx + 2] = b; dd[idx + 3] = 255;
+// A sparse grid serves the two shoulder samples per section. A windrow
+// fades before intersecting another ski run, including unmeshed routes.
+export function makeOpeningMask(trails) {
+  const step=64;
+  const key=(x,z)=>x*65536+z;
+  const grid=new Map();
+  for (const route of trails) {
+    const margin=route.halfWidth+9;
+    for(let i=1;i<route.points.length;i++){
+      const [x,,z]=route.points[i-1], [x2,,z2]=route.points[i];
+      const dx=x2-x, dz=z2-z, inv=1/Math.max(.0001,dx*dx+dz*dz);
+      const seg={x,z,dx,dz,inv,route};
+      for(let a=Math.floor((Math.min(x,x2)-margin)/step);a<=Math.floor((Math.max(x,x2)+margin)/step);a++){
+        for(let b=Math.floor((Math.min(z,z2)-margin)/step);b<=Math.floor((Math.max(z,z2)+margin)/step);b++){
+          const k=key(a,b);
+          if(!grid.has(k))grid.set(k,[]);
+          grid.get(k).push(seg);
+        }
+      }
     }
   }
-  dctx.putImageData(imgDiff, 0, 0);
-
-  let s = 918273;
-  const rnd = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
-  // 叠加自然交错的白天雪友刻滑弧线，打破完美人造网格感
-  dctx.lineCap = 'round';
-  for (let t = 0; t < 28; t++) {
-    const sx0 = rnd() * size;
-    const ctrlShift = (rnd() - 0.5) * 90;
-    dctx.strokeStyle = t % 2 === 0 ? 'rgba(182, 206, 230, 0.22)' : 'rgba(255, 255, 255, 0.42)';
-    dctx.lineWidth = 1.6 + rnd() * 2.8;
-    dctx.beginPath();
-    dctx.moveTo(sx0, 0);
-    dctx.bezierCurveTo(sx0 + ctrlShift, size * 0.33, sx0 - ctrlShift, size * 0.66, sx0 + (rnd() - 0.5) * 45, size);
-    dctx.stroke();
-  }
-  for (let i = 0; i < 6400; i++) {
-    dctx.fillStyle = rnd() > 0.42 ? 'rgba(255,255,255,0.52)' : 'rgba(196,216,236,0.18)';
-    dctx.fillRect(rnd() * size, rnd() * size, 2, 2);
-  }
-
-  const nCanvas = document.createElement('canvas');
-  nCanvas.width = size;
-  nCanvas.height = size;
-  const nctx = nCanvas.getContext('2d');
-  const imgData = nctx.createImageData(size, size);
-  const data = imgData.data;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const u = x/size, v = y/size;
-      const groove = Math.cos(u * tau * 20) * .21 * wear(u,v);
-      const choppedX = Math.cos(tau*(u*7+v*5)) * .105;
-      const choppedY = Math.sin(tau*(v*6-u*4)) * .10;
-      const nx = Math.max(-0.45, Math.min(0.45, groove + choppedX));
-      const ny = choppedY;
-      const nz = Math.sqrt(Math.max(0.5, 1 - nx * nx - ny * ny));
-      const idx = (y * size + x) * 4;
-      data[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-      data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      data[idx + 3] = 255;
+  return (x,z,own)=>{
+    const cell=grid.get(key(Math.floor(x/step),Math.floor(z/step)));
+    let clear=9;
+    if(cell)for(const seg of cell){
+      if(seg.route===own)continue;
+      const a=x-seg.x,b=z-seg.z;
+      const t=Math.max(0,Math.min(1,(a*seg.dx+b*seg.dz)*seg.inv));
+      clear=Math.min(clear,Math.sqrt((a-t*seg.dx)**2+(b-t*seg.dz)**2)-seg.route.halfWidth);
+      if(clear<2)return 0;
     }
-  }
-  nctx.putImageData(imgData, 0, 0);
-
-  const diffTex = new THREE.CanvasTexture(dCanvas);
-  diffTex.wrapS = diffTex.wrapT = THREE.RepeatWrapping;
-  diffTex.colorSpace = THREE.SRGBColorSpace;
-  diffTex.anisotropy = 16;
-
-  const normTex = new THREE.CanvasTexture(nCanvas);
-  normTex.wrapS = normTex.wrapT = THREE.RepeatWrapping;
-  normTex.anisotropy = 16;
-
-  return { diffTex, normTex };
+    return THREE.MathUtils.smoothstep(clear,2,9);
+  };
 }
 
-/**
- * 构建全部 6 条核心招牌道 + 主要交汇支道的高精度压雪道面（合并为 1 个 Draw Call！）
- */
-export function buildHighResTrailMeshes(scene, world, mountainLight) {
-  const { diffTex, normTex } = createCorduroyTextures();
-  const group = new THREE.Group();
+const shoulder=[-3.7,-2.25,-1.32,-.58,.08,.72,1.55,2.42,3.2];
+const smooth=THREE.MathUtils.smoothstep;
+function windrow(out,mask,s,side) {
+  const t=s+side*54;
+  const crest=.41+.54*Math.sin(.255*t)+.24*Math.sin(.86*t+1.1);
+  const amplitude=mask*(.48+.187*Math.sin(.328*t)+.106*Math.sin(.85*t+.6)+.043*Math.cos(2.3*t));
+  const width=1.2+.26*Math.cos(.426*t);
+  const lobe=(out-crest)/width;
+  const secondary=(out+1.16+.24*Math.cos(t*1.1))/.83;
+  return amplitude*(Math.exp(-lobe*lobe)+.32*Math.exp(-secondary*secondary))
+      *smooth(out,-3.7,-1.55)*(1-smooth(out,1.44,3.2)) - .67*smooth(out,1.59,3.2);
+}
 
-  const trailMat = new THREE.MeshStandardMaterial({
-    map: diffTex,
-    normalMap: normTex,
-    normalScale: new THREE.Vector2(0.26, 0.29),
-    vertexColors: true,
-    roughness: 0.62,
-    metalness: 0.01,
-    polygonOffset: true,
-    // A large slope bias occludes decals on the snow in the low chase camera.
-    polygonOffsetFactor: -0.6,
-    polygonOffsetUnits: -3,
+// Reserve vertices for the pushed-up powder and reuse the exact triangles
+// in snowHeightSampler. The board still rides the centre's 28cm snow layer.
+export function buildPisteGeometry(world) {
+  const opening=makeOpeningMask(world.trails);
+  const runs=world.trails.filter(t=>t.isFeatured||t.isBranch).map(tr=>{
+    const dense=resampleDense(tr.points,tr.isFeatured?2.6:4.25);
+    const side=shoulder.map(v=>tr.halfWidth+v);
+    const inner=side[0];
+    const core=Math.ceil(inner/4.25);
+    const offsets=[...side.map(x=>-x).reverse()];
+    for(let j=1-core;j<core;j++)offsets.push(j*inner/core);
+    offsets.push(...side);
+    return {tr,dense,offsets};
+  }).filter(t=>t.dense.length>=2);
+  const total=runs.reduce((n,t)=>n+t.dense.length*t.offsets.length,0);
+  const quads=runs.reduce((n,t)=>n+(t.dense.length-1)*(t.offsets.length-1),0);
+  const pos=new Float32Array(total*3), normal=new Float32Array(total*3);
+  const uv=new Float32Array(total*2), course=new Float32Array(total*3);
+  const color=new Uint8Array(total*3), index=new Uint32Array(quads*6);
+  const tmpN=new THREE.Vector3();
+  let k=0, write=0;
+  for(const {tr,dense,offsets} of runs) {
+    let dist=0;
+    const hw=tr.halfWidth, cols=offsets.length;
+    const tint=tr.difficulty==='advanced' ? [.939,.967,1] : tr.difficulty==='easy' ? [.995,1,.988] : [1,.995,.983];
+    const d0=tr.points[0][0]*.125+tr.points[0][2]*.27;
+    for(let i=0;i<dense.length;i++){
+      const p=dense[i],prev=dense[Math.max(0,i-1)],next=dense[Math.min(dense.length-1,i+1)];
+      if(i)dist+=Math.hypot(p[0]-prev[0],p[2]-prev[2]);
+      let dx=next[0]-prev[0],dz=next[2]-prev[2];
+      const l=Math.hypot(dx,dz)||1;
+      dx/=l; dz/=l;
+      const rx=-dz, rz=dx;
+      const endFade=smooth(dist,4,17)*smooth((dense.length-i-1)*(tr.isFeatured?2.6:4.25),4,17);
+      const left=opening(p[0]-rx*hw,p[2]-rz*hw,tr)*endFade;
+      const right=opening(p[0]+rx*hw,p[2]+rz*hw,tr)*endFade;
+      for(let j=0;j<cols;j++,k++){
+        const cross=offsets[j], out=Math.abs(cross)-hw, sign=cross<0?-1:1;
+        const wx=p[0]+rx*cross, wz=p[2]+rz*cross;
+        const mask=sign<0?left:right;
+        const uncut=smooth(out,-3.7,-.55)*mask;
+        const s=dist+d0;
+        let y=world.getHeight(wx,wz)+.28;
+        world.getNormal(wx,wz,tmpN);
+        if(out>-3.7){
+          y+=windrow(out,mask,s,sign);
+          const across=sign*(windrow(out+.33,mask,s,sign)-windrow(out-.33,mask,s,sign))/.66;
+          const along=(windrow(out,mask,s+1,sign)-windrow(out,mask,s-1,sign))*.5;
+          tmpN.x-=tmpN.y*(rx*across+dx*along);
+          tmpN.z-=tmpN.y*(rz*across+dz*along);
+          tmpN.normalize();
+        }
+        pos[k*3]=wx; pos[k*3+1]=y; pos[k*3+2]=wz;
+        tmpN.toArray(normal,k*3);
+        uv[k*2]=cross; uv[k*2+1]=s;
+        course[k*3]=rx; course[k*3+1]=rz; course[k*3+2]=uncut;
+        const ice=mask*smooth(out,-4.9,.34);
+        color[k*3]=Math.round(255*tint[0]*(1-.104*ice));
+        color[k*3+1]=Math.round(255*tint[1]*(1-.047*ice));
+        color[k*3+2]=Math.round(255*tint[2]);
+        if(i+1<dense.length&&j+1<cols){
+          index[write++]=k; index[write++]=k+1; index[write++]=k+cols;
+          index[write++]=k+1; index[write++]=k+cols+1; index[write++]=k+cols;
+        }
+      }
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  geo.setAttribute('normal',new THREE.BufferAttribute(normal,3));
+  geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+  geo.setAttribute('course',new THREE.BufferAttribute(course,3));
+  geo.setAttribute('color',new THREE.BufferAttribute(color,3,true));
+  geo.setIndex(new THREE.BufferAttribute(index,1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+export function buildHighResTrailMeshes(scene,world,mountainLight,snow) {
+  const mat=new THREE.MeshStandardMaterial({
+    vertexColors:true, roughness:.71,
+    polygonOffset:true, polygonOffsetFactor:-.6, polygonOffsetUnits:-3,
   });
-
-  // 注入视角相关雪晶微闪烁（Snow Micro-Sparkle）+ 全道宽近中景细腻面条雪延伸（杜绝远距摩尔纹）
-  trailMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorldPos;')
-      .replace(
-        '#include <worldpos_vertex>',
-        '#include <worldpos_vertex>\nvSnowWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;'
-      );
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vSnowWorldPos;')
-      .replace(
-        '#include <normal_fragment_maps>',
-        `
-        #include <normal_fragment_maps>
-        float camDistNorm = length(cameraPosition - vSnowWorldPos);
-        float cordFade = 1.0 - smoothstep(11.0, 53.0, camDistNorm);
-        normal = normalize(mix(nonPerturbedNormal, normal, cordFade));
-        `
-      )
-      .replace(
-        '#include <dithering_fragment>',
-        `
-        float camDistSp = camDistNorm;
-        vec3 sViewDir = normalize(cameraPosition - vSnowWorldPos);
-        vec2 cell = floor(vSnowWorldPos.xz * 78.0);
-        float rnd1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-        float rnd2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
-        vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.52, 1.0, (rnd2 - 0.5) * 0.52));
-        vec3 sunDir = uSunVector;
-        float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 96.0);
-        float distFade = 1.0 - smoothstep(5.0, 34.0, camDistSp);
-        gl_FragColor.rgb += vec3(1.0, 0.99, 0.97) * glint * distFade * 0.14 * smoothstep(.1,.7,gl_FragColor.b);
-        #include <dithering_fragment>
-        `
-      );
+  mat.onBeforeCompile=shader=>{
+    snow.patch(shader,true);
     mountainLight.patch(shader,'vSnowWorldPos','piste');
   };
-
-  const targetTrails = world.trails.filter((t) => t.isFeatured || t.isBranch);
-  const allPos = [], allNorm = [], allUv = [], allCol = [], allIdx = [];
-  let vertBase = 0;
-
-  const tmpN = new THREE.Vector3();
-  const CROSS_SEGS = 12;
-
-  for (const tr of targetTrails) {
-    const dense = resampleDense(tr.points, tr.isFeatured ? 2.8 : 5.5);
-    if (dense.length < 2) continue;
-
-    let cumDist = 0;
-    const hw = tr.halfWidth;
-    const fullHalf = hw + 3.2;
-
-    for (let i = 0; i < dense.length; i++) {
-      const p = dense[i];
-      if (i > 0) cumDist += Math.hypot(p[0] - dense[i - 1][0], p[2] - dense[i - 1][2]);
-      const prev = dense[Math.max(0, i - 1)];
-      const next = dense[Math.min(dense.length - 1, i + 1)];
-      let dx = next[0] - prev[0], dz = next[2] - prev[2];
-      const dLen = Math.hypot(dx, dz) || 1;
-      dx /= dLen; dz /= dLen;
-      const rx = -dz, rz = dx;
-
-      for (let c = 0; c <= CROSS_SEGS; c++) {
-        const u = c / CROSS_SEGS;
-        const s = u * 2 - 1;
-        const absS = Math.abs(s);
-        const offset = s * fullHalf;
-        const wx = p[0] + rx * offset;
-        const wz = p[2] + rz * offset;
-        let wy = world.getHeight(wx, wz);
-
-        if (absS < 0.84) wy += 0.28;
-        else if (absS < 0.96) wy += 0.28 + Math.sin(((absS - 0.84) / 0.12) * Math.PI) * 0.24;
-        else wy -= 0.35;
-
-        world.getNormal(wx, wz, tmpN);
-        allPos.push(wx, wy, wz);
-        allNorm.push(tmpN.x, tmpN.y, tmpN.z);
-        allUv.push(u * (hw / 1.18), cumDist / 14);
-
-        let r = 1.0, g = 1.0, b = 1.0;
-        if (absS > 0.78) {
-          const edgeT = Math.min(1, (absS - 0.78) / 0.22);
-          r = 1.0 - edgeT * 0.16;
-          g = 1.0 - edgeT * 0.08;
-          b = 1.0 - edgeT * 0.01;
-        } else if (tr.difficulty === 'advanced') {
-          r = 0.93; g = 0.96; b = 1.0;
-        } else if (tr.difficulty === 'easy') {
-          r = 0.99; g = 1.0; b = 0.98;
-        } else {
-          r = 1.0; g = 0.992; b = 0.978;
-        }
-        allCol.push(r, g, b);
-      }
-    }
-
-    const cols = CROSS_SEGS + 1;
-    for (let i = 0; i < dense.length - 1; i++) {
-      for (let c = 0; c < CROSS_SEGS; c++) {
-        const a = vertBase + i * cols + c;
-        const b = a + 1;
-        const d = a + cols;
-        const e = d + 1;
-        allIdx.push(a, b, d, b, e, d);
-      }
-    }
-    vertBase += dense.length * cols;
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(allPos, 3));
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(allNorm, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(allUv, 2));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(allCol, 3));
-  geo.setIndex(allIdx);
-  geo.computeBoundingSphere();
-
-  const mesh = new THREE.Mesh(geo, trailMat);
-  mesh.receiveShadow = true;
+  mat.customProgramCacheKey=()=>'beidahu-groomed-v3';
+  const group=new THREE.Group();
+  const mesh=new THREE.Mesh(buildPisteGeometry(world),mat);
+  mesh.receiveShadow=true;
   group.add(mesh);
   scene.add(group);
   return group;

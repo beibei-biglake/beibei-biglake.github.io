@@ -136,3 +136,17 @@ export function createMountainLight() {
     },
   };
 }
+
+// Snap the shadow camera *perpendicular* to the light. Rounding world X/Z
+// alone lets every shadow slide a fraction of a texel as altitude changes.
+const right=new THREE.Vector3(),up=new THREE.Vector3();
+export function snapShadowTarget(dst,x,y,z,dir,texel){
+  right.set(dir.z,0,-dir.x);
+  if(right.lengthSq()<1e-8)right.set(1,0,0);
+  right.normalize();
+  up.crossVectors(dir,right).normalize();
+  dst.set(x,y,z);
+  const u=right.dot(dst),v=up.dot(dst);
+  return dst.addScaledVector(right,Math.round(u/texel)*texel-u)
+    .addScaledVector(up,Math.round(v/texel)*texel-v);
+}

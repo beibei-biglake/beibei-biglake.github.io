@@ -87,28 +87,3 @@ export function finishGear(rig, night) {
       `);
   };
 }
-
-export function contactShade() {
-  const plane = new THREE.PlaneGeometry(1,1);
-  plane.rotateX(-Math.PI/2);
-  const mat = new THREE.ShaderMaterial({
-    transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2,
-    uniforms:{opacity:{value:0}},
-    vertexShader:`
-      varying vec2 coord;
-      void main(){
-        coord=uv*2.-1.;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
-      }`,
-    fragmentShader:`
-      uniform float opacity;
-      varying vec2 coord;
-      void main(){
-        float f=1.-smoothstep(.05,1.,dot(coord,coord));
-        gl_FragColor=vec4(.045,.105,.19,f*f*opacity);
-      }`,
-  });
-  const mesh = new THREE.Mesh(plane,mat);
-  mesh.renderOrder=2;
-  return mesh;
-}

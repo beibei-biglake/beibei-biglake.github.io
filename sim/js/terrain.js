@@ -1,3 +1,4 @@
+import { createSnowSurface } from './snow-surface.js';
 import { createWinterForest } from './winter-forest.js';
 import { createMountainLight } from './mountain-light.js';
 import { snowHeightSampler } from './snow-contact.js';
@@ -241,21 +242,7 @@ export function buildBeidahuSceneObjects(
   fallbackNormTex.colorSpace = THREE.NoColorSpace;
   fallbackNormTex.anisotropy = 4;
 
-  // 近景道外细雪微纹（按世界坐标平铺，解决近处地面清晰度）
-  const snowCanvas = document.createElement('canvas');
-  snowCanvas.width = 128; snowCanvas.height = 128;
-  const sctx = snowCanvas.getContext('2d');
-  sctx.fillStyle = '#f2f7fd';
-  sctx.fillRect(0, 0, 128, 128);
-  let seed = 4242;
-  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  for (let i = 0; i < 1800; i++) {
-    sctx.fillStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.42)' : 'rgba(155,190,224,0.22)';
-    sctx.fillRect(rnd() * 128, rnd() * 128, 2, 2);
-  }
-  const offPisteTex = new THREE.CanvasTexture(snowCanvas);
-  offPisteTex.colorSpace = THREE.SRGBColorSpace;
-  offPisteTex.wrapS = offPisteTex.wrapT = THREE.RepeatWrapping;
+  const snow=createSnowSurface(modelSlots?.turnMap);
 
   const fallbackWhiteTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   fallbackWhiteTex.needsUpdate = true;
@@ -267,7 +254,6 @@ export function buildBeidahuSceneObjects(
   const terrainUniforms = {
     uCyclesLightmap: { value: initialCycles?.lightmapTex || fallbackCyclesTex },
     uAlbedoDetail: { value: initialCycles?.albedoTex || fallbackWhiteTex },
-    uDetailSnowMap: { value: offPisteTex },
     uUseCyclesTex: { value: initialCycles?.albedoTex ? 1.0 : 0.0 },
     uCyclesMix: { value: initialCycles?.lightmapTex ? 0.40 : 0.0 },
   };
@@ -284,7 +270,6 @@ export function buildBeidahuSceneObjects(
   terrainMat.onBeforeCompile = (shader) => {
     shader.uniforms.uCyclesLightmap = terrainUniforms.uCyclesLightmap;
     shader.uniforms.uAlbedoDetail = terrainUniforms.uAlbedoDetail;
-    shader.uniforms.uDetailSnowMap = terrainUniforms.uDetailSnowMap;
     shader.uniforms.uUseCyclesTex = terrainUniforms.uUseCyclesTex;
     shader.uniforms.uCyclesMix = terrainUniforms.uCyclesMix;
 
@@ -308,7 +293,6 @@ export function buildBeidahuSceneObjects(
         `#include <common>
         uniform sampler2D uCyclesLightmap;
         uniform sampler2D uAlbedoDetail;
-        uniform sampler2D uDetailSnowMap;
         uniform float uUseCyclesTex;
         uniform float uCyclesMix;
         varying vec3 vTerrainWorldPos;
@@ -318,10 +302,7 @@ export function buildBeidahuSceneObjects(
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
-        // 1. 近景道外压雪/粉雪细纹（世界坐标平铺），避免近距离糊斑
-        vec3 nearDetail = texture2D(uDetailSnowMap, vTerrainWorldPos.xz * 0.085).rgb;
-        vec3 nearSnowCol = diffuseColor.rgb * mix(vec3(1.0), nearDetail * 1.05, 0.55);
-
+        vec3 nearSnowCol=diffuseColor.rgb;
         if (uUseCyclesTex > 0.5) {
           // 2. 4K/2K 林海+71条雪道+32°裸岩底色，经统一晴冬曲线提亮为明快雾凇蓝白
           vec3 rawAlbedo = texture2D(uAlbedoDetail, vTerrainWorldUv).rgb;
@@ -353,9 +334,10 @@ export function buildBeidahuSceneObjects(
           diffuseColor.rgb *= mix(vec3(1.0), cycCoolBounce * cycGain, cycBorderFade);
         }`
       );
+    snow.patch(shader);
     mountainLight.patch(shader,'vTerrainWorldPos','terrain');
   };
-  terrainMat.customProgramCacheKey = () => 'beidahu-cycles-terrain-v07';
+  terrainMat.customProgramCacheKey = () => 'beidahu-cycles-terrain-v08';
 
   // 高速内联采样构建 8×8 均匀分块地形（0 T-Junction 裂缝，支持实时按画质档重切 128/64/48/32 细分）
   const CHUNKS = 8;
@@ -642,13 +624,12 @@ export function buildBeidahuSceneObjects(
     }
   }
 
-  // 2. 全部 6 条核心招牌道高精度压雪道面
-  onProgress(68, '铺设 6 条招牌道 2.5m 高精度压雪道面...');
-  const piste = buildHighResTrailMeshes(scene, world, mountainLight);
+  onProgress(68,'雕刻雪道边缘与压雪纹理…');
+  const piste=buildHighResTrailMeshes(scene,world,mountainLight,snow);
   world.snowHeight = snowHeightSampler(world, piste.children[0].geometry, () => chunkSpan/currentTerrainSegs);
 
   // 3. 全线橙红防护拦网 B-Net + 岔口开口 + V 型分流网 + D9 黑道警示门
-  onProgress(76, '架设全 6 条招牌道防护拦网与岔口分流网...');
+  onProgress(76, '沿主道架设防护拦网与岔口分流网…');
   const netSystem = buildSafetyNetting(scene, world);
   world.queryNearbyNets = netSystem.queryNearbyNets;
   world.netSegments = netSystem.netSegments || [];
@@ -1177,7 +1158,7 @@ export function buildBeidahuSceneObjects(
   scene.add(signpostGroup);
 
   return {
-    mountainLight, forest,
+    mountainLight, forest, snow,
     setTerrainQuality,
     getTerrainStats: () => ({
       segsPerChunk: currentTerrainSegs,

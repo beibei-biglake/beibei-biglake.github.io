@@ -1,3 +1,4 @@
+import { loadTurnMap } from './snow-surface.js';
 import { loadForestTextures } from './forest-crowns.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -145,6 +146,7 @@ function prepareDistantMountainsScene(root) {
 
 export async function loadOptionalModelSlots(basePath = './models') {
   const textures=loadForestTextures();
+  const turns=loadTurnMap(basePath);
   let manifest = {};
   let rigSpec = null;
   try {
@@ -188,7 +190,7 @@ export async function loadOptionalModelSlots(basePath = './models') {
   const loadedNames = keys.filter((k) => Boolean(raw[k])).map((k) => manifest[k]);
 
   return {
-    loadedNames, forestTextures:await textures,
+    loadedNames, forestTextures:await textures, turnMap:await turns,
     rigSpec,
     riderSnowboard: raw.riderSnowboard ? prepareRiggedRiderScene(raw.riderSnowboard, 1.72) : null,
     riderSki: raw.riderSki ? prepareRiggedRiderScene(raw.riderSki, 1.72) : null,
