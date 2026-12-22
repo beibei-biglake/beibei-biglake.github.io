@@ -1,12 +1,9 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { formatTrailInfo } from './trail-format.js';
 
-/**
- * V0.3 全山 3D 可旋转缩微沙盘选点模式：
- * - 默认朝向严格对齐北大湖官方全山雪道图（左南楼山 1404.8m、中峰 1211m、右大顶子山 1200m & M索、前景四大山脚）
- * - 支持鼠标 360° 旋转/滚轮缩放、手机单指旋转/双指捏合，限制俯角 [16°, 72°] 防穿地
- * - 3D 发光雪道光带 + 12 个可点击脉冲空降点 + 平滑俯冲切入起滑视角
- */
+import {frameMap,spreadLabels,mapBounds,missionPath} from './map-layout.js';
+
+const clampPitch=v=>THREE.MathUtils.clamp(v,.28,1.24);
 
 const DIFF_HEX = {
   easy: 0x22c55e,
@@ -36,15 +33,14 @@ export class MountainSandbox {
 
     // 官图朝向轨道参数：站在山脚北侧 (-Z) 朝南 (+Z) 仰望全山，左=+X(南楼山)，右=-X(大顶子山/M索)
     this.target = new THREE.Vector3(380, 760, 260);
-    this.azimuth = 0.04;   // 0 弧度：相机在 -Z 朝向 +Z
-    this.pitch = 0.56;     // ~32° 俯角
-    this.distance = 4050;  // 完整收入南楼山至 M 索全景
+    this.reset();
 
     this.selectedPinId = 'd14-qingyun';
     this.highlightedTrailIds = new Set(['d14-qingyun']);
 
     this.ribbonGroup = new THREE.Group();
     this.ribbonMap = new Map();
+    this.missions=new Map((world.manifest.missions||[]).map(m=>[m.id,missionPath(world,m)]));
     this._build3DTrailRibbons();
     scene.add(this.ribbonGroup);
 
@@ -53,147 +49,215 @@ export class MountainSandbox {
     this._bindPointerControls();
   }
 
-  _makeRibbonGeo(points, halfW, yLift) {
-    const pos = [];
-    const idx = [];
-    for (let i = 0; i < points.length; i++) {
-      const p = points[i];
-      const prev = points[Math.max(0, i - 1)];
-      const next = points[Math.min(points.length - 1, i + 1)];
-      let dx = next[0] - prev[0], dz = next[2] - prev[2];
-      const len = Math.hypot(dx, dz) || 1;
-      dx /= len; dz /= len;
-      const rx = -dz * halfW, rz = dx * halfW;
-      pos.push(p[0] - rx, p[1] + yLift, p[2] - rz, p[0] + rx, p[1] + yLift, p[2] + rz);
-      if (i < points.length - 1) {
-        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-        idx.push(a, c, b, b, c, d);
-      }
+  _makeRibbonGeo(points,halfW,yLift) {
+    const pos=[],idx=[],track=[],guides=[];
+    let distance=0;
+    for(let i=0;i<points.length;i++){
+      const p=points[i],a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)];
+      const dx=b[0]-a[0],dz=b[2]-a[2],len=Math.hypot(dx,dz)||1;
+      const u=-dz*halfW/len,v=dx*halfW/len;
+      distance+=Math.hypot(p[0]-a[0],p[2]-a[2]);
+      pos.push(p[0]-u,p[1]+yLift,p[2]-v,p[0]+u,p[1]+yLift,p[2]+v);
+      track.push(-1,distance,1,distance);
+      for(let j=0;j<2;j++)guides.push(dx/len,dz/len);
+      if(i>0)idx.push(2*i-2,2*i,2*i-1,2*i-1,2*i,2*i+1);
     }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    geo.setAttribute('uv',new THREE.Float32BufferAttribute(track,2));
+    geo.setAttribute('guide',new THREE.Float32BufferAttribute(guides,2));
     geo.setIndex(idx);
     return geo;
   }
 
   _build3DTrailRibbons() {
-    for (const tr of this.world.trails) {
-      if (!tr.isFeatured && !tr.isBranch) continue;
-      if (tr.points.length < 2) continue;
-      const col = tr.isPark ? DIFF_HEX.park : DIFF_HEX[tr.difficulty] || 0x38bdf8;
-      if (tr.isFeatured) {
-        const mat = new THREE.MeshBasicMaterial({
-          color: col,
-          transparent: true,
-          opacity: 0.78,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        this.ribbonGroup.add(new THREE.Mesh(this._makeRibbonGeo(tr.points, 12, 8.5), mat));
-        const matHi = new THREE.MeshBasicMaterial({
-          color: 0xfde047,
-          transparent: true,
-          opacity: 0,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        this.ribbonGroup.add(new THREE.Mesh(this._makeRibbonGeo(tr.points, 18, 12.5), matHi));
-        this.ribbonMap.set(tr.id, { base: mat, hi: matHi, baseCol: col });
-      } else {
-        const pts = tr.points.map((p) => new THREE.Vector3(p[0], p[1] + 6, p[2]));
-        const mat = new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.42 });
-        this.ribbonGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat));
+    this.flow={value:0};
+    this.resolution={value:new THREE.Vector2(1,1)};
+    const picks=this.world.trails.filter(t=>t.isFeatured||t.isBranch);
+    const powder=this.world.manifest.powderZone;
+    if(powder){
+      const {radiusX,radiusZ,yaw,center}=powder;
+      const s=Math.sin(yaw),c=Math.cos(yaw);
+      const points=Array.from({length:57},(_,i)=>{
+        const a=i*Math.PI/28,u=radiusX*Math.cos(a),v=radiusZ*Math.sin(a);
+        const x=center[0]+u*c+v*s,z=center[2]-u*s+v*c;
+        return [x,this.world.getHeight(x,z),z];
+      });
+      picks.push({id:powder.id,points,isFeatured:true,difficulty:'powder'});
+    }
+    for(const [id,m] of this.missions)picks.push({id,points:m.points,isFeatured:true});
+    for(const tr of picks) {
+      if(tr.points.length<2)continue;
+      const col=tr.isPark?DIFF_HEX.park:DIFF_HEX[tr.difficulty]||0x73cfff;
+      if(!tr.isFeatured){
+        const pts=tr.points.map(p=>new THREE.Vector3(p[0],p[1]+6,p[2]));
+        const mat=new THREE.LineBasicMaterial({color:col,transparent:true,opacity:.263});
+        this.ribbonGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),mat));
+        continue;
       }
+      const base=new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:.41,side:THREE.DoubleSide,depthWrite:false});
+      const route=new THREE.Mesh(this._makeRibbonGeo(tr.points,10,8.5),base);
+      const marker=new THREE.ShaderMaterial({
+        side:THREE.DoubleSide,transparent:true,depthWrite:false,depthTest:false,forceSinglePass:true,
+        uniforms:{seconds:this.flow,screenSize:this.resolution},
+        vertexShader:`
+          attribute vec2 guide;
+          uniform vec2 screenSize;
+          varying vec2 path;
+          void main(){
+            path=uv;
+            vec4 a=projectionMatrix*modelViewMatrix*vec4(position,1.);
+            vec4 b=projectionMatrix*modelViewMatrix*vec4(position.x+guide.x,position.y,position.z+guide.y,1.);
+            vec2 dir=normalize((b.xy/b.w-a.xy/a.w)*screenSize);
+            float width=clamp(screenSize.x*.0083,5.5,10.5);
+            a.xy-=vec2(-dir.y,dir.x)*uv.x*a.w*width/screenSize;
+            gl_Position=a;
+          }
+        `,
+        fragmentShader:`
+          varying vec2 path;
+          uniform float seconds;
+          void main(){
+            float edge=abs(path.x);
+            float w=min(fwidth(edge),.29);
+            float stripe=fract((path.y-72.*seconds+edge*22.)/202.);
+            vec3 accent=mix(vec3(1.,.13,.025),vec3(1.,.424,.075),.5+.5*sin(path.y*.0036-seconds*1.2));
+            accent=mix(accent,vec3(1.),1.-smoothstep(.048,.104,abs(stripe-.5)));
+            vec3 tint=mix(accent,vec3(.015,.041,.076),smoothstep(.641-w,.717+w,edge));
+            gl_FragColor=vec4(tint,1.-smoothstep(.978-w,1.,edge));
+            #include <colorspace_fragment>
+          }
+        `,
+      });
+      const hi=new THREE.Mesh(this._makeRibbonGeo(tr.points,0,5.4),marker);
+      hi.renderOrder=10;
+      this.ribbonGroup.add(route,hi);
+      this.ribbonMap.set(tr.id,{route,hi,points:tr.points});
     }
   }
 
-  _buildDomPins() {
-    this.pinsLayer.innerHTML = '';
-    const { manifest, featuredTrails } = this.world;
-
-    // 1. 山峰标注（深蓝底白字）
-    for (const pk of manifest.peaks || []) {
-      const el = document.createElement('div');
-      el.className = 'sb-label sb-label--peak';
-      el.textContent = `▲ ${pk.name}`;
-      this.pinsLayer.appendChild(el);
-      this.pinItems.push({ el, pos: new THREE.Vector3(pk.x, pk.y + 85, pk.z), kind: 'peak' });
+  _buildDomPins(){
+    this.pinsLayer.replaceChildren();
+    const {manifest,featuredTrails}=this.world;
+    const add=(kind,id,position,text,description,tone='',meta=null)=>{
+      const fixed=kind==='place';
+      const wrap=document.createElement('div');
+      wrap.className='sb-marker';
+      const stem=document.createElement('i');
+      const el=document.createElement(fixed?'span':'button');
+      const dot=document.createElement('i');
+      const tag=document.createElement('b');
+      const title=document.createElement('span');
+      tag.textContent=text;title.textContent=description;
+      el.className='sb-pin sb-pin--'+tone;
+      if(!fixed){
+        el.type='button';el.dataset.id=id;
+        el.title=description;
+        el.setAttribute('aria-label',kind==='lift'?text+' '+description:meta.title);
+        el.addEventListener('click',e=>{
+          e.stopPropagation();
+          if(kind==='lift')this.selectLift(id);
+          else this.selectDropPoint(id);
+        });
+        el.append(dot);
+      }
+      el.append(tag,title);
+      stem.className='sb-stem';
+      wrap.append(stem,el);
+      this.pinsLayer.append(wrap);
+      this.pinItems.push({id,el,stem,wrap,kind,meta,title,text,pos:new THREE.Vector3(...position),
+        order:this.pinItems.length});
+    };
+    for(const exit of this.world.liftExits){
+      add('lift',exit.id,[exit.stationX,exit.stationY+9,exit.stationZ],exit.liftCode,
+        exit.title.split('·').at(-1).trim(),'lift');
     }
-
-    // 2. 四大山脚落点（灰蓝锚点）
-    for (const b of manifest.baseAreas || []) {
-      const el = document.createElement('div');
-      el.className = 'sb-label sb-label--base';
-      el.textContent = `📍 ${b.name}`;
-      this.pinsLayer.appendChild(el);
-      this.pinItems.push({ el, pos: new THREE.Vector3(b.x, b.y + 42, b.z), kind: 'base' });
-    }
-
-    // 3. 可点击空降点（全部统一采用「编号-道名」格式，如 D14-青云大道 / E14-星光大道 / C1-阳光大道）
-    for (const tr of featuredTrails) {
-      const p0 = tr.points[0];
-      const info = formatTrailInfo(tr, false);
-      const el = document.createElement('button');
-      el.type = 'button';
-      const tone = tr.isPark ? 'park' : tr.difficulty;
-      el.className = `sb-pin sb-pin--${tone}`;
-      el.dataset.id = tr.id;
-      el.innerHTML = `<span class="sb-pin__dot"></span><span>${info.display}</span>`;
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.selectDropPoint(tr.id);
-      });
-      this.pinsLayer.appendChild(el);
-      this.pinItems.push({
-        id: tr.id,
-        el,
-        pos: new THREE.Vector3(p0[0], p0[1] + 32, p0[2]),
-        kind: 'drop',
-        meta: {
-          id: tr.id,
-          kind: tr.isPark ? 'park' : 'trail',
-          title: info.display,
-          difficulty: tr.isPark ? 'park' : tr.difficulty,
-          lengthM: tr.lengthM,
-          verticalDrop: tr.verticalDrop,
-          startLift: tr.startLift,
-          targetBase: tr.targetBase,
-          tagline: tr.tagline,
-        },
+    for(const tr of featuredTrails){
+      const info=formatTrailInfo(tr);
+      const p=tr.points[0];
+      add('drop',tr.id,[p[0],p[1]+4,p[2]],tr.isPark?'公园':info.code,info.name,info.diffKey,{
+        id:tr.id,title:info.display,kind:tr.isPark?'park':'trail',difficulty:info.diffKey,
+        lengthM:tr.lengthM,verticalDrop:tr.verticalDrop,startLift:tr.startLift,
+        targetBase:tr.targetBase,tagline:tr.tagline,
       });
     }
-
-    // 树林粉雪区空降点
-    if (manifest.powderZone) {
-      const pz = manifest.powderZone;
-      const el = document.createElement('button');
-      el.type = 'button';
-      el.className = 'sb-pin sb-pin--powder';
-      el.dataset.id = pz.id;
-      el.innerHTML = `<span class="sb-pin__dot"></span><span>🌲 树林粉雪</span>`;
-      el.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.selectDropPoint(pz.id);
-      });
-      this.pinsLayer.appendChild(el);
-      this.pinItems.push({
-        id: pz.id,
-        el,
-        pos: new THREE.Vector3(pz.start[0], pz.start[1] + 38, pz.start[2]),
-        kind: 'drop',
-        meta: {
-          id: pz.id,
-          kind: 'powder',
-          title: pz.name,
-          difficulty: 'powder',
-          lengthM: 420,
-          verticalDrop: 185,
-          startLift: 'G索顶门小木屋后侧',
-          targetBase: '自然汇回 D14 / D9 中段',
-          tagline: '干粉雪雾凇林间穿行：深雪强阻尼、2.5×厚白雪浪，贴树疾掠触发穿林加分！',
-        },
-      });
+    const pz=manifest.powderZone;
+    if(pz)add('drop',pz.id,pz.start,'粉雪','大顶子山','powder',{
+      id:pz.id,kind:'powder',difficulty:'powder',title:'大顶子山粉雪区',
+      lengthM:420,verticalDrop:185,startLift:'G 索顶门小木屋后侧',
+      targetBase:'接回 D14 或 D9 中段',tagline:'雾凇林间的深粉雪，近树穿行可加分。',
+    });
+    for(const base of manifest.baseAreas){
+      add('place',base.id,[base.x,base.y+15,base.z],base.name.split(' ')[1],'','base');
     }
+    this.bounds=mapBounds(this.world);
+    this.stage=document.getElementById('sb-map-stage');
+    this.mode='lifts';
+    this.liftId=this.world.liftExits[0]?.id;
+    this.reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    this.layoutObserver=new ResizeObserver(()=>{this.dirty=true});
+    this.layoutObserver.observe(this.stage);
+  }
+
+  _placeLabels(rect,width,height){
+    const tmp=new THREE.Vector3(),markers=[];
+    const compact=rect.width<578;
+    const tiny=rect.width<382||rect.height<344;
+    const dense=rect.width<808||rect.height<411;
+    const lift=this.mode==='lifts',mission=this.mode==='missions';
+    for(const item of this.pinItems){
+      const {kind,id}=item;
+      const active=lift?id===this.liftId:id===this.selectedPinId;
+      if(kind==='place'?(dense||mission):
+        kind==='lift'?!lift:lift||(mission&&!this.highlightedTrailIds.has(id)))continue;
+      const path=mission?this.missions.get(this.missionId):null;
+      if(path&&id===path.to)tmp.fromArray(path.junction);else tmp.copy(item.pos);
+      tmp.project(this.camera);
+      if(tmp.z>1||tmp.z< -1)continue;
+      const fixed=kind==='place';
+      const full=!fixed&&(active||mission||(lift&&!dense))&&!tiny;
+      const w=fixed?Math.ceil(item.text.length*12+16):
+        (compact?44:52)+(full?item.title.textContent.length*(compact?12:13)+9:0);
+      const h=fixed?21:compact?29:32;
+      markers.push({item,w,h,full,active,priority:fixed?0:active?4:2,order:item.order,
+        ax:(.5+.5*tmp.x)*width,ay:(.5-.5*tmp.y)*height});
+    }
+    const avoid=[];
+    for(const route of this.ribbonMap.values()){
+      if(!route.hi.visible)continue;
+      let x=-Infinity,y=-Infinity;
+      for(const p of route.points){
+        tmp.fromArray(p).project(this.camera);
+        const u=(.5+.5*tmp.x)*width,v=(.5-.5*tmp.y)*height;
+        if((x-u)**2+(y-v)**2<36)continue;
+        x=u;y=v;
+        avoid.push({x,y});
+      }
+    }
+    const boxes=spreadLabels(markers,rect,avoid);
+    const placed=new Set();
+    for(const {item,x,y,w,h,active,ax,ay,full} of boxes){
+      const {wrap,stem,el,title}=item;
+      placed.add(item);
+      wrap.hidden=false;
+      title.hidden=!full;
+      wrap.classList.toggle('is-selected',active);
+      if(item.kind!=='place'){
+        el.disabled=mission;
+        el.setAttribute('aria-pressed',String(active));
+      }
+      const length=Math.hypot(y-ay,x-ax);
+      const a=Math.atan2(y-ay,x-ax);
+      stem.style.cssText='left:'+ax+'px;top:'+ay+'px;width:'+length+'px;transform:rotate('+a+'rad)';
+      el.style.cssText='left:'+Math.round(x-w*.5)+'px;top:'+Math.round(y-h*.5)+'px;width:'+w+'px;height:'+h+'px';
+    }
+    for(const item of this.pinItems)if(!placed.has(item))item.wrap.hidden=true;
+  }
+
+  setMode(mode,liftId){
+    this.mode=mode;
+    if(liftId)this.liftId=liftId;
+    this.dirty=true;
   }
 
   getDropMeta(id) {
@@ -201,13 +265,9 @@ export class MountainSandbox {
   }
 
   selectDropPoint(id, highlightIds = null) {
+    this.missionId=null;
     this.selectedPinId = id;
     this.highlightedTrailIds = new Set(highlightIds || [id]);
-    for (const item of this.pinItems) {
-      if (item.kind === 'drop') {
-        item.el.classList.toggle('is-selected', item.id === id);
-      }
-    }
     this._updateRibbonHighlights();
     const meta = this.getDropMeta(id);
     if (meta && this.onSelectPin) this.onSelectPin(meta);
@@ -215,21 +275,29 @@ export class MountainSandbox {
 
   highlightMission(mission) {
     this.selectedPinId = mission.startTrailId;
-    this.highlightedTrailIds = new Set(mission.highlightTrailIds || [mission.startTrailId]);
-    for (const item of this.pinItems) {
-      if (item.kind === 'drop') {
-        item.el.classList.toggle('is-selected', item.id === mission.startTrailId);
-      }
-    }
+    const path=this.missions.get(mission.id);
+    this.missionId=mission.id;
+    this.highlightedTrailIds=new Set([path.from,path.to]);
     this._updateRibbonHighlights();
   }
 
   _updateRibbonHighlights() {
-    for (const [id, mats] of this.ribbonMap.entries()) {
-      const isHi = this.highlightedTrailIds.has(id);
-      mats.base.opacity = isHi ? 1.0 : 0.42;
-      mats.hi.opacity = isHi ? 0.95 : 0;
+    this.dirty=true;
+    for(const [id,{route,hi}] of this.ribbonMap){
+      hi.visible=this.missionId?this.missionId===id:this.highlightedTrailIds.has(id);
+      route.visible=!hi.visible&&!this.missions.has(id);
     }
+  }
+
+  reset(){
+    this.azimuth=.121;
+    this.pitch=.692;
+    this.distance=4050;
+    this.dirty=true;
+  }
+
+  zoom(factor){
+    this.distance=THREE.MathUtils.clamp(this.distance*factor,1150,5400);
   }
 
   enter(defaultSelectId = null) {
@@ -237,10 +305,7 @@ export class MountainSandbox {
     this.swooping = false;
     this.ribbonGroup.visible = true;
     this.pinsLayer.hidden = false;
-    // 回到官图默认俯瞰朝向
-    this.azimuth = 0.04;
-    this.pitch = 0.56;
-    this.distance = 4050;
+    this.reset();
     this.selectDropPoint(defaultSelectId || this.selectedPinId);
     this.updateCamera(0.016);
   }
@@ -251,6 +316,7 @@ export class MountainSandbox {
   swoopTo(destPos, destLook, onComplete) {
     this.active = false;
     this.swooping = true;
+    if(this.reduced?.matches){this.exitImmediate();onComplete();return}
     this.swoopT = 0;
     this.swoopFromPos.copy(this.camera.position);
     this.swoopFromLook.copy(this.target);
@@ -261,6 +327,9 @@ export class MountainSandbox {
   }
 
   exitImmediate() {
+    this.camera.zoom=1;
+    this.camera.clearViewOffset();
+    this.offset=null;
     this.active = false;
     this.swooping = false;
     this.ribbonGroup.visible = false;
@@ -287,7 +356,7 @@ export class MountainSandbox {
       this.azimuth -= dx * 0.0055;
       this.pitch = Math.max(0.28, Math.min(1.24, this.pitch + dy * 0.0045));
     });
-    window.addEventListener('pointerup', () => { dragging = false; });
+    for(const name of ['pointerup','pointercancel','blur'])window.addEventListener(name,()=>{dragging=false});
 
     this.domEl.addEventListener(
       'wheel',
@@ -308,6 +377,7 @@ export class MountainSandbox {
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         );
+        dragging=false;
         if (pinchDist > 0) {
           this.distance = Math.max(1150, Math.min(5400, this.distance - (d - pinchDist) * 7));
         }
@@ -319,46 +389,45 @@ export class MountainSandbox {
   }
 
   updateCamera(dt) {
+    if(!this.reduced?.matches)this.flow.value+=dt;
+    const {camera}=this;
     if (this.swooping) {
-      this.swoopT = Math.min(1, this.swoopT + dt / 0.82);
-      const t = 1 - Math.pow(1 - this.swoopT, 3);
-      this.camera.position.lerpVectors(this.swoopFromPos, this.swoopToPos, t);
-      const look = new THREE.Vector3().lerpVectors(this.swoopFromLook, this.swoopToLook, t);
-      this.camera.lookAt(look);
-      if (this.swoopT >= 1) {
-        this.swooping = false;
-        this.ribbonGroup.visible = false;
-        if (this.swoopDoneCb) this.swoopDoneCb();
+      this.swoopT=Math.min(1,this.swoopT+dt/.93);
+      const t=1-Math.pow(1-this.swoopT,3);
+      camera.position.lerpVectors(this.swoopFromPos,this.swoopToPos,t);
+      const look=new THREE.Vector3().lerpVectors(this.swoopFromLook,this.swoopToLook,t);
+      camera.lookAt(look);
+      const offset=this.offset;
+      if(offset){
+        const fraction=1-THREE.MathUtils.smoothstep(t,0,.712);
+        camera.zoom=1+(offset.zoom-1)*fraction;
+        camera.setViewOffset(innerWidth,innerHeight,offset.dx*fraction,offset.dy*fraction,innerWidth,innerHeight);
+      }
+      const ground=this.world.getHeight(camera.position.x,camera.position.z);
+      camera.position.y=Math.max(camera.position.y,ground+1.38);
+      this.ribbonGroup.visible=t<.79;
+      if (this.swoopT>=1) {
+        this.exitImmediate();
+        this.swoopDoneCb?.();
       }
       return;
     }
-
-    if (!this.active) return;
-    // 官图朝向：azimuth=0 时相机在 target.z - distance (北侧) 望向南侧山体
-    const horiz = Math.cos(this.pitch) * this.distance;
-    const cx = this.target.x - Math.sin(this.azimuth) * horiz;
-    const cz = this.target.z - Math.cos(this.azimuth) * horiz;
-    const cy = Math.max(this.world.getHeight(cx, cz) + 90, this.target.y + Math.sin(this.pitch) * this.distance);
-
-    this.camera.position.set(cx, cy, cz);
-    this.camera.lookAt(this.target);
-    if (Math.abs(this.camera.fov - 50) > 0.2) {
-      this.camera.fov = 50;
-      this.camera.updateProjectionMatrix();
-    }
-
-    // 投影 3D 标签到屏幕像素坐标
-    const w = window.innerWidth, h = window.innerHeight;
-    const tmp = new THREE.Vector3();
-    for (const item of this.pinItems) {
-      tmp.copy(item.pos).project(this.camera);
-      const visible = tmp.z < 1 && tmp.x > -1.05 && tmp.x < 1.05 && tmp.y > -1.05 && tmp.y < 1.05;
-      item.el.style.display = visible ? '' : 'none';
-      if (visible) {
-        const sx = (tmp.x * 0.5 + 0.5) * w;
-        const sy = (-tmp.y * 0.5 + 0.5) * h;
-        item.el.style.transform = `translate(-50%, -50%) translate(${sx.toFixed(0)}px, ${sy.toFixed(0)}px)`;
-      }
-    }
+    if(!this.active)return;
+    const w=innerWidth,h=innerHeight;
+    const key=[this.distance,this.pitch,this.azimuth,w,h].join(':');
+    if(!this.dirty&&key===this.lastView)return;
+    this.lastView=key;this.dirty=false;
+    const rect=this.stage.getBoundingClientRect();
+    if(!rect.width||!rect.height){this.dirty=true;return}
+    this.resolution.value.set(w,h);
+    const pitch=clampPitch(this.pitch+(rect.width<578?.266:0));
+    const radius=4225,horiz=Math.cos(pitch)*radius;
+    const cx=this.target.x-Math.sin(this.azimuth)*horiz;
+    const cz=this.target.z-Math.cos(this.azimuth)*horiz;
+    const cy=Math.max(this.world.getHeight(cx,cz)+90,this.target.y+Math.sin(pitch)*radius);
+    camera.position.set(cx,cy,cz);
+    camera.lookAt(this.target);
+    this.offset=frameMap(camera,this.bounds,rect,w,h,this.distance);
+    this._placeLabels(rect,w,h);
   }
 }

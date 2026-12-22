@@ -293,7 +293,7 @@ async function init() {
     atmosphere.floodlights?.air.setDetail(q.shadows);
     syncShadowActive();
     imprints?.setQuality(q.terrainSegs);
-    ui.sbQualityBtn.textContent = `画质: ${q.label}`;
+    ui.sbQualityBtn.textContent = `画质 · ${q.label}`;
     ui.btnQuality.textContent = q.label;
     if (sceneAnim?.setTerrainQuality) {
       return sceneAnim.setTerrainQuality(q.terrainSegs, q.texRes);
@@ -365,7 +365,7 @@ async function init() {
   function syncPassportButtons() {
     const s = passport.getSummary();
     const txt = `🏅 护照 ${s.count}/${s.total}`;
-    if (ui.sbPassportBtn) ui.sbPassportBtn.textContent = txt;
+    if (ui.sbPassportBtn) ui.sbPassportBtn.textContent = `护照 ${s.count}/${s.total}`;
     if (ui.btnPassportFull) ui.btnPassportFull.textContent = txt;
     if (ui.passportProgressChip) ui.passportProgressChip.textContent = `🏅 已点亮 ${s.count} / ${s.total} 枚徽章`;
   }
@@ -387,7 +387,7 @@ async function init() {
     npcSkiers.setLight(cur.id);
     ribbon.setLight(cur.id);
     spray.setLight(cur.id);
-    if (ui.sbAtmoBtn) ui.sbAtmoBtn.textContent = cur.shortLabel;
+    if (ui.sbAtmoBtn) ui.sbAtmoBtn.textContent=cur.shortLabel.split(' ').at(-1);
     if (ui.btnAtmoQuick) ui.btnAtmoQuick.textContent = cur.shortLabel;
     if (ui.btnAtmoFull) ui.btnAtmoFull.textContent = cur.label;
     if (ui.btnPhotoAtmo) ui.btnPhotoAtmo.textContent = `${cur.shortLabel} · 切换 [T]`;
@@ -415,7 +415,7 @@ async function init() {
   function showWeather(){
     const weather=atmosphere.weather;
     for(const button of weatherButtons){
-      button.textContent='降雪 · '+weather.label;
+      button.textContent=button.closest('.sb-settings')?weather.label:'降雪 · '+weather.label;
       button.setAttribute('aria-label','当前'+weather.label+'，切换降雪强度');
     }
     if(state==='photo')updatePhotoModeMeta();
@@ -536,7 +536,7 @@ async function init() {
   function syncTouchUi() {
     const show = state === 'playing' && (touchMode === 'on' || (touchMode === 'auto' && isTouchDevice));
     ui.touchLayer.hidden = !show;
-    ui.sbTouchBtn.textContent = `📱 触控: ${touchMode === 'on' ? '开启' : touchMode === 'off' ? '关' : '自动'}`;
+    ui.sbTouchBtn.textContent = `触控 · ${touchMode === 'on' ? '开启' : touchMode === 'off' ? '关' : '自动'}`;
   }
 
   // 全山 3D 沙盘控制器
@@ -556,15 +556,62 @@ async function init() {
     const pb = ghost.loadPB(meta.id);
     if (pb) {
       ui.sbCardPb.hidden = false;
-      ui.sbCardPb.textContent = `👻 PB ${formatTimeTenths(pb.bestTime)}`;
+      ui.sbCardPb.textContent = `最佳 ${formatTimeTenths(pb.bestTime)}`;
     } else {
       ui.sbCardPb.hidden = true;
     }
 
     ui.sbQuickList.querySelectorAll('.sb-quick-chip').forEach((el) => {
       el.classList.toggle('is-active', el.dataset.id === meta.id);
+      el.setAttribute('aria-pressed',String(el.dataset.id===meta.id));
     });
   }
+
+  function missionHint(m){
+    return m.id==='mission-rime'?'D 索上站 → H6 岗梁道 → 接入 E14 星光大道回奥体':m.routeCue;
+  }
+  let mapMode='lifts';
+  function pickLift(id,scroll=false){
+    const exit=world.liftExits.find(e=>e.id===id);
+    if(!exit)return;
+    selectedLiftExitId=id;
+    for(const el of ui.sbLiftList.children){
+      const chosen=el.dataset.exitId===id;
+      el.classList.toggle('is-active',chosen);
+      el.setAttribute('aria-pressed',String(chosen));
+      if(chosen&&scroll)el.scrollIntoView({block:'nearest'});
+    }
+    sandbox.setMode('lifts',id);
+    sandbox.selectDropPoint(exit.primaryTrailId);
+  }
+  sandbox.selectLift=id=>pickLift(id,true);
+
+  function setMapMode(mode,scroll=true){
+    mapMode=mode;
+    for(const tab of document.querySelectorAll('#sandbox-tabs .sb-tab')){
+      const selected=tab.dataset.tab===mode;
+      tab.classList.toggle('is-active',selected);
+      tab.setAttribute('aria-pressed',String(selected));
+    }
+    ui.sbLiftsView.hidden=mode!=='lifts';
+    ui.sbFreeView.hidden=mode!=='free';
+    ui.sbMissionsView.hidden=mode!=='missions';
+    sandbox.setMode(mode);
+    if(mode==='missions'&&selectedMission)sandbox.highlightMission(selectedMission);
+    else if(mode==='lifts')pickLift(selectedLiftExitId,scroll);
+    else sandbox.selectDropPoint(selectedDropId);
+  }
+  for(const [id,factor] of [['map-plus',.785],['map-minus',1/.785]]){
+    $(id).addEventListener('click',()=>sandbox.zoom(factor));
+  }
+  $('map-home').addEventListener('click',()=>sandbox.reset());
+  const more=$('sb-more');
+  document.addEventListener('pointerdown',e=>{
+    if(more.open&&!more.contains(e.target))more.open=false;
+  });
+  window.addEventListener('keydown',e=>{
+    if(e.code==='Escape'&&more.open){more.open=false;e.preventDefault()}
+  },true);
 
   // 渲染沙盘三 Tab 列表（7 大索道出口 / 12 条统一编号-道名雪道 / 4 条认路任务）
   function buildSandboxLists() {
@@ -575,18 +622,13 @@ async function init() {
         card.type = 'button';
         card.className = `lift-exit-card${selectedLiftExitId === ex.id ? ' is-active' : ''}`;
         card.dataset.exitId = ex.id;
-        card.innerHTML = `
-          <div class="lift-exit-card__head">
-            <strong>🚡 ${ex.title}</strong>
-            <span class="lift-elev-badge">${ex.elevM}m</span>
-          </div>
-          <div class="lift-trail-chips">${ex.directTrails.map((t) => `<span class="lift-trail-chip">${t}</span>`).join('')}</div>
-        `;
-        card.addEventListener('click', () => {
-          selectedLiftExitId = ex.id;
-          ui.sbLiftList.querySelectorAll('.lift-exit-card').forEach((el) => el.classList.toggle('is-active', el.dataset.exitId === ex.id));
-          sandbox.selectDropPoint(ex.primaryTrailId);
-        });
+        const name=ex.title.split('·').at(-1).trim();
+        const routes=ex.directTrails.map(t=>t.startsWith('⚡')?'公园':t.startsWith('🌲')?'粉雪':t.split('-')[0]);
+        card.innerHTML=`<b>${ex.liftCode[0]}</b><strong>${name}</strong>
+          <small>${ex.elevM} m</small><span>${routes.join('　/　')}</span>`;
+        card.setAttribute('aria-label',ex.title+' '+ex.elevM+'米');
+        card.title=ex.directTrails.join(' · ');
+        card.addEventListener('click',()=>pickLift(ex.id));
         ui.sbLiftList.appendChild(card);
       }
     }
@@ -595,9 +637,9 @@ async function init() {
     const allDrops = [
       ...world.featuredTrails.map((t) => {
         const info = formatTrailInfo(t, false);
-        return { id: t.id, label: t.isPark ? '⚡公园' : info.display };
+        return { id: t.id, label: t.isPark ? '地形公园' : info.display };
       }),
-      { id: 'zone-powder', label: '🌲粉雪区' },
+      { id: 'zone-powder', label: '树林粉雪' },
     ];
     for (const d of allDrops) {
       const btn = document.createElement('button');
@@ -616,10 +658,12 @@ async function init() {
       card.className = `mission-card${selectedMission?.id === m.id ? ' is-active' : ''}`;
       card.innerHTML = `
         <div class="mission-card__top"><strong>${m.name}</strong><span>${m.stars}</span></div>
-        <p>${m.routeCue}</p>
+        <p>${missionHint(m)}</p>
       `;
+      card.setAttribute('aria-pressed',String(selectedMission?.id===m.id));
       card.addEventListener('click', () => {
         selectedMission = m;
+        for(const el of ui.sbMissionList.children)el.setAttribute('aria-pressed',String(el===card));
         ui.sbMissionList.querySelectorAll('.mission-card').forEach((c) => c.classList.remove('is-active'));
         card.classList.add('is-active');
         sandbox.highlightMission(m);
@@ -720,7 +764,7 @@ async function init() {
 
     if (mission) {
       ui.hudMissionCue.hidden = false;
-      ui.hudMissionCue.textContent = `🧭 任务「${mission.name}」：${mission.routeCue}`;
+      ui.hudMissionCue.textContent = `🧭 任务「${mission.name}」 · ${missionHint(mission)}`;
     } else {
       ui.hudMissionCue.hidden = true;
     }
@@ -761,6 +805,8 @@ async function init() {
     ui.touchLayer.hidden = true;
     ui.sandboxUi.hidden = false;
     sandbox.enter(selectedDropId);
+    setMapMode(mapMode);
+    sandbox.updateCamera(0);
   }
 
   // V0.85 极简清晰双模式选点看板（Tab 1: 索道出口出发 | Tab 2: 按难度分组的 编号-道名 雪道）
@@ -1030,7 +1076,7 @@ async function init() {
     resetContact();
     const lbl = next === 'snowboard' ? '🏂 单板' : '🎿 双板';
     ui.btnBoardToggle.textContent = lbl;
-    ui.sbBoardBtn.textContent = lbl;
+    ui.sbBoardBtn.textContent = next==='snowboard'?'单板':'双板';
   }
 
   function toggleCamera() {
@@ -1108,19 +1154,8 @@ async function init() {
   });
 
   // UI 按钮事件（沙盘三 Tab + 中途双 Tab）
-  document.querySelectorAll('#sandbox-tabs .sb-tab').forEach((tab) => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('#sandbox-tabs .sb-tab').forEach((t) => t.classList.toggle('is-active', t === tab));
-      const mode = tab.dataset.tab;
-      if (ui.sbLiftsView) ui.sbLiftsView.hidden = mode !== 'lifts';
-      ui.sbFreeView.hidden = mode !== 'free';
-      ui.sbMissionsView.hidden = mode !== 'missions';
-      if (mode === 'missions' && selectedMission) sandbox.highlightMission(selectedMission);
-      else if (mode === 'lifts') {
-        const ex = (world.liftExits || []).find((e) => e.id === selectedLiftExitId);
-        if (ex) sandbox.selectDropPoint(ex.primaryTrailId);
-      } else sandbox.selectDropPoint(selectedDropId);
-    });
+  document.querySelectorAll('#sandbox-tabs .sb-tab').forEach(tab=>{
+    tab.addEventListener('click',()=>setMapMode(tab.dataset.tab));
   });
 
   document.querySelectorAll('#sw-mode-tabs .sw-tab').forEach((tab) => {
@@ -1499,6 +1534,7 @@ async function init() {
     },
     openSandbox: (selectId = 'd14-qingyun') => {
       selectedDropId = selectId;
+      mapMode='free';
       enterSandbox();
       sandbox.updateCamera(0.016);
       renderScene();

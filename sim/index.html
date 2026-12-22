@@ -9,8 +9,32 @@
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./ride.css" />
   <link rel="stylesheet" href="./result.css" />
+  <link rel="stylesheet" href="./mountain.css" />
 </head>
 <body>
+  <svg class="symbol-sheet" width="0" height="0" aria-hidden="true"><defs>
+    <symbol id="ic-peak" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M0 20 8.2 5.5 10 8.8 6.3 15.5 8.3 15.5 15.6 2.8 24 17.9 16.9 11.8 15.8 13.5 14.3 11.2 9.4 20 6.4 20 7.1 18.8 4.3 18.8 3.6 20Z"/></symbol>
+    <symbol id="ic-map" viewBox="0 0 24 24"><path d="M3 6 9 3l6 3 6-3v15l-6 3-6-3-6 3Z M9 3v15M15 6v15"/></symbol>
+    <symbol id="ic-mountain" viewBox="0 0 24 24"><path d="m2 19 7-13 4 7 3-4 6 10ZM6.5 11l3 2 2-2"/></symbol>
+    <symbol id="ic-arrow" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="ic-left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></symbol>
+    <symbol id="ic-right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+    <symbol id="ic-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="ic-snow" viewBox="0 0 24 24"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M9 4l3 2.5L15 4M9 20l3-2.5 3 2.5M3 10l3.9-.9L6 5M18 19l-.9-4 3.9-.9M21 10l-3.9-.9.9-4M6 19l.9-4-3.9-.9"/></symbol>
+    <symbol id="ic-gear" viewBox="0 0 24 24"><path d="M3 6h3m4 0h11M3 12h11m4 0h3M3 18h4m4 0h10"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></symbol>
+    <symbol id="ic-plus" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></symbol>
+    <symbol id="ic-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+    <symbol id="ic-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.7 8.3-2.4 5-5 2.4 2.4-5Z"/></symbol>
+    <symbol id="ic-board" viewBox="0 0 24 24"><path d="M3.6 20.4c-2.7-2.7 0-5.1 4.9-10s9.3-14 12-6.8c1.5 4-4.9 8.1-8.7 12.2-3.5 3.7-5.9 6.9-8.2 4.6ZM13 8l3 3m-8 2 3 3"/></symbol>
+    <symbol id="ic-cab" viewBox="0 0 24 24"><path d="M2 5 22 2M11 4v4m-5 1h12a2 2 0 0 1 2 2l1 6a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4l1-6a2 2 0 0 1 2-2zM4 16h16m-8 0V9"/></symbol>
+    <symbol id="ic-camera" viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="ic-pause" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="ic-play" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8Z"/></symbol>
+    <symbol id="ic-close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+    <symbol id="ic-expand" viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5m0 8v5h-5m-8 0H3v-5"/></symbol>
+    <symbol id="ic-hidden" viewBox="0 0 24 24"><path d="M2 12c6-10 14-10 20 0-6 10-14 10-20 0Zm10-3a3 3 0 1 0 .01 6A3 3 0 1 0 12 9Zm-9-6 18 18"/></symbol>
+  </defs></svg>
+
   <div id="canvas-wrap" aria-label="北大湖 3D 模拟滑雪视口"></div>
 
   <!-- 3D 沙盘悬浮标注与空降针层 -->
@@ -29,75 +53,66 @@
 
   <!-- 全山 3D 缩微沙盘 HUD 覆盖层（默认入口） -->
   <div class="sandbox-ui" id="sandbox-ui" hidden>
-    <div class="sandbox-topbar">
-      <div class="sandbox-brand">
-        <span class="chip chip--ice">V0.9 全山自由滑</span>
-        <div>
-          <strong>北大湖 1:1 真实全山 3D 模拟</strong>
-          <span>支持「索道出口出发」与「按雪道出发」 · 拖拽 360° 旋转全山沙盘</span>
-        </div>
-      </div>
-
-      <div class="sandbox-tabs" id="sandbox-tabs">
-        <button type="button" class="sb-tab is-active" data-tab="lifts">🚡 索道出口 (7)</button>
-        <button type="button" class="sb-tab" data-tab="free">🎿 按雪道 (12)</button>
-        <button type="button" class="sb-tab" data-tab="missions">🧭 认路任务 (4)</button>
-      </div>
-
-      <div class="sandbox-controls">
-        <button type="button" class="tool-btn" id="sb-atmo-btn" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">☀️ 日场</button>
-        <button type="button" class="tool-btn" data-snowfall title="切换无雪、飘雪、风雪 [F]">降雪 · 无雪</button>
-        <button type="button" class="tool-btn" id="sb-passport-btn" title="查看北大湖全山打卡护照">🏅 护照 0/10</button>
-        <button type="button" class="tool-btn" id="sb-board-btn" title="切换单/双板 [B]">🏂 单板</button>
-        <button type="button" class="tool-btn" id="sb-quality-btn" title="切换极致/高/中/省电话质档位">画质: 极致</button>
-        <button type="button" class="tool-btn" id="sb-touch-btn" title="预览/开关手机触控模式">📱 触控: 自动</button>
-        <a class="tool-btn" href="../">🏠 返回小站</a>
-      </div>
+    <div class="sb-map-stage" id="sb-map-stage"></div>
+    <div class="sb-heading">
+      <div class="resort-brand"><svg class="glyph" aria-hidden="true"><use href="#ic-peak"/></svg><strong>北大湖</strong><span>BEIDAHU</span></div>
+      <button type="button" id="sb-tour" hidden title="查看雪场漫游"><svg class="glyph" aria-hidden="true"><use href="#ic-mountain"/></svg>实景漫游</button>
     </div>
-
-    <!-- 右侧极简清晰双模式选点看板：索道出口 / 按雪道 / 认路任务 -->
-    <aside class="sandbox-panel sandbox-panel--clean" id="sandbox-panel">
-      <!-- Tab 1: 索道出口出发（默认） -->
-      <div id="sb-lifts-view">
-        <div class="panel-box__title">选择上站，可乘缆车观景或直接开滑</div>
-        <div class="lift-exit-list" id="sb-lift-list"></div>
+    <div class="sb-view-tools" aria-label="沙盘视角">
+      <button id="map-plus" aria-label="放大沙盘" title="放大"><svg class="glyph" aria-hidden="true"><use href="#ic-plus"/></svg></button>
+      <button id="map-minus" aria-label="缩小沙盘" title="缩小"><svg class="glyph" aria-hidden="true"><use href="#ic-minus"/></svg></button>
+      <button id="map-home" aria-label="恢复全山视角" title="恢复全山视角"><svg class="glyph" aria-hidden="true"><use href="#ic-compass"/></svg></button>
+    </div>
+    <div class="sb-settings" id="sb-settings">
+      <button type="button" id="sb-atmo-btn" title="切换时段 [T]">日场</button>
+      <button type="button" data-snowfall title="切换降雪 [F]">无雪</button>
+      <button type="button" id="sb-board-btn" title="切换单板和双板 [B]">单板</button>
+      <details id="sb-more">
+        <summary aria-label="更多设置" title="更多设置"><svg class="glyph" aria-hidden="true"><use href="#ic-gear"/></svg></summary>
+        <div>
+          <button type="button" id="sb-passport-btn">护照 0/10</button>
+          <button type="button" id="sb-quality-btn" title="切换画质">画质 · 极致</button>
+          <button type="button" id="sb-touch-btn" title="开关移动端触控">触控 · 自动</button>
+          <a href="../">返回小站</a>
+        </div>
+      </details>
+    </div>
+    <aside class="sandbox-panel" id="sandbox-panel" aria-label="选择出发点">
+      <div class="sandbox-tabs" id="sandbox-tabs">
+        <button type="button" class="sb-tab is-active" data-tab="lifts" aria-pressed="true">索道上站</button>
+        <button type="button" class="sb-tab" data-tab="free" aria-pressed="false">按雪道</button>
+        <button type="button" class="sb-tab" data-tab="missions" aria-pressed="false">认路任务</button>
+      </div>
+      <div id="sb-lifts-view" class="sb-page">
+        <div class="sb-scroll" id="sb-lift-list"></div>
         <div class="sb-boarding">
-          <button type="button" class="btn btn--ghost" id="btn-ride">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5 22 2M11 4v4m-5 1h12a2 2 0 0 1 2 2l1 6a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4l1-6a2 2 0 0 1 2-2zM4 16h16m-8 0V9"/></svg>
-            乘缆车
-          </button>
-          <button type="button" class="btn btn--primary" id="btn-sb-lift-drop">从上站开滑</button>
+          <button type="button" class="btn btn--ghost" id="btn-ride"><svg class="glyph" aria-hidden="true"><use href="#ic-cab"/></svg>乘缆车</button>
+          <button type="button" class="btn btn--primary" id="btn-sb-lift-drop">从上站开滑 <svg class="glyph" aria-hidden="true"><use href="#ic-arrow"/></svg></button>
         </div>
       </div>
-
-      <!-- Tab 2: 按雪道出发 -->
-      <div id="sb-free-view" hidden>
-        <div class="sb-card-head">
-          <span class="chip chip--ice" id="sb-card-diff">中级蓝道</span>
-          <span class="sb-card-pb" id="sb-card-pb" hidden>👻 PB --</span>
+      <div id="sb-free-view" class="sb-page" hidden>
+        <div class="sb-scroll">
+          <div class="sb-card-head">
+            <span id="sb-card-diff">中级蓝道</span>
+            <span class="sb-card-pb" id="sb-card-pb" hidden></span>
+          </div>
+          <h2 id="sb-card-title">D14-青云大道</h2>
+          <p class="sb-card-desc" id="sb-card-desc"></p>
+          <div class="sb-card-meta">
+            <div><span>长度</span><strong id="sb-card-len">--</strong></div>
+            <div><span>起点</span><strong id="sb-card-lift">--</strong></div>
+            <div><span>终点</span><strong id="sb-card-base">--</strong></div>
+          </div>
+          <div class="sb-quick-list" id="sb-quick-list"></div>
         </div>
-        <h2 id="sb-card-title">D14-青云大道</h2>
-        <p class="sb-card-desc" id="sb-card-desc"></p>
-        <div class="sb-card-meta">
-          <div><span>长度 / 落差</span><strong id="sb-card-len">--</strong></div>
-          <div><span>起点索道</span><strong id="sb-card-lift">--</strong></div>
-          <div><span>山脚落点</span><strong id="sb-card-base">--</strong></div>
-        </div>
-        <div class="sb-quick-list" id="sb-quick-list"></div>
-        <button type="button" class="btn btn--primary btn--lg sb-drop-btn" id="btn-sb-drop">🎿 空降开滑</button>
+        <button type="button" class="btn btn--primary sb-drop-btn" id="btn-sb-drop">从雪道开滑 <svg class="glyph" aria-hidden="true"><use href="#ic-arrow"/></svg></button>
       </div>
-
-      <!-- Tab 3: 4条跨道认路任务卡 -->
-      <div id="sb-missions-view" hidden>
-        <div class="panel-box__title">选 1 条跨道认路任务（3D 山体同步高亮路线）</div>
-        <div class="mission-list" id="sb-mission-list"></div>
-        <button type="button" class="btn btn--primary btn--lg sb-drop-btn" id="btn-sb-start-mission">🧭 启动认路任务</button>
+      <div id="sb-missions-view" class="sb-page" hidden>
+        <div class="sb-scroll" id="sb-mission-list"></div>
+        <button type="button" class="btn btn--primary sb-drop-btn" id="btn-sb-start-mission">开始任务 <svg class="glyph" aria-hidden="true"><use href="#ic-arrow"/></svg></button>
       </div>
     </aside>
-
-    <div class="sandbox-hint-foot">
-      <span>官图视角对齐：左=南楼山 1404.8m · 中=1211m 峰区 · 右=大顶子山 1200m &amp; M索 · 前景=四大山脚</span>
-    </div>
+    <div class="sb-guide">拖动旋转　滚轮缩放</div>
   </div>
 
   <!-- #g= 雪友幽灵车短链挑战弹窗 -->
