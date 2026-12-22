@@ -1,3 +1,4 @@
+import {createSummitPennantLine,createWindsockMast} from './summit-cloth.js';
 import {immerse} from './mountain-air.js';
 import { surveyBanks, refineBankMesh } from './rock-banks.js';
 import { createOutcrops } from './outcrops.js';
@@ -684,15 +685,17 @@ export function buildBeidahuSceneObjects(
   // (1e) 顶门测风袋（橙白条纹）+ 彩色三角测风旗阵（轻盈随风摆动）
   const sockX = d14Start[0] - srx * 15.5 + sdx * 25;
   const sockZ = d14Start[2] - srz * 15.5 + sdz * 25;
-  const windsock1200 = createWindsockMast(d14Yaw + 0.6);
+  const windsock1200 = createWindsockMast(mountainLight.uniforms);
   windsock1200.group.position.set(sockX, getHeight(sockX, sockZ) - 0.1, sockZ);
+  windsock1200.update(0);
   landmarkGroup.add(windsock1200.group);
   animatedFlags.push(windsock1200);
 
-  const flagLine1200 = createSummitPennantLine(
-    [sign1200X - srx * 2.5, getHeight(sign1200X, sign1200Z) + 4.4, sign1200Z - srz * 2.5],
-    [foxX + srx * 3.5, getHeight(foxX, foxZ) + 4.6, foxZ + srz * 3.5]
-  );
+  const flagPeg=(side,along)=>{
+    const x=d14Start[0]+srx*side+sdx*along,z=d14Start[2]+srz*side+sdz*along;
+    return [x,world.snowHeight(x,z),z];
+  };
+  const flagLine1200=createSummitPennantLine(flagPeg(26.6,-.24),flagPeg(11.3,9.67),mountainLight.uniforms);
   landmarkGroup.add(flagLine1200.group);
   animatedFlags.push(flagLine1200);
 
@@ -854,10 +857,11 @@ export function buildBeidahuSceneObjects(
     gate1404.rotation.y = nlFwdYaw + 0.32;
     landmarkGroup.add(plazaLight(gate1404,mountainLight.uniforms,0.64));
 
-    const sock1404 = createWindsockMast(0.8);
+    const sock1404 = createWindsockMast(mountainLight.uniforms);
     const sX = nlX + bRightX * 7.8 - bFwdX * 2.5;
     const sZ = nlZ + bRightZ * 7.8 - bFwdZ * 2.5;
     sock1404.group.position.set(sX, getHeight(sX, sZ) - 0.1, sZ);
+    sock1404.update(0);
     landmarkGroup.add(sock1404.group);
     animatedFlags.push(sock1404);
 
@@ -918,11 +922,13 @@ export function buildBeidahuSceneObjects(
       totalMountainTriangles: coreTerrainTriangles + Math.round(distantRingTriangles),
       cyclesActive: terrainUniforms.uUseCyclesTex.value > 0.5 && terrainUniforms.uCyclesMix.value > 0.01,
     }),
-    updateAnimated(dt, timeSec, guideEnabled) {
+    updateAnimated(dt, timeSec, guideEnabled, camera) {
       forest.update(timeSec);
       lifts.update(dt,timeSec);
 
-      for (const fl of animatedFlags) fl.update(timeSec);
+      for(const fl of animatedFlags){
+        if(!camera||fl.group.position.distanceToSquared(camera.position)<440**2)fl.update(timeSec);
+      }
 
       for (const b of beacons) {
         b.visible = guideEnabled;
@@ -1196,94 +1202,6 @@ function createFallbackSummitGate(label) {
   [deck, pL, pR, top, roofSnow, braceL, braceR].forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
   g.add(deck, pL, pR, top, roofSnow, braceL, braceR, banner);
   return g;
-}
-
-function createWindsockMast(baseYaw = 0) {
-  const group = new THREE.Group();
-  const poleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.42, metalness: 0.5 });
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 6.2, 8), poleMat);
-  mast.position.y = 3.1;
-  mast.castShadow = true;
-  group.add(mast);
-
-  // 橙白相间条纹测风袋（4 节随风轻微摇曳）
-  const pivot = new THREE.Group();
-  pivot.position.set(0, 5.95, 0);
-  pivot.rotation.y = baseYaw;
-  const segColors = [0xff5500, 0xf8fafc, 0xff5500, 0xf8fafc];
-  const segs = [];
-  for (let i = 0; i < 4; i++) {
-    const r0 = 0.34 - i * 0.055;
-    const r1 = 0.285 - i * 0.055;
-    const geo = new THREE.CylinderGeometry(r1, r0, 0.62, 10, 1, true);
-    geo.rotateZ(-Math.PI / 2);
-    geo.translate(0.31, 0, 0);
-    const mesh = new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({ color: segColors[i], roughness: 0.65, side: THREE.DoubleSide })
-    );
-    mesh.castShadow = true;
-    const node = new THREE.Group();
-    node.position.x = i === 0 ? 0.18 : 0.60;
-    node.add(mesh);
-    (i === 0 ? pivot : segs[i - 1]).add(node);
-    segs.push(node);
-  }
-  group.add(pivot);
-
-  return {
-    group,
-    update(t) {
-      pivot.rotation.y = baseYaw + Math.sin(t * 1.1) * 0.18;
-      for (let i = 0; i < segs.length; i++) {
-        segs[i].rotation.y = Math.sin(t * 4.2 - i * 0.75) * (0.08 + i * 0.03);
-        segs[i].rotation.z = -0.10 + Math.cos(t * 3.5 - i * 0.6) * 0.05;
-      }
-    },
-  };
-}
-
-function createSummitPennantLine(pA, pB) {
-  const group = new THREE.Group();
-  const a = new THREE.Vector3(...pA);
-  const b = new THREE.Vector3(...pB);
-  const ropePts = [];
-  const flags = [];
-  const palette = [0x0ea5e9, 0xf97316, 0xfacc15, 0x22c55e, 0xf43f5e];
-  const COUNT = 11;
-
-  for (let i = 0; i <= COUNT; i++) {
-    const t = i / COUNT;
-    const pt = new THREE.Vector3().lerpVectors(a, b, t);
-    pt.y -= Math.sin(t * Math.PI) * 0.65;
-    ropePts.push(pt);
-    if (i > 0 && i < COUNT) {
-      const fGeo = new THREE.ConeGeometry(0.24, 0.56, 3);
-      fGeo.rotateX(Math.PI);
-      fGeo.translate(0, -0.28, 0);
-      const fm = new THREE.Mesh(
-        fGeo,
-        new THREE.MeshBasicMaterial({ color: palette[i % palette.length], side: THREE.DoubleSide })
-      );
-      fm.position.copy(pt);
-      group.add(fm);
-      flags.push({ mesh: fm, phase: i * 0.65 });
-    }
-  }
-  const rope = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints(ropePts),
-    new THREE.LineBasicMaterial({ color: 0x334155 })
-  );
-  group.add(rope);
-  return {
-    group,
-    update(t) {
-      for (const f of flags) {
-        f.mesh.rotation.z = Math.sin(t * 4.8 + f.phase) * 0.24;
-        f.mesh.rotation.x = Math.cos(t * 3.6 + f.phase) * 0.18;
-      }
-    },
-  };
 }
 
 function createSummitChaletWithGlb(glbRoot) {

@@ -1,3 +1,4 @@
+import {windShader} from './mountain-wind.js';
 import { terrainHeight } from './snow-contact.js';
 import { createForestFloor, fitTreeBase } from './forest-floor.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -99,15 +100,23 @@ function forestMaterials(light,time,needles){
   const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
   const wind=shader=>{
     shader.uniforms.uTime=time;
-    shader.vertexShader='uniform float uTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+    shader.vertexShader=windShader+'uniform float uTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       vec2 anchor=instanceMatrix[3].xz;
       float bend=clamp(position.y/17.,0.,1.);
-      float gust=sin(uTime*1.44+dot(anchor,vec2(.038,.031)));
-      float flutter=sin(uTime*2.8+position.y+.72*position.z+.16*anchor.x);
       vec2 asymmetry=sin(anchor.yx*vec2(.618,.317)+anchor.xy*.24);
       transformed.xz+=asymmetry*bend*bend*1.12;
-      transformed.xz+=vec2(1.,.38)*bend*bend*(.14*gust+.04*flutter);
+      vec2 flow=mountainWind(instanceMatrix[3].xyz,uTime);
+      float pulse=sin(uTime*2.032+dot(anchor,vec2(-.123,-.049))-position.y*.15);
+      float k=dot(position.xz,vec2(.48,.97))+position.y*.903;
+      float ripple=sin(uTime*3.681+k+dot(anchor,vec2(-.526,-.11)));
+      float tips=clamp(length(position.xz)*.377,0.,1.);
+      vec2 delta=flow*(bend*bend*(.028+.016*pulse)+.006*ripple*tips*bend);
+      // Convert the common east/south displacement back into the randomly
+      // rotated frame of each tree, for both its colour and shadow passes.
+      vec2 ax=instanceMatrix[0].xz,az=instanceMatrix[2].xz;
+      transformed.xz+=vec2(dot(delta,ax),dot(delta,az))/max(.03,dot(ax,ax));
+      transformed.y+=.027*ripple*tips*bend;
     `);
   };
   depth.onBeforeCompile=wind;

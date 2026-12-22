@@ -1971,7 +1971,7 @@ async function init() {
 
     atmosphere.sky.update(rawDt);
     floodlights.air.update(rawDt);
-    sceneAnim.updateAnimated(rawDt, elapsedAnim, true);
+    sceneAnim.updateAnimated(rawDt, elapsedAnim, true, camera);
     renderScene();
   }
 
