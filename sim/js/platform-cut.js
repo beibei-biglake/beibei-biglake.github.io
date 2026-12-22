@@ -8,14 +8,14 @@ const halfWidth=6.984,back=6.07,front=5.957,grade=1.162;
 export const platformReach=32;
 const reach=platformReach;
 export function platformHeight(world,x,z,value,deck=false) {
-  const list=world.liftExits;
+  const list=world.terrainCuts??world.liftExits;
   if(!list)return value;
   for(let i=0;i<list.length;i++){
     const st=list[i];
     const a=x-st.stationX,b=z-st.stationZ;
     if(Math.abs(a)>reach||Math.abs(b)>reach)continue;
     const u=a*st.cos-b*st.sin,v=a*st.sin+b*st.cos;
-    if(deck&&Math.abs(u)<6.764&&v>-5.892&&v<5.918)return st.stationY-.004;
+    if(deck&&!st.court&&Math.abs(u)<6.764&&v>-5.892&&v<5.918)return st.stationY-.004;
     const edge=Math.max(0,Math.abs(u)-halfWidth,-v-back,v-front);
     return Math.min(value,st.stationY-.185+grade*edge);
   }

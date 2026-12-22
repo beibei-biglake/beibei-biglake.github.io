@@ -16,7 +16,8 @@ const vec=new T.Vector3(),normal=new T.Vector3(),matNormal=new T.Matrix3(),col=n
 const q=new T.Quaternion(),m=new T.Matrix4(),euler=new T.Euler(),scale=new T.Vector3();
 
 class Batch {
-  constructor(){
+  constructor(glazing=false){
+    this.uv=glazing?[]:null;
     this.pos=[]; this.norm=[]; this.rgb=[]; this.grain=[]; this.index=[];
   }
   append(geo,mt,paint,dims,offset){
@@ -31,6 +32,8 @@ class Batch {
       normal.fromBufferAttribute(n,i).applyNormalMatrix(matNormal);
       this.pos.push(vec.x,vec.y,vec.z);
       this.norm.push(normal.x,normal.y,normal.z);
+      // Curved gondola glazing uses world reflections, no pane edge UVs.
+      if(this.uv)this.uv.push(geo.attributes.uv?.getX(i)??.5,geo.attributes.uv?.getY(i)??.5);
       this.rgb.push(col.r,col.g,col.b);
       const x=p.getX(i)*dims.x,y=p.getY(i)*dims.y,z=p.getZ(i)*dims.z;
       const u=axis===0?x:axis===1?y:z;
@@ -45,6 +48,7 @@ class Batch {
     geo.setAttribute('position',new T.Float32BufferAttribute(this.pos,3));
     geo.setAttribute('normal',new T.Float32BufferAttribute(this.norm,3));
     geo.setAttribute('color',new T.Float32BufferAttribute(this.rgb,3));
+    if(this.uv)geo.setAttribute('uv',new T.Float32BufferAttribute(this.uv,2));
     geo.setAttribute('stock',new T.Float32BufferAttribute(this.grain,3));
     geo.setIndex(this.index);
     geo.computeBoundingSphere();
@@ -59,7 +63,7 @@ export class ResortMesh {
     this.group=new T.Group();
     this.group.name=name;
     this.uniforms=uniforms;
-    this.solid=new Batch();this.panes=new Batch();
+    this.solid=new Batch();this.panes=new Batch(true);
     this.fixtures=[];
     this.glints=[]; this.sizes=[]; this.seed=seed;
     this.frame=new T.Matrix4();

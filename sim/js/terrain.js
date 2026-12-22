@@ -12,6 +12,7 @@ import { createLiftSystem } from './lift-system.js';
 import { plazaLight } from './resort-light.js';
 import { addTerminal } from './lift-terminal.js';
 import { stationLayouts } from './station-layout.js';
+import { buildVillage, villageCuts } from './beimei-village.js';
 import { buildOlympicLodge, lobbyLights, lobbyCover } from './olympic-lodge.js';
 import { buildSummitCafe, cafeLights, cafeCover } from './summit-cafe.js';
 import { createSnowSurface } from './snow-surface.js';
@@ -218,6 +219,7 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     netSegmentCount: 0,
   };
   world.liftExits=stationLayouts(world);
+  world.terrainCuts=[...world.liftExits,...villageCuts(world)];
   buildFullMountainTopology(world);
   return world;
 }
@@ -561,7 +563,7 @@ export function buildBeidahuSceneObjects(
         geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
         geo.setIndex(new THREE.BufferAttribute(finalIndices, 1));
         refineBankMesh(geo,world.banks,cx,cz);
-        cutPlatforms(geo,world.liftExits.filter(st=>st.stationX>x0-platformReach&&st.stationX<x0+chunkSpan+platformReach&&
+        cutPlatforms(geo,world.terrainCuts.filter(st=>st.stationX>x0-platformReach&&st.stationX<x0+chunkSpan+platformReach&&
           st.stationZ>z0-platformReach&&st.stationZ<z0+chunkSpan+platformReach));
         geo.computeBoundingSphere();
 
@@ -848,8 +850,8 @@ export function buildBeidahuSceneObjects(
   // (4) 北美时光度假小镇建筑群（Base-2 H/K索核心区）
   const beimeiPos = lmMap['beimei-village'];
   if (beimeiPos) {
-    const village = createBeimeiVillage(getHeight, beimeiPos.x, beimeiPos.z);
-    landmarkGroup.add(village);
+    world.beimeiVillage=buildVillage(world,beimeiPos,mountainLight.uniforms,snow.pools);
+    landmarkGroup.add(world.beimeiVillage);
   }
 
   // D14 & 星光共同汇入的奥体中心终点拱门
@@ -1228,34 +1230,6 @@ function createNanlouViewingDeck() {
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
   plaque.position.set(0, 4.8, -0.65); plaque.rotation.y = Math.PI;
   g.add(platform, monument, plaque);
-  return g;
-}
-
-function createBeimeiVillage(getHeight, bx, bz) {
-  const g = new THREE.Group();
-  const wallCols = [0xd6b89c, 0xcbd5e1, 0xe7d3ba];
-  const roofMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-  const winMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-  const offsets = [
-    [-34, -22, 18, 10, 14, 0.2],
-    [28, -28, 22, 11, 15, -0.15],
-    [-22, 24, 16, 9, 13, 0.4],
-    [34, 18, 20, 10, 14, -0.3],
-  ];
-  offsets.forEach(([ox, oz, w, h, d, rot], idx) => {
-    const house = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color: wallCols[idx % wallCols.length] }));
-    body.position.y = h / 2;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(Math.max(w, d) * 0.78, 5.2, 4), roofMat);
-    roof.position.y = h + 2.6; roof.rotation.y = Math.PI / 4;
-    const win = new THREE.Mesh(new THREE.BoxGeometry(w * 0.65, h * 0.35, d + 0.3), winMat);
-    win.position.y = h * 0.55;
-    house.add(body, roof, win);
-    const wx = bx + ox, wz = bz + oz;
-    house.position.set(wx, getHeight(wx, wz) - 0.5, wz);
-    house.rotation.y = rot;
-    g.add(house);
-  });
   return g;
 }
 

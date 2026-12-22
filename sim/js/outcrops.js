@@ -16,12 +16,19 @@ export function surveyOutcrops(world,segments){
   const data=world.splatData;
   const h=(x,z)=>terrainHeight(world,x,z,step);
   const bush=world.manifest.powderZone;
+  const court=world.manifest.landmarks?.find(p=>p.id==='beimei-village');
   const safe=(x,z,limit)=>{
     if(bush && (x-bush.center[0])**2+(z-bush.center[2])**2<240**2)return false;
     const info=world.getSurfaceInfo(x,z);
     return info.piste<.02 && info.corridor<limit;
   };
   const place=(x,z,index,w,v,d,yaw,sink)=>{
+    // Excavations can create new steep faces on coarse grids. Leave the
+    // hotel forecourt, terrace and passage clear on every quality tier.
+    if(court){
+      const radius=Math.max(w,v,d);
+      if(Math.abs(x-court.x)<66+radius&&Math.abs(z-court.z)<60+radius)return;
+    }
     const key=cellKey(Math.floor(x/cell),Math.floor(z/cell));
     if(!grid.has(key))grid.set(key,[]);
     const y=h(x,z);

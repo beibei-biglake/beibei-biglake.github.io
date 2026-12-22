@@ -78,7 +78,9 @@ export function structureMaterial(uniforms,locals=[]) {
           vec3 v=uFixtures[i].xyz-vSpace;
           float r=uFixtures[i].w;
           float d2=dot(v,v)/r;
-          amber+=max(0.,1.-.124*d2)/(.72+d2);
+          // Do not let downlights shine straight through a snow roof.
+          float shade=1.-smoothstep(.25,1.12,-v.y*inversesqrt(r));
+          amber+=shade*max(0.,1.-.124*d2)/(.72+d2);
         }
         if(category!=4.&&category!=5.){
           outgoingLight+=vec3(1.,.51,.195)*warm*amber*(diffuseColor.rgb*1.23+vec3(.021,.013,.008));
@@ -126,7 +128,7 @@ export function windowMaterial(uniforms) {
         reflection=mix(reflection,vec3(.017,.042,.104)+.26*reflection,uNight);
         float feather=min(min(pane.x,1.-pane.x),min(pane.y,1.-pane.y));
         float frost=1.-smoothstep(.003,.014+ice*.022,feather);
-        float fresnel=pow(1.-max(0.,dot(v,n)),3.);
+        float fresnel=pow(1.-clamp(dot(v,n),0.,1.),3.);
         float sun=pow(max(0.,dot(ray,uSunVector)),83.);
         reflection+=vec3(1.,.8,.6)*sun*(1.-uNight)*1.3;
         reflection+=frost*vec3(.29,.33,.37)*(.55-.36*uNight);

@@ -318,6 +318,7 @@ export function createAirborne(world,machines,light,weather={}){
   }
   flue(world.summitCafe);
   flue(world.olympicLodge);
+  world.beimeiVillage?.children.forEach(flue);
   const up=new T.Vector3(0,1,0),area=new T.Sphere(),screen=new T.Vector2();
   const stats={jets:0,chimneys:0};
   function select(renderer,eye,frustum,time,segments){

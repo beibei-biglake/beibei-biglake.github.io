@@ -69,3 +69,35 @@ export function skiRack(fleet,add,light){
     for(const set of car.gear)(set.ski?skis:boards)(car,set);
   };
 }
+
+// Static stands share the very same deck art, bindings and colour batches
+// as the gondolas. Their matrices are local to the terrace, not the cabin.
+export function displayDecks(group,uniforms,x,y,z,layout){
+  const add=(geo,material,count,name)=>{
+    const row=new T.InstancedMesh(geo,material,count);
+    row.count=0;
+    row.castShadow=row.receiveShadow=true;
+    row.name=name;
+    group.add(row);
+    return row;
+  };
+  const stand={matrix:new T.Matrix4().makeTranslation(x,y,z)};
+  for(const ski of [true,false]){
+    const units=layout.filter(v=>v.ski===ski);
+    if(!units.length)continue;
+    const place=rackBatch(ski,add,units.length*(ski?2:1),uniforms);
+    for(const unit of units){
+      const angle=.087+.026*Math.sin(unit.dx*1.7);
+      const right=new T.Vector3(-1,0,0);
+      const face=new T.Vector3(0,Math.sin(angle),Math.cos(angle));
+      const tip=new T.Vector3(0,Math.cos(angle),-Math.sin(angle));
+      const factor=unit.length??1;
+      const h=factor*(ski?.841:.826);
+      const frame=new T.Matrix4().makeBasis(right,face,tip);
+      frame.scale(new T.Vector3(1,1,factor));
+      const matrices=(ski?[-.077,.077]:[0]).map(d=>
+        frame.clone().setPosition(unit.dx+d,h*tip.y,h*tip.z));
+      place(stand,{matrices,tone:new T.Color(unit.tint)});
+    }
+  }
+}
