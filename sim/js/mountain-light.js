@@ -138,7 +138,7 @@ export function createMountainLight(horizonImage,weather) {
         // Ray visibility is independent of local grade. Tint the shaded
         // slopes toward sky blue while keeping local snow texture readable.
         vec3 shade=mix(vec3(.47,.606,.801),vec3(.456,.558,.824),uDawn);
-        outgoingLight*=mix(vec3(1.),shade,occluded);
+        outgoingLight*=mix(vec3(1.),shade,occluded*(1.-.72*uSnowfall));
         float driftShade=cloudShadow(site)*overview*(1.-.78*occluded);
         vec3 cloudTint=mix(vec3(.688,.805,.953),vec3(.739,.779,.934),uDawn);
         outgoingLight*=mix(vec3(1.),cloudTint,driftShade*(.68+.32*farM));
@@ -151,7 +151,7 @@ export function createMountainLight(horizonImage,weather) {
         // legible than its base, even when two ranges overlap on screen.
         float floorMist=1.-smoothstep(480.,1030.,site.y);
         float coverM=(.092+.185*floorMist+.065*uDawn)*farM;
-        coverM*=overview*(1.-smoothstep(7100.,14300.,rangeM));
+        coverM*=overview*(1.-uSnowfall)*(1.-smoothstep(7100.,14300.,rangeM));
         vec3 air=mix(vec3(.58,.727,.867),vec3(.952,.711,.662),uDawn);
         air=mix(air,vec3(.117,.202,.337),uNight);
         if(uCloudSteps>0)coverM*=1.-.283*floorMist;

@@ -5,6 +5,8 @@ import {layer} from './weather-volume.js';
 // so a live quality change or a late volume load also reaches compiled shaders.
 export function airUniforms(source={}){
   return {
+    uSnowfall:source.uSnowfall??{value:0},
+    uStormHaze:source.uStormHaze??{value:new THREE.Vector4(0,0,0,0)},
     uCloudSteps:source.uCloudSteps??{value:0},
     uAirField:source.uAirField??{value:null},
     uWeatherOffset:source.uWeatherOffset??{value:new THREE.Vector2()},
@@ -16,13 +18,14 @@ export const mountainAir=`
   uniform highp sampler2D uAirField;
   uniform vec2 uWeatherOffset, uMistOffset;
   uniform int uCloudSteps;
+  uniform float uSnowfall;
 
   float cloudShadow(vec3 site){
     if(uCloudSteps<=0||uNight>.5)return 0.;
     vec2 xz=site.xz+uSunVector.xz*clamp((${layer.bottom}.-site.y)/uSunVector.y,0.,18000.);
     vec2 uv=xz/${layer.period}.+.5+uWeatherOffset;
     vec2 sunlit=textureLod(uAirField,uv,0.).rg;
-    return 1.-mix(sunlit.x,sunlit.y,uDawn);
+    return (1.-mix(sunlit.x,sunlit.y,uDawn))*(1.-uSnowfall);
   }
 
   // Integrate only over the part of the ray that crosses the cold air
@@ -65,7 +68,7 @@ export const mountainAir=`
     vec3 mist=mix(cold,warm,.29+.66*forward);
     mist=mix(mist,vec3(.159,.238,.378),uNight);
     float opacity=(1.-exp(-absorb))*ramp*(1.-smoothstep(1970.,3800.,cameraPosition.y));
-    return vec4(mist,opacity);
+    return vec4(mist,opacity*(1.-uSnowfall));
   }
 `;
 
@@ -102,7 +105,7 @@ export function immerse(root,light){
         vec3 horizon=mix(vec3(.58,.727,.867),vec3(.952,.711,.662),uDawn);
         horizon=mix(horizon,vec3(.117,.202,.337),uNight);
         float alpha=vDistantAir.a;
-        float base=(1.-alpha)*farCover*.246;
+        float base=(1.-alpha)*farCover*.246*(1.-uSnowfall);
         vDistantAir.rgb=(vDistantAir.rgb*alpha+horizon*base)/max(.001,alpha+base);
         vDistantAir.a=alpha+base;
       `);

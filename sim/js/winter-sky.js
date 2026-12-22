@@ -28,6 +28,8 @@ export function createWinterSky() {
     uMistOffset:{value:new THREE.Vector2()},
     uAirField:{value:null},
     uCloudSteps:{value:0},
+    uSnowfall:{value:0}, uStormColor:{value:new THREE.Color()},
+    uStormHaze:{value:new THREE.Vector4(0,0,0,0)},
     dawn: {value:0},
     night: {value:0},
   };
@@ -50,7 +52,8 @@ export function createWinterSky() {
       uniform sampler2D atlas;
       ${weatherUniforms}
       uniform vec3 sky[7], sun;
-      uniform float drift, dawn, night;
+      uniform float drift, dawn, night, uSnowfall;
+      uniform vec3 uStormColor;
       void main() {
         vec3 dir = normalize(vRay);
         float y = max(0.,dir.y);
@@ -101,6 +104,22 @@ export function createWinterSky() {
           surface=vec3(.887,.954,1.)*relief*(.457+.59*sqrt(lit));
         }
         color=mix(color,surface,disc*through);
+        // A much lower, wind-driven layer obscures the sun. Matching its
+        // bottom to the extinction colour keeps the horizon continuous.
+        if(uSnowfall>.001){
+          float uneven=coverage-.34;
+          if(uCloudSteps>0){
+            vec2 base=dir.xz/(.23+y)*.155+(cameraPosition.xz/${layer.period}.+uWeatherOffset)*2.8;
+            float cell=textureLod(uCloudNoise,vec3(base,.32),0.).r;
+            float small=textureLod(uCloudNoise,vec3(base*3.6+uWeatherOffset,.56+cell*.18),0.).r;
+            uneven=(cell-.5)*.91+(small-.5)*.38;
+          }
+          float lift=smoothstep(.0,.49,y);
+          vec3 ice=uStormColor*(1.+lift*(uneven*.92-.372));
+          float glow=exp(-hot*9.6)*(.44+.2*uneven);
+          ice=mix(ice,sky[5],glow*(.81-.39*night)*smoothstep(-.05,.16,y));
+          color=mix(color,ice,pow(uSnowfall,.95)*.989);
+        }
         gl_FragColor = vec4(color,1.);
         #include <colorspace_fragment>
         // Keep the shallow night gradients clean at 8-bit output.

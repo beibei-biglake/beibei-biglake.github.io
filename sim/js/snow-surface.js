@@ -123,7 +123,7 @@ const grain=`
       float r=dot(ellipse,ellipse)+.37*(wind.b-.5)+.136*(crust.b-.5);
       sift=max(sift,(1.-smoothstep(.11,1.37,r))*gun.z*gun.w);
     }
-    powder=mix(powder,1.,sift*.86);
+    powder=mix(mix(powder,1.,sift*.86),1.,uSnowfall*.41);
     float shapeStrength=.87+powder*.85;
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.971,.987,1.),sift*.41);
     slope+=sift*((wind.rg-.5)*.153+(crust.rg-.5)*.163);

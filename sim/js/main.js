@@ -1,3 +1,4 @@
+import { createSnowfall } from './falling-snow.js';
 import { snapShadowTarget } from './mountain-light.js';
 import { SnowImprints } from './snow-imprints.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -334,7 +335,10 @@ async function init() {
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
   imprints=new SnowImprints(sceneAnim.snow,initQ.terrainSegs);
   const ribbon = new TrailRibbon(scene, riderVis.contact, world,720,imprints);
-  function renderScene(){
+  const snowfall=createSnowfall(scene,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
+  function renderScene(dt=0){
+    const snow=atmosphere.updateWeather(dt,camera);
+    snowfall.update(dt,camera,QUALITY_TIERS[qualityIdx].terrainSegs,snow);
     sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
     imprints.draw(renderer,phys.pos);
@@ -402,6 +406,23 @@ async function init() {
     return p.id;
   }
   syncAtmosphereButtons();
+  const weatherButtons=document.querySelectorAll('[data-snowfall]');
+  function showWeather(){
+    const weather=atmosphere.weather;
+    for(const button of weatherButtons){
+      button.textContent='降雪 · '+weather.label;
+      button.setAttribute('aria-label','当前'+weather.label+'，切换降雪强度');
+    }
+    if(state==='photo')updatePhotoModeMeta();
+    return weather.id;
+  }
+  function cycleWeather(){
+    atmosphere.cycleWeather();
+    return showWeather();
+  }
+  for(const button of weatherButtons)button.addEventListener('click',cycleWeather);
+  atmosphere.setWeather(params.get('weather'),true);
+  showWeather();
   const reqAtmo = params.get('atmo');
   if (reqAtmo) setAtmosphereMode(reqAtmo);
 
@@ -441,7 +462,7 @@ async function init() {
   function updatePhotoModeMeta() {
     if (!ui.photoModeMeta) return;
     const info = formatTrailInfo(phys.currentTrail || phys.activeTrail, phys.inPowderZone);
-    ui.photoModeMeta.textContent = `北北的大湖 · ${info.display} · ${Math.round(phys.pos.y)}m · ${atmosphere.getCurrent().shortLabel}`;
+    ui.photoModeMeta.textContent = `北北的大湖 · ${info.display} · ${Math.round(phys.pos.y)}m · ${atmosphere.getCurrent().shortLabel} · ${atmosphere.weather.label}`;
   }
   function enterPhotoMode() {
     if (state !== 'playing' && state !== 'inspect') return;
@@ -953,6 +974,12 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.code==='KeyF' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat &&
+        (state==='playing' || state==='sandbox' || state==='photo')) {
+      e.preventDefault();
+      cycleWeather();
+      return;
+    }
     if (e.code === 'KeyT' && state !== 'switcher' && state !== 'fullmap' && state !== 'passport') {
       e.preventDefault();
       cycleAtmosphere();
@@ -1130,6 +1157,7 @@ async function init() {
       version: '0.9.0',
       dataVersion: world.manifest.version,
       state,
+      weather: atmosphere.weather.id,
       atmosphere: atmosphere.getCurrent().id,
       atmosphereLabel: atmosphere.getCurrent().label,
       floodlights: floodlights.poleCount,
@@ -1165,6 +1193,12 @@ async function init() {
       pos: [Math.round(phys.pos.x), Math.round(phys.pos.y), Math.round(phys.pos.z)],
     }),
     setAtmosphere: (modeId) => setAtmosphereMode(modeId),
+    setWeather: (weatherId) => {
+      atmosphere.setWeather(weatherId,true);
+      showWeather();
+      renderScene();
+      return atmosphere.weather.id;
+    },
     setPhotoMode: (flag) => {
       if (flag) enterPhotoMode(); else exitPhotoMode();
       return state === 'photo';
@@ -1972,7 +2006,7 @@ async function init() {
     atmosphere.sky.update(rawDt);
     floodlights.air.update(rawDt);
     sceneAnim.updateAnimated(rawDt, elapsedAnim, true, camera);
-    renderScene();
+    renderScene(rawDt);
   }
 
   requestAnimationFrame(frame);

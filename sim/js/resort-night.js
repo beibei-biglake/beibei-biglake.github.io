@@ -6,7 +6,7 @@ const glow = {
 
 // Perceptual bloom for the four LED panels in the GLB (one point batch).
 // Keep the depth test so a tree, ridge, or a skier can cover the emitter.
-function lampBloom(poles) {
+function lampBloom(poles,uSnowfall) {
   const positions=[],directions=[];
   for (const p of poles) {
     const s=Math.sin(p.yaw), c=Math.cos(p.yaw);
@@ -21,7 +21,9 @@ function lampBloom(poles) {
   geo.setAttribute('aim',new THREE.Float32BufferAttribute(directions,3));
   return new THREE.Points(geo,new THREE.ShaderMaterial({
     ...glow,
+    uniforms:{uSnowfall},
     vertexShader:`
+      uniform float uSnowfall;
       attribute vec3 aim;
       varying float power;
       void main() {
@@ -30,7 +32,9 @@ function lampBloom(poles) {
         float direct=clamp(dot(aim,sight/d),0.,1.);
         power=(.22+.56*direct+.39*direct*direct)*(1.-smoothstep(300.,1200.,d));
         gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
-        gl_PointSize=clamp(3450./d,5.,218.);
+        float haze=d*.00158*uSnowfall*uSnowfall;
+        power*=(1.+uSnowfall*.36)*exp(-haze*haze);
+        gl_PointSize=clamp((3450.+1620.*uSnowfall)/d,5.,244.);
       }`,
     fragmentShader:`
       varying float power;
@@ -48,7 +52,7 @@ function lampBloom(poles) {
 
 // Cross sections along the actual lamp-to-snow axis, expanded perpendicular
 // to the camera in the vertex shader. All cones share one mesh.
-function lightShafts(poles) {
+function lightShafts(poles,uSnowfall) {
   const positions=[], coords=[], axes=[], faces=[];
   const segments=10;
   for (const p of poles) {
@@ -70,7 +74,9 @@ function lightShafts(poles) {
   geo.setIndex(faces);
   const mat=new THREE.ShaderMaterial({
     ...glow, side:THREE.DoubleSide,
+    uniforms:{uSnowfall},
     vertexShader:`
+      uniform float uSnowfall;
       attribute vec3 axis;
       varying vec3 beam;
       void main(){
@@ -82,6 +88,7 @@ function lightShafts(poles) {
         vec3 p=position+axis*uv.y+offset;
         float dist=length(sight);
         beam=vec3(uv, smoothstep(.07,.40,face)*(1.-smoothstep(85.,310.,dist)));
+        beam.z*=1.+1.06*uSnowfall;
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
@@ -101,7 +108,7 @@ function lightShafts(poles) {
 
 // Sub-pixel lights follow surveyed lift approaches and the low terminal
 // areas. Cull them up close, where individual buildings can be resolved.
-function valleyLights(world) {
+function valleyLights(world,uSnowfall) {
   const positions=[], colors=[];
   let seed=1502;
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296;
@@ -136,13 +143,17 @@ function valleyLights(world) {
   geo.setAttribute('lamp',new THREE.Float32BufferAttribute(colors,3));
   const mat=new THREE.ShaderMaterial({
     ...glow,
+    uniforms:{uSnowfall},
     vertexShader:`
+      uniform float uSnowfall;
       attribute vec3 lamp;
       varying vec4 tint;
       void main(){
         vec4 p=viewMatrix*vec4(position,1.);
         float d=-p.z;
         tint=vec4(lamp, smoothstep(140.,420.,d)*(1.-smoothstep(1700.,3600.,d)));
+        float optical=d*.00156*uSnowfall*uSnowfall;
+        tint.a*=exp(-optical*optical);
         gl_PointSize=clamp(8.-d*.0025,2.,7.);
         gl_Position=projectionMatrix*p;
       }`,
@@ -159,7 +170,7 @@ function valleyLights(world) {
 
 // A small volume of ice crystals is fixed in world space. Wrap around
 // the camera only beyond its fade range, so flakes cannot stick to the lens.
-function iceCrystals(lightMap) {
+function iceCrystals(lightMap,uSnowfall) {
   const data=[];
   let seed=471;
   for(let j=0;j<1650;j++) {
@@ -169,9 +180,9 @@ function iceCrystals(lightMap) {
   geo.setAttribute('position',new THREE.Float32BufferAttribute(data,3));
   const material=new THREE.ShaderMaterial({
     ...glow,
-    uniforms:{time:{value:0},lightMap:{value:lightMap.tex},area:{value:lightMap.uv}},
+    uniforms:{uSnowfall,time:{value:0},lightMap:{value:lightMap.tex},area:{value:lightMap.uv}},
     vertexShader:`
-      uniform float time;
+      uniform float time,uSnowfall;
       varying vec3 grain;
       void main(){
         float seed=fract(position.x*.61+position.y*3.55);
@@ -183,6 +194,7 @@ function iceCrystals(lightMap) {
         float d=length(delta);
         float flash=pow(max(0.,cos(time*3.4+seed*59.)),6.);
         grain=vec3(world.xz,smoothstep(1.8,4.8,d)*(1.-smoothstep(9.,17.,d))*(.33+.61*flash));
+        grain.z*=1.-.83*uSnowfall;
         gl_PointSize=clamp(19./max(1.,d)+seed*1.2,1.,5.);
         gl_Position=projectionMatrix*view;
       }`,
@@ -201,9 +213,9 @@ function iceCrystals(lightMap) {
   return pts;
 }
 
-export function addResortNight(group,world,poles,map) {
-  const ice=iceCrystals(map);
-  group.add(lampBloom(poles),lightShafts(poles),valleyLights(world),ice);
+export function addResortNight(group,world,poles,map,uSnowfall={value:0}) {
+  const ice=iceCrystals(map,uSnowfall);
+  group.add(lampBloom(poles,uSnowfall),lightShafts(poles,uSnowfall),valleyLights(world,uSnowfall),ice);
   return {
     update(dt) {
       if (group.visible) ice.material.uniforms.time.value+=dt;

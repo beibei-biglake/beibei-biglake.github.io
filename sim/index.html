@@ -44,6 +44,7 @@
 
       <div class="sandbox-controls">
         <button type="button" class="tool-btn" id="sb-atmo-btn" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">☀️ 日场</button>
+        <button type="button" class="tool-btn" data-snowfall title="切换无雪、飘雪、风雪 [F]">降雪 · 无雪</button>
         <button type="button" class="tool-btn" id="sb-passport-btn" title="查看北大湖全山打卡护照">🏅 护照 0/10</button>
         <button type="button" class="tool-btn" id="sb-board-btn" title="切换单/双板">🏂 单板</button>
         <button type="button" class="tool-btn" id="sb-quality-btn" title="切换极致/高/中/省电话质档位">画质: 极致</button>
@@ -181,6 +182,7 @@
         <button class="tool-btn" id="btn-wing-pin" type="button" title="开关 3D 空间 AR 雪道悬浮标">📍 AR标: 开</button>
         <button class="tool-btn" id="btn-npc-toggle" type="button" title="开关自由滑行 AI 雪友群">👥 雪友: 开</button>
         <button class="tool-btn" id="btn-atmo-full" type="button" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">☀️ 日场</button>
+        <button type="button" class="tool-btn" data-snowfall title="切换无雪、飘雪、风雪 [F]">降雪 · 无雪</button>
         <button class="tool-btn" id="btn-passport-full" type="button" title="打开全山打卡护照">🏅 护照 0/10</button>
         <button class="tool-btn" id="btn-photo-full" type="button" title="无 UI 拍照模式 [P]">📸 拍照</button>
         <button class="tool-btn" id="btn-map" type="button" title="全山平面拓扑图 [M]">🗺 平面图</button>
@@ -231,7 +233,7 @@
     </div>
 
     <div class="hud-bottomright">
-      <div class="micro-keys">AD转向 · W加速 · S搓雪 · Space跳 · T切日/晨/夜氛围 · P无UI拍照 · V切机位 · L换雪道 · H展开HUD · R回岔口 · M全山图</div>
+      <div class="micro-keys">AD转向 · W加速 · S搓雪 · Space跳 · T切时段 · F降雪 · P无UI拍照 · V切机位 · L换雪道 · H展开HUD · R回岔口 · M全山图</div>
       <div class="attribution" id="hud-attribution">
         Terrain: Mapzen / AWS Terrarium z12–14 · Trails: © OpenStreetMap / OpenSkiMap (ODbL)
       </div>
@@ -310,6 +312,7 @@
     <div class="photo-mode-actions">
       <button type="button" class="btn btn--primary btn--sm" id="btn-photo-save">📸 下载明信片</button>
       <button type="button" class="btn btn--ghost btn--sm" id="btn-photo-atmo">☀️ 切换氛围 [T]</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-snowfall title="切换无雪、飘雪、风雪 [F]">降雪 · 无雪</button>
       <button type="button" class="btn btn--ghost btn--sm" id="btn-photo-exit">✕ 退出拍照 [P]</button>
     </div>
   </div>

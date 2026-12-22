@@ -1,3 +1,4 @@
+import {weatherModes} from './falling-snow.js';
 import {layer} from './weather-volume.js';
 import { addResortNight } from './resort-night.js';
 import { bakeFloodlights } from './mountain-light.js';
@@ -216,7 +217,7 @@ export function buildNightFloodlightSystem(scene, world, modelSlots, mountainLig
   scene.add(group);
 
   return {
-    air: addResortNight(nightFxGroup,world,poles,lightMap),
+    air: addResortNight(nightFxGroup,world,poles,lightMap,mountainLight.uniforms.uSnowfall),
     poleCount: poles.length,
     nearLight: 0,
     setNightEnabled(isNight) {
@@ -367,6 +368,9 @@ export class AtmosphereController {
     this.getBaseFogDensity = getBaseFogDensity;
     this.floodlights = null;
     this.currentIdx = 0;
+    this.weather = weatherModes[0];
+    this.precipitation = 0;
+    this.transition = null;
     this.sky = createWinterSky();
     this.sky.apply(ATMOSPHERE_PRESETS[0]);
     this.skyMesh = this.sky.mesh;
@@ -417,8 +421,54 @@ export class AtmosphereController {
     return p;
   }
 
+  setWeather(id, instant=false) {
+    const mode = weatherModes.find(item=>item.id===id);
+    if (!mode) return this.weather;
+    this.weather = mode;
+    const delta = mode.amount-this.precipitation;
+    if (instant || Math.abs(delta)<.001) {
+      this.precipitation = mode.amount;
+      this.transition = null;
+    } else {
+      this.transition = {start:this.precipitation, delta, elapsed:0, duration:.52+.66*Math.abs(delta)};
+    }
+    return mode;
+  }
+
+  cycleWeather() {
+    const i=weatherModes.indexOf(this.weather);
+    return this.setWeather(weatherModes[(i+1)%weatherModes.length].id);
+  }
+
+  updateWeather(dt,camera) {
+    const p=this.getCurrent(), u=this.sky.uniforms;
+    const shift=this.transition;
+    if (shift) {
+      shift.elapsed+=dt;
+      const t=THREE.MathUtils.smoothstep(shift.elapsed,0,shift.duration);
+      this.precipitation=shift.start+shift.delta*t;
+      if(t>=1)this.transition=null;
+    }
+    // The full-mountain overview needs every line to remain readable.
+    const amount=this.precipitation*(1-THREE.MathUtils.smoothstep(camera.position.y,1560,2380));
+    u.uSnowfall.value=amount;
+    const storm=u.uStormColor.value;
+    storm.setHex(p.id==='day'?0xc4d6e4:p.id==='morning'?0xe3c5c1:0x293d57);
+    const fog=this.scene.fog;
+    fog.color.setHex(p.fogColor).lerp(storm,amount);
+    this.syncFogDensity();
+    const haze=u.uStormHaze.value;
+    haze.set(fog.color.r,fog.color.g,fog.color.b,fog.density);
+    this.sunLight.intensity=p.sunIntensity*(1-.63*amount);
+    this.hemiLight.intensity=p.hemiIntensity*(1+.61*amount);
+    this.starfield.visible=p.id==='night'&&amount<.98;
+    this.starfield.material.opacity=.92*(1-amount);
+    return amount;
+  }
+
   syncFogDensity() {
     const p = this.getCurrent();
-    this.scene.fog.density = this.getBaseFogDensity() * p.fogScale;
+    const amount = this.sky.uniforms.uSnowfall.value;
+    this.scene.fog.density = this.getBaseFogDensity()*p.fogScale+.001415*amount*amount;
   }
 }

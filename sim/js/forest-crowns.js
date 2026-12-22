@@ -73,7 +73,7 @@ export function distantForest(world,trees,atlas,light,ranges) {
     side:THREE.DoubleSide, toneMapped:false, transparent:true, depthWrite:true, forceSinglePass:true,
     vertexShader:`
       ${standVertex}
-      uniform vec4 uRanges;
+      uniform vec4 uRanges, uStormHaze;
       uniform vec3 uSunVector;
       uniform sampler2D uHorizon;
       uniform float uDawn,uNight;
@@ -120,6 +120,15 @@ export function distantForest(world,trees,atlas,light,ranges) {
         vLight.x=mix(shade.r,shade.g,uDawn)*max(0.,dot(n,uSunVector));
         vLight.x*=1.-cloudShadow(anchor.xyz)*.407;
         vIce=valleyAir(anchor.xyz,d);
+        if(uSnowfall>.001){
+          float depth=max(0.,dot(delta,vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2])));
+          float optical=depth*uStormHaze.a;
+          float snow=(1.-exp(-optical*optical))*smoothstep(0.,.12,uSnowfall);
+          vec3 haze=1.055*pow(uStormHaze.rgb,vec3(1./2.4))-.055;
+          float ice=vIce.a*(1.-snow);
+          vIce=vec4((vIce.rgb*ice+haze*snow)/max(.0001,ice+snow),ice+snow);
+          vLight.x*=1.-uSnowfall*.58;
+        }
         vLight.y=smoothstep(668.,1252.,anchor.y+162.*slope.y+48.*sin(anchor.x*.021));
         vFog=vec4(smoothstep(280.,3300.,d),shape.w*(.86+.13*sun),
           1.-smoothstep(650.,1250.,anchor.y),smoothstep(215.,660.,d));
