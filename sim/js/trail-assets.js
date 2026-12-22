@@ -596,6 +596,48 @@ export function buildSafetyNetting(scene, world) {
     scene.add(fMesh);
   }
 
+  // Keep collision data for the whole resort. Only upload nearby pole
+  // instances, including off-screen ones which can still cast shadows.
+  const poles=[];
+  function addPoles(positions,stem,cap,range){
+    const matrix=stem.instanceMatrix.array.slice();
+    const colors=[stem,cap].map(mesh=>mesh.instanceColor.array.slice());
+    const meshes=[stem,cap];
+    for(const mesh of meshes){
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    }
+    poles.push(eye=>{
+      let count=0;
+      for(let i=0;i<positions.length;i++){
+        const p=positions[i];
+        if((p.x-eye.x)**2+(p.z-eye.z)**2+(p.y-eye.y)**2>range*range)continue;
+        for(let k=0;k<2;k++){
+          const mesh=meshes[k];
+          mesh.instanceMatrix.array.set(matrix.subarray(i*16,i*16+16),count*16);
+          mesh.instanceColor.array.set(colors[k].subarray(i*3,i*3+3),count*3);
+        }
+        count++;
+      }
+      for(const mesh of meshes){
+        mesh.count=count;
+        mesh.visible=count>0;
+        for(const attr of [mesh.instanceMatrix,mesh.instanceColor]){
+          attr.clearUpdateRanges();
+          if(count)attr.addUpdateRange(0,count*attr.itemSize);
+          attr.needsUpdate=true;
+        }
+      }
+    });
+    scene.add(stem,cap);
+  }
+  const lastEye=new THREE.Vector3(Infinity,Infinity,Infinity);
+  function selectPoles(eye){
+    if(eye.distanceToSquared(lastEye)<24*24)return;
+    for(const update of poles)update(eye);
+    lastEye.copy(eye);
+  }
+
   // 真实雪场深灰/红黑相间柔性玻纤立杆 + 亮色安全顶帽（2 Draw Calls，开启实时投影）
   if (netPoles.length > 0) {
     const poleGeo = new THREE.CylinderGeometry(0.055, 0.068, 2.38, 6);
@@ -628,7 +670,7 @@ export function buildSafetyNetting(scene, world) {
     capInst.castShadow = true;
     poleInst.frustumCulled = false;
     capInst.frustumCulled = false;
-    scene.add(poleInst, capInst);
+    addPoles(netPoles,poleInst,capInst,460);
   }
 
   // 缓道/宽直道通透难度色雪道标杆 + 顶圆牌（2 Draw Calls，开启实时投影）
@@ -664,7 +706,7 @@ export function buildSafetyNetting(scene, world) {
     mDiscInst.castShadow = true;
     mStemInst.frustumCulled = false;
     mDiscInst.frustumCulled = false;
-    scene.add(mStemInst, mDiscInst);
+    addPoles(markerPoles,mStemInst,mDiscInst,680);
   }
 
   // 32m 空间网格哈希碰撞（仅对真实 B-Net 网段生效，标杆段保留柔和道外粉雪阻力）
@@ -705,6 +747,7 @@ export function buildSafetyNetting(scene, world) {
   }
 
   return {
+    selectPoles,
     netSegmentCount: colliders.length,
     netSegments: colliders,
     poleCount: netPoles.length,

@@ -119,4 +119,8 @@ for(let f=0;f<480;f++){
   assert.ok(Math.abs(v.copy(p.pos).project(cam).y)<.98);
   if(f<80)assert.ok(cam.position.x<.91);
 }
-assert.equal(rig.getPreset().id,'close');
+assert.equal(rig.getPreset().id,'standard');
+assert.equal(rig.cyclePreset().id,'wide');
+assert.equal(rig.cyclePreset().id,'close');
+assert.equal(rig.cyclePreset().id,'carve');
+assert.equal(rig.cyclePreset().id,'standard');

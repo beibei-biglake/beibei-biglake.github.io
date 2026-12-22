@@ -1,3 +1,4 @@
+import {FramePacing,pixelRatio} from './frame-pacing.js';
 import {Tour} from './tour.js';
 import {parkChallenger} from './park-race.js';
 import {tourPanel} from './tour-panel.js';
@@ -215,9 +216,10 @@ const DIFF_LABELS = {
 };
 
 async function init() {
+  const params = new URLSearchParams(window.location.search);
   let renderer;
   try {
-    renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({ antialias: params.get('quality')!=='low', powerPreference: 'high-performance' });
   } catch (err) {
     cannotStart('当前浏览器无法开启 3D 画面，请使用支持 WebGL 的浏览器。',err);
     return;
@@ -232,7 +234,7 @@ async function init() {
   // V0.8 清晨东北侧斜暖阳：顺坡明亮照亮北坡压雪道与对岸南楼山，把 14–19m 高雾凇冷杉的长冰蓝树影斜铺压雪道！
   const SUN_DIR = new THREE.Vector3(0.86, 0.30, -0.38).normalize();
   const SHADOW_EXTENT = 76; // 152m x 152m 玩家周边高精实时长树影盒
-  const SHADOW_MAP_SIZE = 2048;
+  const SHADOW_MAP_SIZE = params.get('quality')==='ultra'?2048:1024;
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9bcdf5);
@@ -279,7 +281,6 @@ async function init() {
     sunLight.target.updateMatrixWorld();
   }
 
-  const params = new URLSearchParams(window.location.search);
   // 严格区分真实移动触屏与带触屏的 Windows 笔记本，杜绝桌面端误弹触控按钮压住左下速度数字！
   const isCoarsePointer = Boolean(
     window.matchMedia?.('(pointer: coarse)')?.matches &&
@@ -288,7 +289,35 @@ async function init() {
   const isTouchDevice = Boolean(isCoarsePointer && window.innerWidth <= 960);
   const reqQuality = params.get('quality');
   const reqIdx = reqQuality ? QUALITY_TIERS.findIndex((q) => q.id === reqQuality) : -1;
-  qualityIdx = reqIdx >= 0 ? reqIdx : isTouchDevice ? 2 : 0;
+  const defaultQuality=isTouchDevice?2:1;
+  const pacing=new FramePacing();
+  let adaptive=reqIdx<0;
+  qualityIdx=adaptive?defaultQuality:reqIdx;
+  const meter=$('frame-meter');
+  meter.hidden=params.get('stats')!=='1';
+  function resizeScene(){
+    const w=window.innerWidth,h=window.innerHeight,q=QUALITY_TIERS[qualityIdx];
+    const ratio=pixelRatio(w,h,window.devicePixelRatio,q.dprCap,qualityIdx,adaptive,pacing.step);
+    renderer.setDrawingBufferSize(w,h,ratio);
+    renderer.domElement.style.width=w+'px';
+    renderer.domElement.style.height=h+'px';
+  }
+  function trackFrame(delta){
+    const step=pacing.step;
+    if(!pacing.sample(delta,adaptive))return;
+    if(step!==pacing.step)resizeScene();
+    if(!meter.hidden){
+      const canvas=renderer.domElement;
+      meter.textContent=Math.round(1000/pacing.average)+' FPS  ·  '+pacing.average.toFixed(1)+' ms  ·  '+canvas.width+' × '+canvas.height;
+    }
+  }
+  function cycleQuality(){
+    // Auto → medium → low → ultra → high → auto
+    const next=adaptive?2:[1,-1,3,0][qualityIdx];
+    adaptive=next===-1;
+    pacing.reset();
+    return applyQuality(adaptive?defaultQuality:next);
+  }
   let state = 'sandbox'; // tour | sandbox | ride | swoop | playing | switcher | fullmap | passport | photo | finished
   let sceneAnim = null, imprints = null;
 
@@ -300,15 +329,14 @@ async function init() {
   function applyQuality(idx) {
     qualityIdx = (idx + QUALITY_TIERS.length) % QUALITY_TIERS.length;
     const q = QUALITY_TIERS[qualityIdx];
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
-    renderer.setSize(window.innerWidth, window.innerHeight);
+    resizeScene();
     atmosphere.syncFogDensity();
     atmosphere.sky.quality(q.terrainSegs);
     atmosphere.floodlights?.air.setDetail(q.shadows);
     syncShadowActive();
     imprints?.setQuality(q.terrainSegs);
-    ui.sbQualityBtn.textContent = `画质 · ${q.label}`;
-    ui.btnQuality.textContent = '画质 · '+q.label;
+    const label='画质 · '+(adaptive?'自动':q.label);
+    ui.sbQualityBtn.textContent=ui.btnQuality.textContent=label;
     if (sceneAnim?.setTerrainQuality) {
       const result=sceneAnim.setTerrainQuality(q.terrainSegs,q.texRes);
       if(state==='tour'&&tour.run)tour.last=-1;
@@ -387,7 +415,11 @@ async function init() {
   const spray = new SnowSprayParticles(skierFX,riderVis.contact,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
   const camRig = new DualCameraRig(camera);
   const startingLens=camRig.setPreset(params.get('camera'));
-  ui.btnCamDist.textContent='机位 · '+startingLens.label;
+  function showLens(p){
+    ui.btnCamDist.textContent='机位 · '+p.label;
+    $('lens-name').textContent=p.label;
+  }
+  showLens(startingLens);
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
   const ghost = new GhostSystem(scene,riderVis,modelSlots?.rigSpec);
@@ -1204,7 +1236,7 @@ async function init() {
 
   function cycleCamPreset() {
     const p = camRig.cyclePreset();
-    if(ui.btnCamDist)ui.btnCamDist.textContent = `机位 · ${p.label}`;
+    showLens(p);
   }
 
   function toggleFullMap() {
@@ -1265,6 +1297,11 @@ async function init() {
       if (state === 'playing') { e.preventDefault(); openSwitcher(); return; }
     }
     if (state !== 'playing') return;
+    if(e.code==='F3'){
+      e.preventDefault();
+      if(!e.repeat)meter.hidden=!meter.hidden;
+      return;
+    }
     if (e.code === 'KeyH') { e.preventDefault(); setMinimalHud(!minimalHud); return; }
     if (e.code === 'KeyV') { e.preventDefault(); cycleCamPreset(); return; }
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
@@ -1294,8 +1331,9 @@ async function init() {
     if (selectedMission) launchDrop(selectedMission.startTrailId, selectedMission, false);
   });
   ui.sbBoardBtn.addEventListener('click', toggleBoard);
-  ui.sbQualityBtn.addEventListener('click', () => applyQuality(qualityIdx + 1));
-  ui.btnQuality.addEventListener('click', () => applyQuality(qualityIdx + 1));
+  ui.sbQualityBtn.addEventListener('click',cycleQuality);
+  ui.btnQuality.addEventListener('click',cycleQuality);
+  $('btn-lens').addEventListener('click',cycleCamPreset);
   ui.sbTouchBtn.addEventListener('click', () => {
     touchMode = touchMode === 'on' ? 'off' : 'on';
     syncTouchUi();
@@ -1420,7 +1458,7 @@ async function init() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     resultScreen.resize();
-    applyQuality(qualityIdx);
+    resizeScene();
   });
 
   // 直达挑战、乘车、指定雪道和地图优先于默认的雪场漫游
@@ -1651,6 +1689,8 @@ async function init() {
     setQuality: async (id) => {
       const idx = QUALITY_TIERS.findIndex((q) => q.id === id);
       if (idx < 0) return false;
+      adaptive=false;
+      pacing.reset();
       await applyQuality(idx);
       await atmosphere.sky.ready;
       renderScene();
@@ -1667,7 +1707,7 @@ async function init() {
     },
     setCamPreset: (id) => {
       const p = camRig.setPreset(id);
-      if(ui.btnCamDist)ui.btnCamDist.textContent = `机位 · ${p.label}`;
+      showLens(p);
       camRig.snap(phys);
       renderScene();
       return p.id;
@@ -2067,16 +2107,20 @@ async function init() {
       const slot = arSlots[i];
       const item = placed[i];
       if (!item) {
-        slot.el.hidden = true;
+        if(!slot.el.hidden)slot.el.hidden=true;
         continue;
       }
-      slot.el.hidden = false;
-      slot.el.className = `ar-pin ar-pin--${item.levelKey}${item.isFar ? ' is-far' : ' is-near'}`;
-      slot.dot.className = `tw-dot tw-dot--${item.levelKey === 'lift' ? 'intermediate' : item.levelKey}`;
-      slot.code.hidden = true;
-      slot.name.textContent = item.name;
-      slot.dist.textContent = `${item.distM}m`;
-      slot.detail.textContent = item.detail;
+      if(slot.el.hidden)slot.el.hidden=false;
+      const level='ar-pin ar-pin--'+item.levelKey+(item.isFar?' is-far':' is-near');
+      if(slot.el.className!==level){
+        slot.el.className=level;
+        slot.dot.className='tw-dot tw-dot--'+(item.levelKey==='lift'?'intermediate':item.levelKey);
+        slot.code.hidden=true;
+      }
+      if(slot.name.textContent!==item.name)slot.name.textContent=item.name;
+      const distance=item.distM+'m';
+      if(slot.dist.textContent!==distance)slot.dist.textContent=distance;
+      if(slot.detail.textContent!==item.detail)slot.detail.textContent=item.detail;
       slot.el.style.setProperty('--card-offset', `${(item.cardX - item.sx).toFixed(1)}px`);
       slot.el.style.setProperty('--stem-h', `${item.stemH}px`);
       slot.el.style.transform = `translate3d(${item.sx.toFixed(1)}px, ${item.sy.toFixed(1)}px, 0) translate(-50%, calc(-100% + 4.5px))`;
@@ -2140,8 +2184,7 @@ async function init() {
     }
   }
 
-  // 帧率监控（连续 3 秒 <25fps 自动降级省电模式）
-  let lowFpsSec = 0;
+  // 物理固定步长独立于渲染分辨率和帧率。
   const FIXED_DT = 1 / 60;
   let acc = 0, lastTs = performance.now(), hudAcc = 0, elapsedAnim = 0;
 
@@ -2284,21 +2327,11 @@ async function init() {
     requestAnimationFrame(frame);
     if (pageHidden) { lastTs = now; return; }
     if(state==='photo'){lastTs=now;studio.frame();return;}
+    if(state==='playing'||state==='ride'||state==='tour')trackFrame(now-lastTs);
     const rawDt = Math.max(0, Math.min(0.05, (now - lastTs) / 1000));
     lastTs = now;
 
     if (state === 'playing') {
-      // 移动端低帧率自动降级（连续 3s <25fps 自动降一档至省电画质）
-      if (isTouchDevice && rawDt > 0.04 && qualityIdx < QUALITY_TIERS.length - 1) {
-        lowFpsSec += rawDt;
-        if (lowFpsSec >= 3.0) {
-          lowFpsSec = 0;
-          applyQuality(qualityIdx + 1);
-        }
-      } else {
-        lowFpsSec = Math.max(0, lowFpsSec - rawDt);
-      }
-
       acc += rawDt;
       while (acc >= FIXED_DT) {
         const merged = getMergedInput();

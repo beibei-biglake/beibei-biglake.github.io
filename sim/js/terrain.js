@@ -919,6 +919,7 @@ export function buildBeidahuSceneObjects(
     previous.call(this,renderer,sc,camera,...args);
     clip.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     eye.setFromMatrixPosition(camera.matrixWorld);
+    netSystem.selectPoles(eye);
     audience?.select(eye,clip,seconds,currentTerrainSegs,spectatorTarget,raceTime);
     snowmaking.select(eye,clip,seconds,currentTerrainSegs);
     airborne.select(renderer,eye,clip,seconds,currentTerrainSegs);

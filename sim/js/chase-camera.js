@@ -7,8 +7,8 @@ const view=(id,label,distance,extend,height,rise,fovBase,fovAdd,offset)=>({
 const presets=[
   view('close','近景',4.48,.78,1.96,.36,52,9,.354),
   view('carve','贴刃',3.04,.70,1.16,.22,46,8,.232),
-  view('standard','标准',5.95,2,2.25,.68,58,10,.358),
-  view('wide','远景',8.2,2.6,3.05,.85,62,11,.386),
+  view('standard','标准',7.35,1.87,3.34,.92,56,7.5,.384),
+  view('wide','远景',9.4,2.25,4.25,.9,60,8,.4),
 ];
 const overhead=view('overhead','俯视',26,0,42,0,52,0,.386);
 const v=()=>new T.Vector3();
@@ -45,7 +45,7 @@ export class DualCameraRig{
   constructor(camera){
     this.camera=camera;
     this.mode='chase';
-    this.presetIdx=0;
+    this.presetIdx=presets.findIndex(lens=>lens.id==='standard');
     this.initialized=false;
     this.curPos=v();
     this.curLook=v();

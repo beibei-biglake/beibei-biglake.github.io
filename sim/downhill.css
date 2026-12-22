@@ -299,3 +299,18 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
   #hud .progress-chips { flex-direction:column; align-items:flex-start; }
   #hud-ghost-split[data-source] { font-size:11px; }
 }
+
+#hud #btn-lens kbd { border:1px solid #ffffff70; padding:2px 4px; color:#e2f4ff; border-radius:4px; font:700 11px/1 Arial,sans-serif; }
+#frame-meter { background:#061829ec; color:#e0f7ff; border-radius:8px; padding:7px 11px; font:600 13px/1.3 ui-monospace,monospace; pointer-events:none; }
+@media(max-width:959px),(max-height:530px) {
+  #hud #btn-lens { display:none; }
+}
+@media(min-width:1050px) and (min-height:650px) {
+  #hud .tw-center-sub,#hud .mini-chip { font-size:14px; color:#f0f8ff; }
+  #hud .minipill-sub,#hud .minipill-stance { font-size:15px; text-shadow:0 1px 3px #00172f,0 2px 8px #00172f; }
+  #hud .tw-title { font-size:20px; }
+  #hud .minipill-speed strong { text-shadow:0 2px 5px #001931ac; }
+  #hud .ar-pin .ar-card { backdrop-filter:none; background:#071d32ed; }
+  #hud .ar-pin .ar-name { font-size:15px; }
+  #hud .ar-pin .ar-dist,#hud .ar-pin .ar-card__detail { font-size:13px; }
+}

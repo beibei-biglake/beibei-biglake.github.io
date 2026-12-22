@@ -228,10 +228,12 @@
       <div class="hud-compact-bar" id="hud-compact-bar">
         <button class="tool-btn tool-btn--accent" id="btn-switcher" type="button" title="换雪道 [L / Esc]"><svg class="glyph" aria-hidden="true"><use href="#ic-mountain"/></svg>换雪道</button>
         <button class="tool-btn" id="btn-atmo-quick" type="button" title="切换时段 [T]"><svg class="glyph" aria-hidden="true"><use href="#ic-sun"/></svg><span id="hud-light-label">日场</span></button>
+        <button class="tool-btn" id="btn-lens" type="button" title="切换机位 [V]"><span id="lens-name">标准</span><kbd>V</kbd></button>
         <button class="tool-btn" id="btn-photo-quick" type="button" title="拍照 [P]" aria-label="拍照"><svg class="glyph" aria-hidden="true"><use href="#ic-camera"/></svg></button>
         <button class="tool-btn" id="btn-sandbox-quick" type="button" title="回全山沙盘"><svg class="glyph" aria-hidden="true"><use href="#ic-map"/></svg>沙盘</button>
         <button class="tool-btn" id="btn-hud-more" type="button" title="展开或收起工具 [H]" aria-expanded="false"><svg class="glyph" aria-hidden="true"><use href="#ic-gear"/></svg><span id="hud-more-label">更多</span></button>
       </div>
+      <output id="frame-meter" hidden aria-live="off">测量中…</output>
       <div class="telemetry-card">
         <div class="speed-box">
           <strong id="hud-speed">0</strong>
@@ -248,7 +250,7 @@
         <button class="tool-btn tool-btn--accent" id="btn-switcher-full" type="button" title="重选雪道 [L / Esc]">换雪道</button>
         <button class="tool-btn" id="btn-sandbox" type="button" title="返回 3D 全山沙盘选点">回沙盘</button>
         <button class="tool-btn" id="btn-cam" type="button" title="切换追尾/斜俯视 [Tab/C]">视角 · 追尾</button>
-        <button class="tool-btn" id="btn-cam-dist" type="button" title="切换近景/贴刃/标准/远景机位 [V]">机位 · 近景</button>
+        <button class="tool-btn" id="btn-cam-dist" type="button" title="切换近景/贴刃/标准/远景机位 [V]">机位 · 标准</button>
         <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板 [B]">雪板 · 单板</button>
         <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">回岔口</button>
         <button class="tool-btn" id="btn-wing-pin" type="button" title="开关 3D 空间 AR 雪道悬浮标">引导 · 开</button>
@@ -258,7 +260,7 @@
         <button class="tool-btn" id="btn-passport-full" type="button" title="打开全山打卡护照">护照 0/10</button>
         <button class="tool-btn" id="btn-photo-full" type="button" title="无 UI 拍照模式 [P]">拍照</button>
         <button class="tool-btn" id="btn-map" type="button" title="全山平面拓扑图 [M]">全山图</button>
-        <button class="tool-btn" id="btn-quality" type="button" title="切换极致/高/中/省电话质">极致</button>
+        <button class="tool-btn" id="btn-quality" type="button" title="切换自动/中/省电/极致/高画质 · F3 查看帧率">极致</button>
         <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [Y]">重新开始</button>
         <button class="tool-btn" id="btn-audio" type="button" title="开关雪声风声">声音 · 开</button>
       </div>
