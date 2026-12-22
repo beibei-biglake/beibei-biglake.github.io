@@ -148,6 +148,16 @@ for(const board of ['ski','snowboard']){
       const paused=film.frame(0,1);
       gate.update(217.8,camera,paused);
       assert.equal(seek.value,time,'foil drifted in a paused replay');
+      for(const where of [.02,.933,.36,.44,.12,1,0,1]){
+        film.seek(where,1);
+        const picked=film.frame(0,1);
+        gate.update(224.7,camera,picked);
+        assert.ok(Math.abs(film.progress-where)<1e-9);
+        assert.equal(picked.deltaTime,0);
+        assert.equal(ribbons.visible,picked.elapsedSec>=picked.split);
+        if(where===1)assert.ok(Math.abs(time-seek.value)<1e-7);
+        assert.ok(picked.elapsedSec<=score);
+      }
     }
     film.close();
     gate.update(228,null,runner);

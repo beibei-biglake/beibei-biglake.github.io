@@ -126,6 +126,20 @@ export class FinishTape {
   at(i){return this.frames[(this.head-this.length+i+count)%count]}
   stamp(i){return this.at(i)[this.stride-1]}
 
+  crossing(gate){
+    if(!gate)return -1;
+    const {cos,sin,x,z,halfSpan}=gate;
+    const stamp=this.stride-2;
+    for(let i=this.length-1;i>0;i--){
+      const a=this.at(i-1),b=this.at(i);
+      const from=(a[0]-x)*sin+(a[2]-z)*cos;
+      const to=(b[0]-x)*sin+(b[2]-z)*cos;
+      if(to>0||from<=0||Math.abs((b[0]-x)*cos-(b[2]-z)*sin)>halfSpan-1.83)continue;
+      return lerp(a[stamp],b[stamp],from/(from-to));
+    }
+    return -1;
+  }
+
   sample(t){
     let i=clamp(this.cursor,0,this.length-2);
     while(i>0&&this.stamp(i)>t)i--;
@@ -256,7 +270,8 @@ export class FinishReplay {
     this.duration=Math.min(3.76,tape.last-tape.stamp(0));
     this.length=this.duration*1.714;
     this.active=true;
-    this.tape.view.activeTrail=runner.activeTrail;
+    tape.view.activeTrail=runner.activeTrail;
+    tape.view.split=tape.crossing(this.world.finishGate);
     this.saved=[this.ghost.pbMesh,this.ghost.challengerMesh,this.npc.group].map(o=>{
       const visible=o.visible;
       o.visible=false;
@@ -287,12 +302,25 @@ export class FinishReplay {
 
   play(skip=false){
     if(!this.active)return;
-    this.tape.cursor=0;
-    this.tape.step=-1;
+    this.seek(skip?1:0,1);
+  }
+
+  seek(fraction,density){
+    if(!this.active||!Number.isFinite(fraction))return;
+    this.runningTime=clamp(fraction,0,1)*this.length;
+    const tape=this.tape;
+    tape.cursor=0;tape.step=-1;
     this.spray.clear();
-    this.runningTime=skip?this.length:0;
-    this.playing=!skip;
-    this.frame(0,1);
+    // Restore the powder plume from the preceding half-second of contact.
+    // No particles or pole hits from the previous position survive a seek.
+    const target=tape.last-this.duration*(1-pace(this.runningTime/this.length));
+    const start=Math.max(tape.stamp(0),target-.569);
+    const steps=Math.ceil((target-start)*42);
+    for(let j=1;j<=steps;j++){
+      const p=tape.sample(lerp(start,target,j/steps));
+      this.spray.update((target-start)/steps,p,density);
+    }
+    this.frame(0,density);
   }
 
   frame(dt,density){
@@ -307,6 +335,7 @@ export class FinishReplay {
     const period=this.duration*(pace(this.progress)-pace(old));
     const replay=this.tape.sample(at);
     replay.finished=this.progress===1;
+    replay.deltaTime=period;
     if(period>0)this.spray.update(period,replay,density);
     cameraPath(this.tape,at,this.sides[+front],front,phase,this.camera.aspect<.95);
     const lens=front?finishComposition(this.world,this.tape,lerp(45,58,phase),phase,this.camera.aspect<.95):lerp(50,48,phase);
@@ -327,6 +356,7 @@ export class FinishReplay {
     for(const {o,visible} of this.saved)o.visible=visible;
     this.saved.length=0;
     this.spray.clear();
+    this.camera.zoom=1;
     this.camera.clearViewOffset();
   }
 }

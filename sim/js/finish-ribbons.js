@@ -10,11 +10,12 @@ export function splitTimer(frame){
     const x=pos.x-frame.x,z=pos.z-frame.z;
     const ahead=x*frame.sin+z*frame.cos;
     const side=x*frame.cos-z*frame.sin;
-    if(elapsedSec<lastTime&&ahead>0||ahead>3||elapsedSec<release)release=-1;
+    if((elapsedSec<lastTime&&ahead>0)||ahead>3||elapsedSec<release)release=-1;
     if(ahead<=0&&lastZ>0&&Math.abs(side)<frame.halfSpan-1.83&&
        elapsedSec>=lastTime&&elapsedSec-lastTime<.125&&lastZ-ahead<5){
       release=T.MathUtils.lerp(lastTime,elapsedSec,lastZ/(lastZ-ahead));
     }
+    if(runner.replay&&runner.split>=0)release=runner.split;
     // After continuing into the base the stopwatch stays fixed, but the
     // attraction, spectators and paper keep moving in real time.
     if(!runner.finished||runner.replay)freeStart=null;

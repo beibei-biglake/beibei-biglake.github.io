@@ -336,7 +336,8 @@
         <button type="button" id="result-pause" title="空格键暂停或继续">暂停</button>
         <button type="button" id="result-expand" aria-expanded="true" aria-controls="result-score">收起成绩</button>
         <button type="button" id="result-photo">保存照片</button>
-        <div class="result-film__line"><i id="result-film-fill"></i></div>
+        <input id="result-seek" type="range" min="0" max="1000" step="1" value="0"
+          aria-label="冲线回放进度" title="拖动选取画面，左右方向键微调，空格播放">
       </div>
     </div>
     <div class="result-score" id="result-score">

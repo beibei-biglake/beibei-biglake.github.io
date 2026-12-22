@@ -2062,7 +2062,6 @@ async function init() {
     if (pageHidden) { lastTs = now; return; }
     const rawDt = Math.max(0, Math.min(0.05, (now - lastTs) / 1000));
     lastTs = now;
-    elapsedAnim += rawDt;
 
     if (state === 'playing') {
       // 移动端低帧率自动降级（连续 3s <25fps 自动降一档至省电画质）
@@ -2117,8 +2116,6 @@ async function init() {
       }
     }
 
-    atmosphere.sky.update(rawDt);
-    floodlights.air.update(rawDt);
     const riding=state==='ride';
     if(riding)ride.step(rawDt);
     let timedRun=state==='playing'||state==='photo'||state==='inspect'?phys:null;
@@ -2128,7 +2125,11 @@ async function init() {
       updateSunFollow(focus.x,focus.y,focus.z);
       floodlights.updateNearestLights(focus.x,focus.z);
     }
-    sceneAnim.updateAnimated(rawDt, elapsedAnim, !riding, camera, riding?ride:null,timedRun);
+    const environmentDt=timedRun?.replay?timedRun.deltaTime:rawDt;
+    elapsedAnim+=environmentDt;
+    atmosphere.sky.update(environmentDt);
+    floodlights.air.update(environmentDt);
+    sceneAnim.updateAnimated(environmentDt, elapsedAnim, !riding&&state!=='finished', camera, riding?ride:null,timedRun);
     if(riding){
       ride.aim(rawDt);
       const p=ride.car.grip;
@@ -2137,7 +2138,7 @@ async function init() {
       npcSkiers.update(rawDt);
       rideUI.refresh(rawDt);
     }
-    renderScene(rawDt);
+    renderScene(environmentDt);
   }
 
   requestAnimationFrame(frame);
