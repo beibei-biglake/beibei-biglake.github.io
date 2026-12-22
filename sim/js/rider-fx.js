@@ -11,7 +11,8 @@ export { SnowSprayParticles } from './snow-spray.js';
 
 export class RiderVisuals {
   constructor(scene, modelSlots = null, light, sky) {
-    this.root = new THREE.Group();
+    // A nested scene can also be rendered alone for the close shadow.
+    this.root = new THREE.Scene();
     this.leanGroup = new THREE.Group();
     this.root.add(this.leanGroup);
     this.hasCustomSnowboard = Boolean(modelSlots?.riderSnowboard);

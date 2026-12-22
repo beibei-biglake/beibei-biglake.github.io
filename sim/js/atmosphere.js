@@ -218,6 +218,7 @@ export function buildNightFloodlightSystem(scene, world, modelSlots, mountainLig
 
   return {
     air: addResortNight(nightFxGroup,world,poles,lightMap,mountainLight.uniforms.uSnowfall),
+    lamps: activePointLights,
     poleCount: poles.length,
     nearLight: 0,
     setNightEnabled(isNight) {

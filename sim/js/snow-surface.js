@@ -1,3 +1,4 @@
+import { contactShader, contactShade, contactUniforms } from './rider-shadow.js';
 import { SnowPools, porticoShader } from './resort-snow.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -64,6 +65,7 @@ const surface=`
   uniform sampler2D uFresh;
   uniform vec3 uSnowRect;
   uniform vec4 uBoots, uDeck;
+  ${contactShader}
   #ifdef GROOMED
     varying vec3 vSnowWorldPos;
     varying vec3 vCourse;
@@ -201,21 +203,7 @@ const normals=`
 `;
 
 const shine=porticoShader+`
-  // Ambient occlusion directly under the deck gives height cues even
-  // when a low morning sun casts the real shadow far beyond the frame.
-  vec2 delta=metres-uBoots.xy;
-  if(uBoots.w>0. && dot(delta,delta)<32.){
-    float across=dot(delta,uDeck.xy);
-    float along=dot(delta,vec2(-uDeck.y,uDeck.x));
-    float h=uBoots.z;
-    vec2 offset=vec2(across,along)/vec2(uDeck.z+.27*h,.68+.22*h);
-    float narrow=exp(-dot(offset,offset)*1.43);
-    float wide=exp(-dot(delta,delta)/(.54+.58*h));
-    float shade=(.44*narrow+.17*wide)*uBoots.w;
-    vec3 transmission=vec3(1.)-shade*vec3(1.04,.964,.85);
-    outgoingLight*=transmission;
-    diffuseColor.rgb*=transmission;
-  }
+  ${contactShade}
   vec3 viewSnowDir=normalize(cameraPosition-snowPosition);
   vec3 snowHalf=normalize(viewSnowDir+uSunVector);
   vec3 snowN=normalize((vec4(normal,0.)*viewMatrix).xyz);
@@ -229,6 +217,7 @@ export function createSnowSurface(turnMap) {
   const pools=new SnowPools();
   const uniforms={
     ...pools.uniforms,
+    ...contactUniforms(),
     uGunFoot:{value:Array.from({length:3},()=>new THREE.Vector4(0,0,0,0))},
     uGunRime:{value:Array.from({length:3},()=>new THREE.Vector4())},
     uBoots:{value:new THREE.Vector4(0,0,0,0)},uDeck:{value:new THREE.Vector4()},
@@ -241,7 +230,23 @@ export function createSnowSurface(turnMap) {
       const h=c.air||0;
       const amount=visible&&!c.fresh ? 1/(1+.34*h+.038*h*h):0;
       uniforms.uBoots.value.set(c.center.x,c.center.z,h,amount);
-      uniforms.uDeck.value.set(c.left.x,c.left.z,board==='ski' ? .33:.245,0);
+      const ski=board==='ski';
+      const width=ski ? .083 : .174;
+      const offset=Math.sin(c.roll||0)*width;
+      // Transform the ground XZ displacement back to the two local axes.
+      // The projected basis is shorter and skewed on a steep traverse.
+      const l=c.left,f=c.forward;
+      const scale=1/Math.max(.16,l.x*f.z-l.z*f.x);
+      uniforms.uDeck.value.set(f.z*scale,-f.x*scale,width,ski?1:0);
+      uniforms.uRunner.value.set(-l.z*scale,l.x*scale,offset,0);
+      uniforms.uPoleTip.value.forEach((uniform,i)=>{
+        const p=c.poles?.[i];
+        if (!p || !p.initialized) uniform.set(0,0,0,0);
+        else {
+          const d=Math.max(0,p.clearance);
+          uniform.set(p.tip.x,p.tip.z,d,amount/(1+12*d));
+        }
+      });
     },
     patch(shader,groomed=false){
       Object.assign(shader.uniforms,uniforms);

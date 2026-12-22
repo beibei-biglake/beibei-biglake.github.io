@@ -1,3 +1,4 @@
+import {createRiderShadow} from './rider-shadow.js';
 import { createSnowfall } from './falling-snow.js';
 import { snapShadowTarget } from './mountain-light.js';
 import { SnowImprints } from './snow-imprints.js';
@@ -333,6 +334,7 @@ async function init() {
 
   const riderVis = new RiderVisuals(scene, modelSlots, sceneAnim.mountainLight.uniforms, atmosphere.sky.uniforms);
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
+  const riderShadow=createRiderShadow(riderVis,sceneAnim.snow.uniforms,sceneAnim.mountainLight.uniforms,floodlights.lamps);
   imprints=new SnowImprints(sceneAnim.snow,initQ.terrainSegs);
   const ribbon = new TrailRibbon(scene, riderVis.contact, world,720,imprints);
   const snowfall=createSnowfall(scene,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
@@ -342,6 +344,7 @@ async function init() {
     sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
     imprints.draw(renderer,phys.pos);
+    riderShadow.draw(renderer,camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     renderer.render(scene,camera);
   }
   const spray = new SnowSprayParticles(scene,riderVis.contact,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
