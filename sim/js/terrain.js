@@ -1,10 +1,15 @@
+import { plazaLight } from './resort-light.js';
+import { addTerminal, cabinPaint } from './lift-terminal.js';
+import { stationLayouts } from './station-layout.js';
+import { buildOlympicLodge, lobbyLights, lobbyCover } from './olympic-lodge.js';
+import { buildSummitCafe, cafeLights, cafeCover } from './summit-cafe.js';
 import { createSnowSurface } from './snow-surface.js';
 import { createWinterForest } from './winter-forest.js';
 import { createMountainLight } from './mountain-light.js';
 import { snowHeightSampler } from './snow-contact.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildHighResTrailMeshes, buildSafetyNetting } from './trail-assets.js';
-import { MAJOR_LIFT_EXITS, formatTrailInfo } from './trail-format.js';
+import { formatTrailInfo } from './trail-format.js';
 import { buildFullMountainTopology } from './topology.js';
 
 /**
@@ -174,6 +179,7 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     queryNearbyNets: () => [],
     netSegmentCount: 0,
   };
+  world.liftExits=stationLayouts(world);
   buildFullMountainTopology(world);
   return world;
 }
@@ -800,10 +806,11 @@ export function buildBeidahuSceneObjects(
 
   // 所有动态吊厢合并为 InstancedMesh（完整支持多子网格 Blender lift-cabin.glb 热替换 + 顺索道朝向！）
   const cabinInstList = [];
+  const cabinMaterial=cabinPaint(mountainLight.uniforms);
   const cabinIsGlb = Boolean(modelSlots?.liftCabinParts?.length);
   if (cabinIsGlb) {
     for (const part of modelSlots.liftCabinParts) {
-      const inst = new THREE.InstancedMesh(part.geometry, part.material, Math.max(1, animatedCabins.length));
+      const inst = new THREE.InstancedMesh(part.geometry, cabinMaterial, Math.max(1, animatedCabins.length));
       inst.castShadow = true;
       inst.receiveShadow = true;
       inst.frustumCulled = false;
@@ -843,15 +850,17 @@ export function buildBeidahuSceneObjects(
   const srx = -sdz, srz = sdx; // 滑行右侧向量
   const d14Yaw = Math.atan2(sdx, sdz);
 
-  // (1) 大顶子山 1200M 顶门小木屋（Blender landmark-chalet.glb 1:1 高度 6.8m，自带露台/长椅/插板架，仅补门檐招牌）
+  // Keep the original landmark coordinates and optional GLB override.
   const chaletX = d14Start[0] + srx * 25.5 + sdx * 16.5;
   const chaletZ = d14Start[2] + srz * 25.5 + sdz * 16.5;
   const chalet = modelSlots?.landmarkChalet
     ? createSummitChaletWithGlb(modelSlots.landmarkChalet.clone())
-    : createSummitChalet();
-  chalet.position.set(chaletX, getHeight(chaletX, chaletZ) - 0.12, chaletZ);
+    : buildSummitCafe(mountainLight.uniforms);
+  chalet.position.set(chaletX,getHeight(chaletX,chaletZ)-(modelSlots?.landmarkChalet ? .12:0),chaletZ);
   chalet.rotation.y = Math.atan2(-srx, -srz) - 0.14; // 正面朝向顶门发车广场
   landmarkGroup.add(chalet);
+  snow.pools.add(chalet,38,cafeLights,cafeCover);
+  world.summitCafe=chalet;
 
   // (1b) 北大湖顶门网红白狐狸雕塑（Blender landmark-fox.glb，稳落小木屋前广场 C 位面向滑手）
   const foxX = d14Start[0] + srx * 13.5 + sdx * 6.0;
@@ -859,11 +868,11 @@ export function buildBeidahuSceneObjects(
   const foxObj = modelSlots?.landmarkFox ? modelSlots.landmarkFox.clone() : createFallbackSnowFox();
   foxObj.position.set(foxX, getHeight(foxX, foxZ) - 0.06, foxZ);
   foxObj.rotation.y = Math.atan2(-srx, -srz) - 0.45;
-  landmarkGroup.add(foxObj);
+  landmarkGroup.add(plazaLight(foxObj,mountainLight.uniforms,0.61));
 
   // (1c) 大顶子山 1200M 高清海拔打卡立牌（与白狐狸和 J0 方向牌自然错位、互不遮挡）
-  const sign1200X = d14Start[0] + srx * 16.5 + sdx * 15.5;
-  const sign1200Z = d14Start[2] + srz * 16.5 + sdz * 15.5;
+  const sign1200X = d14Start[0] + srx * 21.9 + sdx * 2.7;
+  const sign1200Z = d14Start[2] + srz * 21.9 + sdz * 2.7;
   const sign1200 = createAltitudeSignboard({
     eyebrow: 'BEIDAHU SKI RESORT · 北大湖滑雪度假区',
     title: '大顶子山 1200M',
@@ -871,7 +880,8 @@ export function buildBeidahuSceneObjects(
     accent: '#38bdf8',
   });
   sign1200.position.set(sign1200X, getHeight(sign1200X, sign1200Z) - 0.15, sign1200Z);
-  sign1200.rotation.y = d14Yaw + Math.PI - 0.32;
+  sign1200.rotation.y = d14Yaw + Math.PI - 0.81;
+  sign1200.scale.setScalar(.82);
   landmarkGroup.add(sign1200);
 
   // (1d) 大顶子山山顶打卡相框门楼（Blender landmark-summit-gate.glb，正面面向发车广场）
@@ -880,7 +890,7 @@ export function buildBeidahuSceneObjects(
   const gate1200 = modelSlots?.landmarkSummitGate ? modelSlots.landmarkSummitGate.clone() : createFallbackSummitGate('1200M · 顶门打卡');
   gate1200.position.set(gate1200X, getHeight(gate1200X, gate1200Z) - 0.08, gate1200Z);
   gate1200.rotation.y = d14Yaw + Math.PI + 0.34;
-  landmarkGroup.add(gate1200);
+  landmarkGroup.add(plazaLight(gate1200,mountainLight.uniforms,0.75));
 
   // (1e) 顶门测风袋（橙白条纹）+ 彩色三角测风旗阵（轻盈随风摆动）
   const sockX = d14Start[0] - srx * 15.5 + sdx * 25;
@@ -898,57 +908,11 @@ export function buildBeidahuSceneObjects(
   animatedFlags.push(flagLine1200);
 
   // (1f) V0.85 北大湖实景设施：7 大主力索道上站大棚（lift-station.glb，4.8m 净宽出口直对雪道）、一步青云打卡石碑、红色压雪车、红底雪道参数牌、道边造雪炮阵！
-  world.liftExits = [];
-  for (const exitDef of MAJOR_LIFT_EXITS) {
-    const tr = world.trails.find((t) => t.id === exitDef.primaryTrailId) || world.heroTrail;
-    const p0 = tr.points[0];
-    const p1 = tr.points[Math.min(3, tr.points.length - 1)];
-    let edx = p1[0] - p0[0], edz = p1[2] - p0[2];
-    const elen = Math.hypot(edx, edz) || 1;
-    edx /= elen; edz /= elen;
-    const erx = -edz, erz = edx;
-    const exitYaw = Math.atan2(edx, edz);
-
-    let stX = p0[0] - edx * (exitDef.stationOffsetBackM || 12.0) + erx * (exitDef.stationOffsetSideM || 0);
-    let stZ = p0[2] - edz * (exitDef.stationOffsetBackM || 12.0) + erz * (exitDef.stationOffsetSideM || 0);
-    // 防挡道自检：除最高峰 G索/B索外，检查是否侵入其他雪道中心线，若侵入则顺外侧推离雪道
-    if (exitDef.id !== 'lift-exit-G' && exitDef.id !== 'lift-exit-B') {
-      for (const other of world.featuredTrails) {
-        if (other.id === tr.id || !other.points) continue;
-        let minD = Infinity;
-        for (let k = 0; k < other.points.length; k += 2) {
-          const d = Math.hypot(stX - other.points[k][0], stZ - other.points[k][2]);
-          if (d < minD) minD = d;
-        }
-        if (minD < (other.halfWidth || 14) + 8) {
-          const sideSign = (exitDef.stationOffsetSideM || -1) < 0 ? -1 : 1;
-          stX += erx * sideSign * 14;
-          stZ += erz * sideSign * 14;
-        }
-      }
-    }
-    const stY = getHeight(stX, stZ);
-
-    if (modelSlots?.liftStation) {
-      const stObj = modelSlots.liftStation.clone();
-      // 按 README 约定下沉 0.274m 使站房平台与地面齐平，+Z 朝向出站方向
-      stObj.position.set(stX, stY - 0.274, stZ);
-      stObj.rotation.y = exitYaw;
-      landmarkGroup.add(stObj);
-    }
-
-    // 玩家出站起点位于站房局部 (0, 0.274, 6.8) 前的 4.8m 净宽平台正中，避开左右闸机
-    const spawnX = stX + edx * 6.8;
-    const spawnZ = stZ + edz * 6.8;
-    world.liftExits.push({
-      ...exitDef,
-      stationX: stX,
-      stationY: stY,
-      stationZ: stZ,
-      spawnX,
-      spawnZ,
-      exitYaw,
-    });
+  for (const exitDef of world.liftExits) {
+    const tr=world.trails.find(t=>t.id===exitDef.primaryTrailId)||world.heroTrail;
+    const {stationX:stX,stationZ:stZ,exitYaw,sin:edx,cos:edz}=exitDef;
+    const erx=-edz,erz=edx;
+    addTerminal(landmarkGroup,exitDef,world,modelSlots,mountainLight.uniforms,cabinMaterial,snow.pools);
 
     // 每个主力索道/雪道入口旁立起北大湖同款红底白字雪道参数公示牌
     const specBoard = createRedTrailSpecBoard(tr);
@@ -960,19 +924,10 @@ export function buildBeidahuSceneObjects(
       : stZ - erz * Math.min(9.5, (tr.halfWidth || 12) * 0.55) + edz * 9.0;
     specBoard.position.set(sbX, getHeight(sbX, sbZ) - 0.08, sbZ);
     specBoard.rotation.y = exitYaw + 0.24;
-    landmarkGroup.add(specBoard);
+    landmarkGroup.add(plazaLight(specBoard,mountainLight.uniforms,2.62));
   }
 
-  // G索大顶子山顶门站房专属：在进站一侧悬停 1 台鲜红 8 人大吊厢（lift-cabin.glb）呈现真实进出站氛围
-  const gExit = world.liftExits.find((e) => e.id === 'lift-exit-G');
-  if (gExit && modelSlots?.liftCabin) {
-    const cabDock = modelSlots.liftCabin.clone();
-    const cx = gExit.stationX + srx * 1.9 + sdx * 0.2;
-    const cz = gExit.stationZ + srz * 1.9 + sdz * 0.2;
-    cabDock.position.set(cx, gExit.stationY + 0.95, cz);
-    cabDock.rotation.y = gExit.exitYaw;
-    landmarkGroup.add(cabDock);
-  }
+  const gExit=world.liftExits.find(e=>e.id==='lift-exit-G');
 
   // 「一步青云」打卡石碑（紧邻 G索 站房右侧出口，正面铭牌 +Z 清晰朝向出站广场）
   const qyBaseX = gExit ? gExit.stationX : d14Start[0];
@@ -982,7 +937,7 @@ export function buildBeidahuSceneObjects(
   const qyStone = createQingyunStoneLandmark(modelSlots?.landmarkQingyunStone);
   qyStone.position.set(qyX, getHeight(qyX, qyZ) - 0.08, qyZ);
   qyStone.rotation.y = d14Yaw - 0.32;
-  landmarkGroup.add(qyStone);
+  landmarkGroup.add(plazaLight(qyStone,mountainLight.uniforms,1.53));
 
   // 鲜红色履带压雪车（prop-groomer.glb）：停在 G索 站房左翼外侧广场 1 台（与红底雪道牌完全错开零遮挡）+ 奥体雪具大厅广场 1 台
   if (modelSlots?.propGroomer) {
@@ -991,7 +946,7 @@ export function buildBeidahuSceneObjects(
     const grZ = qyBaseZ - srz * 14.5 + sdz * 2.2;
     grTop.position.set(grX, getHeight(grX, grZ) - 0.06, grZ);
     grTop.rotation.y = d14Yaw + 0.58;
-    landmarkGroup.add(grTop);
+    landmarkGroup.add(plazaLight(grTop,mountainLight.uniforms,0.82));
 
     const olPos = lmMap['olympic-lodge'];
     if (olPos) {
@@ -999,7 +954,7 @@ export function buildBeidahuSceneObjects(
       const bx = olPos.x + 14, bz = olPos.z - 12;
       grBot.position.set(bx, getHeight(bx, bz) - 0.06, bz);
       grBot.rotation.y = 0.65;
-      landmarkGroup.add(grBot);
+      landmarkGroup.add(plazaLight(grBot,mountainLight.uniforms,0.82));
     }
   }
 
@@ -1108,7 +1063,7 @@ export function buildBeidahuSceneObjects(
     const gZ = baseZ - bRightZ * 13.5 + bFwdZ * 12.0;
     gate1404.position.set(gX, getHeight(gX, gZ) - 0.12, gZ);
     gate1404.rotation.y = nlFwdYaw + 0.32;
-    landmarkGroup.add(gate1404);
+    landmarkGroup.add(plazaLight(gate1404,mountainLight.uniforms,0.64));
 
     const sock1404 = createWindsockMast(0.8);
     const sX = nlX + bRightX * 7.8 - bFwdX * 2.5;
@@ -1120,13 +1075,15 @@ export function buildBeidahuSceneObjects(
     world.nanlouPlaza = { x: nlX, y: nlY, z: nlZ, yaw: nlFwdYaw - 0.38 };
   }
 
-  // (3) 奥体中心滑雪综合服务中心（Blender landmark-lodge.glb 1:1 高度 9.5m，正面朝向奥体山脚广场）
+  // (3) The ski centre faces the forecourt at the Olympic base.
   const olympicPos = lmMap['olympic-lodge'];
   if (olympicPos) {
-    const lodge = modelSlots?.landmarkLodge ? modelSlots.landmarkLodge.clone() : createOlympicSkiLodge();
-    lodge.position.set(olympicPos.x + 36, getHeight(olympicPos.x + 36, olympicPos.z - 28) - 0.15, olympicPos.z - 28);
+    const lodge = modelSlots?.landmarkLodge ? modelSlots.landmarkLodge.clone() : buildOlympicLodge(mountainLight.uniforms);
+    lodge.position.set(olympicPos.x + 36, getHeight(olympicPos.x + 36, olympicPos.z - 28) - (modelSlots?.landmarkLodge ? .15:0), olympicPos.z - 28);
     lodge.rotation.y = -0.35;
     landmarkGroup.add(lodge);
+    snow.pools.add(lodge,62,lobbyLights,lobbyCover);
+    world.olympicLodge=lodge;
   }
 
   // (4) 北美时光度假小镇建筑群（Base-2 H/K索核心区）
@@ -1145,6 +1102,7 @@ export function buildBeidahuSceneObjects(
   landmarkGroup.add(finishArch);
 
   scene.add(landmarkGroup);
+  for(const cluster of snow.pools.entries)snow.pools.bake(cluster);
 
   // 7. 全部 3D 方向路牌（S-D9 已用黑黄高危警示门架替代普通路牌，避免重叠）
   const signpostGroup = new THREE.Group();
@@ -1583,77 +1541,6 @@ function createSummitChaletWithGlb(glbRoot) {
   return g;
 }
 
-function createSummitChalet() {
-  const g = new THREE.Group();
-  const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a34, roughness: 0.86 });
-  const darkWood = new THREE.MeshStandardMaterial({ color: 0x5c3a20, roughness: 0.9 });
-  const snowRoofMat = new THREE.MeshStandardMaterial({ color: 0xf4f9ff, roughness: 0.62 });
-  const winMat = new THREE.MeshBasicMaterial({ color: 0xfde68a });
-
-  const body = new THREE.Mesh(new THREE.BoxGeometry(16, 6.8, 11), woodMat);
-  body.position.y = 3.4;
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(12.8, 5.8, 4), snowRoofMat);
-  roof.position.y = 9.5; roof.rotation.y = Math.PI / 4;
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(20, 0.75, 16), darkWood);
-  deck.position.set(0, 0.38, 1.5);
-  [body, roof, deck].forEach((m) => { m.castShadow = true; m.receiveShadow = true; });
-  g.add(body, roof, deck);
-
-  // 温暖发光木窗（朝向 +Z 广场正面）
-  for (let i = -1; i <= 1; i++) {
-    const w = new THREE.Mesh(new THREE.BoxGeometry(2.5, 1.9, 0.25), winMat);
-    w.position.set(i * 4.4, 3.8, 5.55);
-    g.add(w);
-  }
-
-  // 「顶门咖啡 · 热饮驿站」木招牌
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 112;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#3b2413'; ctx.fillRect(0, 0, 512, 112);
-  ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 6; ctx.strokeRect(6, 6, 500, 100);
-  ctx.fillStyle = '#fef3c7'; ctx.font = 'bold 42px "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('☕ 顶门咖啡 · 热饮驿站', 256, 56);
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.75, 0.24), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
-  sign.position.set(0, 6.1, 5.65);
-  sign.castShadow = true;
-  g.add(sign);
-
-  // 露台木长椅（2 组）
-  for (const bx of [-4.2, 4.2]) {
-    const benchTop = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.16, 0.65), woodMat);
-    benchTop.position.set(bx, 1.15, 7.6);
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.45, 0.55), darkWood);
-    legL.position.set(bx - 1.0, 0.92, 7.6);
-    const legR = legL.clone(); legR.position.x = bx + 1.0;
-    benchTop.castShadow = true;
-    g.add(benchTop, legL, legR);
-  }
-
-  // 室外彩色插雪板架（5 块斜靠雪板）
-  const rackBar = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.14, 0.14), darkWood);
-  rackBar.position.set(-7.2, 1.65, 7.5);
-  const rackL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.05, 0.5), darkWood);
-  rackL.position.set(-9.2, 1.2, 7.5);
-  const rackR = rackL.clone(); rackR.position.x = -5.2;
-  g.add(rackBar, rackL, rackR);
-  const boardCols = [0x0ea5e9, 0xf05445, 0xfacc15, 0x14b8a6, 0xa855f7];
-  boardCols.forEach((hex, idx) => {
-    const sb = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 1.65, 0.06),
-      new THREE.MeshStandardMaterial({ color: hex, roughness: 0.32 })
-    );
-    sb.position.set(-8.6 + idx * 0.72, 1.55, 7.65);
-    sb.rotation.x = -0.18;
-    sb.rotation.z = (idx % 2 === 0 ? 1 : -1) * 0.06;
-    sb.castShadow = true;
-    g.add(sb);
-  });
-
-  return g;
-}
-
 function createNanlouViewingDeck() {
   const g = new THREE.Group();
   const wood = new THREE.MeshLambertMaterial({ color: 0x7c5334 });
@@ -1674,36 +1561,6 @@ function createNanlouViewingDeck() {
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
   plaque.position.set(0, 4.8, -0.65); plaque.rotation.y = Math.PI;
   g.add(platform, monument, plaque);
-  return g;
-}
-
-function createOlympicSkiLodge() {
-  const g = new THREE.Group();
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
-  const glassMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc });
-  const roofMat = new THREE.MeshLambertMaterial({ color: 0x1e3a5f });
-  const snowMat = new THREE.MeshLambertMaterial({ color: 0xf8fbff });
-
-  const mainHall = new THREE.Mesh(new THREE.BoxGeometry(48, 11, 24), wallMat);
-  mainHall.position.y = 5.5;
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(52, 2.2, 27), roofMat);
-  roof.position.y = 12.1;
-  const roofSnow = new THREE.Mesh(new THREE.BoxGeometry(51, 0.9, 26), snowMat);
-  roofSnow.position.y = 13.6;
-  const glass = new THREE.Mesh(new THREE.BoxGeometry(40, 6.2, 0.5), glassMat);
-  glass.position.set(0, 5.2, 12.1);
-
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 80;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0c1f3a'; ctx.fillRect(0, 0, 512, 80);
-  ctx.fillStyle = '#fff'; ctx.font = 'bold 30px "Microsoft YaHei", sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText('奥体中心 · 滑雪综合服务中心', 256, 40);
-  const sign = new THREE.Mesh(new THREE.BoxGeometry(28, 3.2, 0.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
-  sign.position.set(0, 10.6, 12.4);
-
-  g.add(mainHall, roof, roofSnow, glass, sign);
   return g;
 }
 
@@ -1763,8 +1620,9 @@ function create3DJunctionSignpost(junc, getHeight) {
   const rx = -junc.dz, rz = junc.dx;
   const sideSign = junc.splitterSide === 'left' ? -1 : 1;
   const isSplitter = ['J1', 'J2', 'J3', 'J4', 'S-D16'].includes(junc.id);
-  const sx = isSplitter ? junc.x + rx * sideSign * 22 + junc.dx * 24 : junc.x + rx * 17 - junc.dx * 12;
-  const sz = isSplitter ? junc.z + rz * sideSign * 22 + junc.dz * 24 : junc.z + rz * 17 - junc.dz * 12;
+  const advance=junc.id==='J0' ? -4 : -12;
+  const sx = isSplitter ? junc.x + rx * sideSign * 22 + junc.dx * 24 : junc.x + rx * 17 + junc.dx * advance;
+  const sz = isSplitter ? junc.z + rz * sideSign * 22 + junc.dz * 24 : junc.z + rz * 17 + junc.dz * advance;
   const sy = getHeight(sx, sz);
 
   // A single sRGB face with a raised rim. Keep the lettering the same size

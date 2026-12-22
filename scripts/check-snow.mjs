@@ -34,8 +34,8 @@ for(let i=0;i<position.count;i++){
   const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
   assert.ok(Number.isFinite(x+y+z+uv.getX(i)+uv.getY(i)));
   const off=y-world.getHeight(x,z);
-  assert.ok(off>=-.40&&off<=1.33);
-  if(Math.abs(uv.getX(i))<13)eq(off,.28,.001);
+  assert.ok(i<piste.userData.pisteCount ? off>=-.40&&off<=1.33 : Math.abs(off)<4);
+  if(i<piste.userData.pisteCount && Math.abs(uv.getX(i))<13)eq(off,.28,.001);
   eq(Math.hypot(normal.getX(i),normal.getY(i),normal.getZ(i)),1);
   const amount=course.getZ(i);
   assert.ok(amount>=0&&amount<=1);

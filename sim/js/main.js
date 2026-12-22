@@ -332,6 +332,7 @@ async function init() {
   imprints=new SnowImprints(sceneAnim.snow,initQ.terrainSegs);
   const ribbon = new TrailRibbon(scene, riderVis.contact, world,720,imprints);
   function renderScene(){
+    sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
     imprints.draw(renderer,phys.pos);
     renderer.render(scene,camera);
@@ -1202,11 +1203,13 @@ async function init() {
       const sp = world.summitPlaza;
       if (sp) {
         updateSunFollow(sp.x + sp.dx * 14, sp.y, sp.z + sp.dz * 14);
-        const camX = sp.x - sp.dx * 13 - sp.rx * 3;
-        const camZ = sp.z - sp.dz * 13 - sp.rz * 3;
-        const camY = world.getHeight(camX, camZ) + 4.8;
-        camera.position.set(camX, camY, camZ);
-        camera.lookAt(sp.x + sp.dx * 15 + sp.rx * 5, sp.y + 3.0, sp.z + sp.dz * 15 + sp.rz * 5);
+        // Frame the forecourt from outside the terminal's canopy.
+        const camX=sp.x-sp.dx*4.33-sp.rx*5.12;
+        const camZ=sp.z-sp.dz*4.33-sp.rz*5.12;
+        camera.position.set(camX,world.getHeight(camX,camZ)+3.79,camZ);
+        camera.lookAt(sp.x+sp.dx*17+sp.rx*12.7,sp.y+2.53,sp.z+sp.dz*17+sp.rz*12.7);
+        camera.fov=61;
+        camera.updateProjectionMatrix();
         sceneAnim.updateAnimated(0.016, 1.2, false);
         updateHud();
         minimap.drawMini(phys, ghost);

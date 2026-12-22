@@ -140,9 +140,10 @@ export class SkiPhysics {
     this.resetToTrail(exitObj.primaryTrailId || this.world.heroTrail.id);
     this.spawnAt(exitObj.spawnX, exitObj.spawnZ, exitObj.exitYaw, 3.6);
     this.startElev = this.pos.y;
+    this.departure=exitObj.approachLengthM ? exitObj:null;
     this.routeChain = [exitObj.title, this.activeTrail.name];
     this.breadcrumb = [[this.pos.x, this.pos.z]];
-    this.lastCheckpoint = { x: exitObj.spawnX, z: exitObj.spawnZ, yaw: exitObj.exitYaw, label: exitObj.title };
+    this.lastCheckpoint = { x: exitObj.spawnX, z: exitObj.spawnZ, yaw: exitObj.exitYaw, label: exitObj.title, departure:this.departure };
     this.offTrailHint = null;
   }
 
@@ -152,6 +153,7 @@ export class SkiPhysics {
       return;
     }
     this.spawnAt(this.lastCheckpoint.x, this.lastCheckpoint.z, this.lastCheckpoint.yaw, 4.0);
+    this.departure=this.lastCheckpoint.departure||null;
     this.offTrailHint = null;
     this.finished = false;
   }
@@ -178,6 +180,7 @@ export class SkiPhysics {
   }
 
   spawnAt(x, z, yaw, initSpeed = 3.5) {
+    this.departure=null;
     const y = this.world.getHeight(x, z);
     this.pos.set(x, y, z);
     this.heading = yaw;
@@ -620,6 +623,21 @@ export class SkiPhysics {
       }
     }
 
+    // Two departure lanes cross D14 before reaching their own centreline.
+    // Keep the signposted route until the skier turns out or clears the
+    // crossing. This only affects wayfinding, never position or score.
+    const lane=this.departure;
+    if(lane){
+      const dx=x-lane.spawnX,dz=z-lane.spawnZ;
+      const forward=dx*lane.sin+dz*lane.cos;
+      const across=dx*lane.cos-dz*lane.sin;
+      if(forward<-.5 || forward>lane.approachLengthM || Math.abs(across)>6.5){
+        this.departure=null;
+      } else {
+        bestTrail=this.activeTrail;
+        bestDist=0;
+      }
+    }
     if (bestTrail && bestDist < 55) {
       if (bestTrail.id !== this.currentTrail?.id) {
         this.currentTrail = bestTrail;

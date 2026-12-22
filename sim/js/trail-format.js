@@ -105,8 +105,10 @@ export const MAJOR_LIFT_EXITS = [
     primaryTrailId: 'd16-beimei',
     directTrails: ['D16-北美大道', 'D15-逍遥大道', 'D26-远端山谷道'],
     desc: '全山最关键的换乘枢纽：右回奥体大厅、直下北美时光、左探 M 索山谷。',
-    stationOffsetBackM: 11.5,
-    stationOffsetSideM: 18.0,
+    stationOffsetBackM: 18,
+    stationOffsetSideM: 18,
+    exitAngle: .245,
+    approachLengthM: 50,
   },
   {
     id: 'lift-exit-E',
@@ -131,6 +133,7 @@ export const MAJOR_LIFT_EXITS = [
     desc: '120m 超宽阔刻滑练习场，出站就能大弯拉满、高速练走刃。',
     stationOffsetBackM: 11.5,
     stationOffsetSideM: 0,
+    exitAngle: .223,
   },
   {
     id: 'lift-exit-K',
@@ -141,7 +144,9 @@ export const MAJOR_LIFT_EXITS = [
     primaryTrailId: 'd9-jiuhao',
     directTrails: ['D9-九号道', 'D14-青云大道'],
     desc: '硬核玩家快速刷黑道专线：出站直面 D9-九号道 30° 陡坡或汇入青云中段。',
-    stationOffsetBackM: 11.5,
-    stationOffsetSideM: -24.0,
+    stationOffsetBackM: 18,
+    stationOffsetSideM: -17,
+    exitAngle: -.216,
+    approachLengthM: 50,
   },
 ];

@@ -1,3 +1,4 @@
+import { SnowPools, porticoShader } from './resort-snow.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 export async function loadTurnMap(basePath) {
@@ -55,6 +56,8 @@ function powderTexture() {
 }
 
 const surface=`
+  uniform sampler2D uWindowLight;
+  uniform vec4 uPortico;
   uniform sampler2D uPowder;
   uniform sampler2D uCuts;
   uniform sampler2D uFresh;
@@ -172,7 +175,7 @@ const normals=`
   normal=normalize(geomSnow+slopeEye-geomSnow*dot(slopeEye,geomSnow));
 `;
 
-const shine=`
+const shine=porticoShader+`
   // Ambient occlusion directly under the deck gives height cues even
   // when a low morning sun casts the real shadow far beyond the frame.
   vec2 delta=metres-uBoots.xy;
@@ -198,13 +201,15 @@ const shine=`
 export function createSnowSurface(turnMap) {
   const blank=new THREE.DataTexture(new Uint8Array([128,128,128,255]),1,1);
   blank.needsUpdate=true;
+  const pools=new SnowPools();
   const uniforms={
+    ...pools.uniforms,
     uBoots:{value:new THREE.Vector4(0,0,0,0)},uDeck:{value:new THREE.Vector4()},
     uCuts:{value:turnMap||blank}, uPowder:{value:powderTexture()},
     uSnowRect:{value:new THREE.Vector3()}, uFresh:{value:blank},
   };
   return {
-    uniforms,
+    uniforms,pools,
     setRider(c,board,visible){
       const h=c.air||0;
       const amount=visible&&!c.fresh ? 1/(1+.34*h+.038*h*h):0;

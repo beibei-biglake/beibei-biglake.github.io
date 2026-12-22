@@ -1,3 +1,4 @@
+import { inStation,addApron,apronWidth,apronDepth } from './station-layout.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 // Metre-scale pistes, boundary nets and junction markers.
@@ -89,8 +90,9 @@ export function buildPisteGeometry(world) {
     offsets.push(...side);
     return {tr,dense,offsets};
   }).filter(t=>t.dense.length>=2);
-  const total=runs.reduce((n,t)=>n+t.dense.length*t.offsets.length,0);
-  const quads=runs.reduce((n,t)=>n+(t.dense.length-1)*(t.offsets.length-1),0);
+  const exits=world.liftExits||[];
+  const total=runs.reduce((n,t)=>n+t.dense.length*t.offsets.length,exits.length*apronWidth*apronDepth);
+  const quads=runs.reduce((n,t)=>n+(t.dense.length-1)*(t.offsets.length-1),exits.length*(apronWidth-1)*(apronDepth-1));
   const pos=new Float32Array(total*3), normal=new Float32Array(total*3);
   const uv=new Float32Array(total*2), course=new Float32Array(total*3);
   const color=new Uint8Array(total*3), index=new Uint32Array(quads*6);
@@ -142,7 +144,13 @@ export function buildPisteGeometry(world) {
       }
     }
   }
+  const pisteCount=k;
+  for(const station of exits){
+    write=addApron(world,station,{pos,normal,color,course,uv,index},k,write);
+    k+=apronWidth*apronDepth;
+  }
   const geo=new THREE.BufferGeometry();
+  geo.userData.pisteCount=pisteCount;
   geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
   geo.setAttribute('normal',new THREE.BufferAttribute(normal,3));
   geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));
@@ -172,6 +180,7 @@ export function buildHighResTrailMeshes(scene,world,mountainLight,snow) {
 }
 
 function createBNetTexture() {
+  if(typeof document==='undefined')return null;
   const w = 512, h = 512;
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
@@ -351,7 +360,7 @@ export function buildSafetyNetting(scene, world) {
         const ex = p[0] + rx * side * netOff;
         const ez = p[2] + rz * side * netOff;
 
-        let isOpen = cumD < 34 || cumD > tr.lengthM - 55;
+        let isOpen = cumD < 34 || cumD > tr.lengthM - 55 || inStation(ex,ez,world.liftExits);
 
         if (!isOpen) {
           for (const j of junctions) {
@@ -455,7 +464,7 @@ export function buildSafetyNetting(scene, world) {
         const ex = p[0] + rx * side * brOff;
         const ez = p[2] + rz * side * brOff;
 
-        let blocked = false;
+        let blocked = inStation(ex,ez,world.liftExits);
         for (const other of allOpenable) {
           if (other.id === br.id) continue;
           if (pointDistToTrail(ex, ez, other) < other.halfWidth + 2.5) {
@@ -713,6 +722,7 @@ function createBlackRunWarningGate(label) {
   padL.position.set(-14.5, 1.2, 0);
   const padR = padL.clone(); padR.position.x = 14.5;
   g.add(pL, pR, padL, padR);
+  if(typeof document==='undefined')return g;
 
   const c = document.createElement('canvas');
   c.width = 640; c.height = 96;
