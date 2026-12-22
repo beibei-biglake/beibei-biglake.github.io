@@ -1,3 +1,4 @@
+import {createSpindrift} from './spindrift.js';
 import {createAirborne} from './airborne.js';
 import {createSnowmaking} from './snowmaking.js';
 import {createSummitPennantLine,createWindsockMast} from './summit-cloth.js';
@@ -582,6 +583,7 @@ export function buildBeidahuSceneObjects(
     if(segs!==currentTerrainSegs){
       rebuildTerrainChunks(segs);
       snowmaking.refit();
+      spindrift.refit();
     }
     const resTag = texRes === '4k' ? '4k' : '2k';
     // Invalidate a pending load even if this selection is already visible.
@@ -874,7 +876,8 @@ export function buildBeidahuSceneObjects(
   scene.add(signpostGroup);
 
   const airborne=createAirborne(world,snowmaking,mountainLight.uniforms,terrainOpts.weather);
-  scene.add(airborne.group);
+  const spindrift=createSpindrift(world,mountainLight.uniforms,terrainOpts.weather);
+  scene.add(airborne.group,spindrift.mesh);
   const previous=scene.onBeforeRender;
   const clip=new THREE.Frustum(),projection=new THREE.Matrix4(),eye=new THREE.Vector3();
   let seconds=0;
@@ -884,10 +887,11 @@ export function buildBeidahuSceneObjects(
     eye.setFromMatrixPosition(camera.matrixWorld);
     snowmaking.select(eye,clip,seconds,currentTerrainSegs);
     airborne.select(renderer,eye,clip,seconds,currentTerrainSegs);
+    spindrift.select(eye,clip,seconds,currentTerrainSegs);
   };
 
   return {
-    mountainLight, forest, snow, lifts, outcrops, snowmaking, airborne,
+    mountainLight, forest, snow, lifts, outcrops, snowmaking, airborne, spindrift,
     setTerrainQuality,
     getTerrainStats: () => ({
       segsPerChunk: currentTerrainSegs,
