@@ -21,6 +21,8 @@ export const tourStops=[
     house:'olympicLodge',from:[-8.51,3.72,30.64,-1.644,5.441,.718,52],to:[15.94,7.45,32.891,2.633,5.642,2.381,47]},
   {id:'nanlou',title:'南楼大道',lift:'B',route:'h18-nanlou',duration:10.7,
     shot:{index:186,arc:[2.856,1.199],radius:[7.348,3.935],height:[2.829,.567],lens:[46,42],span:4.87}},
+  {id:'park',title:'奥体地形公园',lift:'E',route:'zone-park',duration:11.5,
+    shot:{kind:'park',span:4.32,arc:[1.29,-1.31],radius:[5.85,6.2],height:[1.73,1.02],lens:[44,43],aim:.81}},
 ];
 
 function look(camera,eye,point,lens){

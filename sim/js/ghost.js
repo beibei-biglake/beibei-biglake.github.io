@@ -11,7 +11,7 @@ const STORAGE_PREFIX = 'beibei_beidahu_pb_v2_';
 // A full five-feature run is a different race from the former 202 m split.
 const storageKey=id=>STORAGE_PREFIX+id+(id==='zone-park'?'_full':'');
 
-function snapshot(p,distance){
+export function snapshot(p,distance){
   return [
     +p.elapsedSec.toFixed(3),+distance.toFixed(1),
     +p.pos.x.toFixed(2),+p.pos.y.toFixed(2),+p.pos.z.toFixed(2),
@@ -123,7 +123,7 @@ export function decodeGhostShareToken(token, world) {
       trailId: d.t,
       boardType: d.b === 1 ? 'ski' : 'snowboard',
       bestTime: totalSec,
-      maxSpeedKmh: d.k || 50,
+      maxSpeedKmh: Number.isFinite(d.k)?Math.round(d.k):50,
       nick: typeof d.n==='string'&&d.n?d.n.slice(0,6):'雪友',
       isChallenger: true,
       samples,

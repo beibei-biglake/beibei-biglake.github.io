@@ -1,4 +1,5 @@
 import {Tour} from './tour.js';
+import {parkChallenger} from './park-race.js';
 import {tourPanel} from './tour-panel.js';
 import {LiftRide,rideFor} from './lift-ride.js';
 import {ridePanel} from './ride-panel.js';
@@ -21,7 +22,7 @@ import { TopoMinimap } from './minimap.js';
 import { GhostSystem, encodeGhostShareToken, decodeGhostShareToken } from './ghost.js';
 import {FinishTape,FinishReplay} from './finish-replay.js';
 import {resultPanel} from './result-panel.js';
-import {timeTenths as formatTimeTenths} from './race-clock.js';
+import {timeTenths as formatTimeTenths,raceResult} from './race-clock.js';
 import { MountainSandbox } from './sandbox.js';
 import { SpecialZonesSystem } from './zones.js';
 import { loadOptionalModelSlots } from './model-slots.js';
@@ -857,6 +858,7 @@ async function init() {
       mapMode='free';
       enterSandbox();
     },
+    race:()=>showChallenger(parkChallenger(world)),
     ride:code=>{
       selectedLiftExitId='lift-exit-'+code;
       mapMode='lifts';
@@ -879,6 +881,7 @@ async function init() {
 
   function enterSandbox() {
     clearFinish();
+    ghost.setChallenger(null);
     state = 'sandbox';
     syncShadowActive();
     ui.hud.hidden = true;
@@ -1023,7 +1026,9 @@ async function init() {
     const hash = window.location.hash || '';
     const m = hash.match(/g=([A-Za-z0-9_-]+)/);
     if (!m) return null;
-    return decodeGhostShareToken(m[1], world);
+    const opponent=decodeGhostShareToken(m[1],world);
+    if(!opponent||!(opponent.trailId==='zone-powder'||world.trails.some(t=>t.id===opponent.trailId)))return null;
+    return opponent;
   }
 
   // 键盘与手机双区多点触控输入
@@ -1186,6 +1191,14 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if(!ui.chalOverlay.hidden){
+      if(e.code==='Escape'){e.preventDefault();ui.btnChalSandbox.click()}
+      if(e.code==='Tab'){
+        e.preventDefault();
+        (document.activeElement===ui.btnChalAccept?ui.btnChalSandbox:ui.btnChalAccept).focus();
+      }
+      return;
+    }
     if(state==='photo'){studio.ui.key(e);return}
     if(e.code==='KeyP'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&
         ['playing','finished','tour','ride','inspect'].includes(state)){
@@ -1314,7 +1327,7 @@ async function init() {
     if (!latestShareToken) return;
     const baseUrl = `${window.location.origin}${window.location.pathname}`;
     const url = `${baseUrl}#g=${latestShareToken}`;
-    const text = `我在「北北的大湖」3D 北大湖滑完了【${formatTrailInfo(phys.activeTrail, false).display}】（${formatTimeTenths(phys.elapsedSec)} · 极速 ${Math.round(phys.maxSpeedReached * 3.6)} km/h${zones.trickScore > 0 ? ` · 特技 ${zones.trickScore} 分` : ''}），点链接直接和我的金橙幽灵车同屏飙一趟：${url}`;
+    const text = `我在「北北的大湖」3D 北大湖滑完了【${formatTrailInfo(phys.activeTrail, false).display}】（${formatTimeTenths(phys.elapsedSec)} · 极速 ${Math.round(phys.maxSpeedReached * 3.6)} km/h${zones.trickScore > 0 ? ` · 特技 ${zones.trickScore} 分` : ''}），点链接，和我的金色身影同屏竞速：${url}`;
     try {
       await navigator.clipboard.writeText(text);
       ui.shareStatus.textContent = '✓ 挑战短链与战绩文案已复制，快去群里发给雪友！';
@@ -1323,14 +1336,48 @@ async function init() {
     }
   });
 
-  ui.btnChalAccept.addEventListener('click', () => {
-    if (!pendingChallenger) return;
+  function showChallenger(opponent){
+    if(!opponent)return;
+    pendingChallenger=opponent;
+    selectedDropId=opponent.trailId;
+    mapMode='free';
+    const park=selectedDropId==='zone-park';
+    const tr=world.trails.find(t=>t.id===selectedDropId);
+    const info=formatTrailInfo(tr,selectedDropId==='zone-powder');
+    if(park)enterTour('park',{pause:true,progress:.737,clean:false});
+    else enterSandbox();
+    ui.sandboxUi.inert=true;
+    ui.sandboxUi.style.visibility='hidden';
+    ui.chalOverlay.classList.toggle('on-piste',park);
+    ui.chalTitle.textContent=info.name;
+    $('chal-code').textContent=info.code;
+    $('chal-nick').textContent=opponent.nick||'雪友';
+    $('chal-board').textContent=opponent.boardType==='ski'?'双板':'单板';
+    $('chal-time').textContent=formatTimeTenths(opponent.bestTime);
+    $('chal-speed').textContent=opponent.maxSpeedKmh;
+    $('chal-tricks').hidden=opponent.trickScore==null;
+    $('chal-points').textContent=opponent.trickScore??'';
+    const touch=touchMode==='on'||(touchMode==='auto'&&isTouchDevice);
+    ui.chalDesc.textContent=park
+      ?'金色身影是对手。'+(touch?'按住加速，腾空时长按跳跃抓板。':'按 W 压低加速，腾空时按 E 抓板。')
+      :'跟住金色身影，抢先冲线。'+(touch?'按住加速，轻点左右转弯。':'按 W 加速，A / D 转弯。');
+    ui.chalOverlay.hidden=false;
+    ui.btnChalAccept.focus({preventScroll:true});
+  }
+  function closeChallenge(){
+    ui.chalOverlay.hidden=true;
+    ui.sandboxUi.inert=false;
+    ui.sandboxUi.style.visibility='';
+    pendingChallenger=null;
+  }
+  ui.btnChalAccept.addEventListener('click',()=>{
+    if(!pendingChallenger)return;
     ghost.setChallenger(pendingChallenger);
-    selectedDropId = pendingChallenger.trailId;
-    launchDrop(pendingChallenger.trailId, null, false);
+    closeChallenge();
+    launchDrop(selectedDropId,null,state==='tour');
   });
-  ui.btnChalSandbox.addEventListener('click', () => {
-    ui.chalOverlay.hidden = true;
+  ui.btnChalSandbox.addEventListener('click',()=>{
+    closeChallenge();
     enterSandbox();
   });
 
@@ -1351,15 +1398,12 @@ async function init() {
   // 直达挑战、乘车、指定雪道和地图优先于默认的雪场漫游
   setProgress(100, '准备就绪！');
   ui.loading.hidden = true;
-  pendingChallenger = parseChallengerFromHash();
-  if (!pendingChallenger && params.get('board')==='ski' && phys.boardType!=='ski') toggleBoard();
+  pendingChallenger=parseChallengerFromHash()||(params.get('challenge')==='park'?parkChallenger(world):null);
+  if(params.get('board')==='ski'&&phys.boardType!=='ski')toggleBoard();
 
-  if (pendingChallenger) {
-    enterSandbox();
-    const tr = world.trails.find((t) => t.id === pendingChallenger.trailId);
-    ui.chalTitle.textContent = `${pendingChallenger.nick} 向你发起【${tr ? formatTrailInfo(tr, false).display : pendingChallenger.trailId}】幽灵车挑战！`;
-    ui.chalDesc.textContent = `TA 滑出了 ${formatTimeTenths(pendingChallenger.bestTime)}（最高时速 ${pendingChallenger.maxSpeedKmh} km/h），点击应战将同屏加载金橙色雪友幽灵车！`;
-    ui.chalOverlay.hidden = false;
+  if(pendingChallenger){
+    if(!reqAtmo&&pendingChallenger.trailId==='zone-park')setAtmosphereMode('morning');
+    showChallenger(pendingChallenger);
   } else if (params.has('ride')) {
     const id='lift-exit-'+params.get('ride').toUpperCase();
     const st=world.liftExits.find(e=>e.id===id);
@@ -2190,7 +2234,8 @@ async function init() {
       ui.finBadge.textContent=formatTrailInfo(phys.activeTrail,false).display;
       ui.finPbBadge.hidden=!pbRes.isNewPB;
       ui.finTitle.textContent=phys.finishBase.replace(/^Base-\d+\s*·?\s*/,'').split(/[(（]/)[0].trim();
-      ui.finSub.textContent=activeMission?'任务「'+activeMission.name+'」结束':'';
+      ui.finSub.classList.toggle('race-line',ghost.isChallengerActive);
+      ui.finSub.textContent=ghost.isChallengerActive?raceResult(phys.elapsedSec,ghost.challengerData):activeMission?'任务「'+activeMission.name+'」结束':'';
       ui.finTime.textContent = formatTimeTenths(phys.elapsedSec);
       ui.finMaxSpd.textContent = `${Math.round(phys.maxSpeedReached * 3.6)} km/h`;
       ui.finDrop.textContent = `${Math.round(phys.verticalDrop)} m`;

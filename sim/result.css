@@ -76,6 +76,7 @@
 .result-stats strong { display:block; font-size: 17px; margin-top: 3px; font-family: Arial,sans-serif; }
 
 #finish-sub { font-size: 12px; line-height:1.55; color: #c0d8e7; margin: 12px 0 0; }
+#finish-sub.race-line { font-weight:700; font-size:13px; color:#ffd373; }
 #finish-sub:empty, #share-status:empty { display: none; }
 .result-actions { margin-top: 17px; }
 .result-actions button { padding: 10px 4px; border-radius: 9px; background: #d3f0ff16; min-height: 43px; border: 1px solid var(--border); }

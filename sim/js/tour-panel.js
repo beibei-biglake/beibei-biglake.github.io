@@ -17,6 +17,7 @@ export function tourPanel(tour,callbacks){
     shade=level;
     curtain.style.opacity=level.toFixed(3);
   }
+  get('tour-total').textContent=pad(tourStops.length);
   const steps=tourStops.map((s,i)=>{
     const btn=document.createElement('button');
     btn.type='button';
@@ -63,7 +64,9 @@ export function tourPanel(tour,callbacks){
       '落差 '+Math.round(route.verticalDrop)+' m'].filter(Boolean).join('　·　');
     get('tour-code').textContent=code;
     get('tour-go-label').textContent='从 '+code+' 开滑';
-    get('tour-ride-label').textContent='乘 '+stop.lift+' 索';
+    const race=stop.id==='park';
+    get('tour-ride-label').textContent=race?'挑战试滑员':'乘 '+stop.lift+' 索';
+    get('tour-ride').querySelector('use').setAttribute('href',race?'#ic-peak':'#ic-cab');
     get('tour-count').textContent=pad(tour.index+1);
     for(const [i,btn] of steps.entries()){
       btn.setAttribute('aria-pressed',String(i===tour.index));
@@ -82,7 +85,7 @@ export function tourPanel(tour,callbacks){
   });
   get('tour-go').addEventListener('click',()=>callbacks.go(tour.stop.route));
   get('tour-map').addEventListener('click',()=>callbacks.map(tour.stop));
-  get('tour-ride').addEventListener('click',()=>callbacks.ride(tour.stop.lift));
+  get('tour-ride').addEventListener('click',()=>tour.stop.id==='park'?callbacks.race():callbacks.ride(tour.stop.lift));
   return {
     open(key,options){
       root.classList.add('is-tour');

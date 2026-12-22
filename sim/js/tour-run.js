@@ -1,4 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
+import {parkLine} from './park-race.js';
 import {SkiPhysics} from './physics.js';
 
 // An independent skier, driven by the same keys and collisions as a run.
@@ -6,7 +7,7 @@ import {SkiPhysics} from './physics.js';
 // A preview cannot finish a mission, set a PB or collect a passport stamp.
 const rate=120;
 const {lerp,clamp,smoothstep}=T.MathUtils;
-const numbers=['heading','speed','tuckAmount','brakeAmount','leanAngle','airTime','airSpinAngle','carveIntensity','elapsedSec'];
+const numbers=['heading','speed','tuckAmount','brakeAmount','leanAngle','airTime','airSpinAngle','carveIntensity','elapsedSec','boxSlide'];
 const flags=['grounded','isGrabbing','inPowderZone','finished'];
 function capture(p){
   const s={pos:p.pos.clone(),vel:p.vel.clone()};
@@ -32,6 +33,13 @@ function steer(p,yaw,t,kind,sign){
 
 export function tourRun(world,spec,board){
   const {route,index,kind='carve',sign=1,speed=15.8,span=5.36}=spec;
+  if(kind==='park'){
+    const frames=[];
+    const p=parkLine(world,board,r=>frames.push(capture(r)));
+    const path=frames.slice(-Math.ceil((span+.32)*60)-1);
+    const yaw=world.manifest.parkZone.yaw;
+    return takeFromPath(p,path,60,yaw,0,Math.min(...path.map(f=>f.speed)),span);
+  }
   const p=new SkiPhysics(world);
   p.setBoardType(board);
   p.resetToTrail(route);
@@ -47,6 +55,10 @@ export function tourRun(world,spec,board){
     minSpeed=Math.min(minSpeed,p.speed);
     path.push(capture(p));
   }
+  return takeFromPath(p,path,rate,yaw,impacts,minSpeed,span);
+}
+
+function takeFromPath(p,path,rate,yaw,impacts,minSpeed,span){
   function sample(seconds){
     const loc=clamp(seconds*rate,0,path.length-1);
     const j=Math.min(Math.floor(loc),path.length-2);

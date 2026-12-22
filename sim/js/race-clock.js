@@ -8,6 +8,12 @@ export function timeTenths(seconds){
   return minutes+':'+String(Math.floor(units/10)%60).padStart(2,'0')+'.'+units%10;
 }
 
+export function raceResult(time,rival){
+  const delta=Math.round(time*10)-Math.round(rival.bestTime*10);
+  const gap=delta===0?'同时冲线':(delta<0?'领先':'落后')+(Math.abs(delta)/10).toFixed(1)+' 秒';
+  return gap+'　·　'+rival.nick+' '+timeTenths(rival.bestTime);
+}
+
 const digits=[
   'abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg',
 ];

@@ -71,7 +71,7 @@
       <nav class="tour-dial" aria-label="实景漫游控制">
         <div class="tour-steps" id="tour-steps"></div>
         <div class="tour-controls">
-          <span class="tour-track"><b id="tour-count"></b> <span>/</span> 08</span>
+          <span class="tour-track"><b id="tour-count"></b> <span>/</span> <span id="tour-total"></span></span>
           <button id="tour-prev" type="button" title="上一景 [←]" aria-label="上一景"><svg class="glyph" aria-hidden="true"><use href="#ic-left"/></svg></button>
           <button id="tour-pause" type="button" title="暂停或播放 [空格]" aria-label="暂停漫游">
             <svg class="glyph" aria-hidden="true"><use href="#ic-pause"/></svg><svg class="glyph" aria-hidden="true"><use href="#ic-play"/></svg>
@@ -146,14 +146,20 @@
   </div>
 
   <!-- #g= 雪友幽灵车短链挑战弹窗 -->
-  <div class="challenger-overlay" id="challenger-overlay" hidden>
+  <div class="challenger-overlay" id="challenger-overlay" role="dialog" aria-modal="true" aria-labelledby="chal-title" aria-describedby="chal-desc" hidden>
     <div class="challenger-card">
-      <span class="chip chip--pb">🔥 收到雪友幽灵车挑战！</span>
-      <h2 id="chal-title">雪友向你发起同屏竞速</h2>
-      <p class="finish-sub" id="chal-desc"></p>
-      <div class="finish-actions">
-        <button type="button" class="btn btn--primary btn--lg" id="btn-chal-accept">⚡ 立刻空降应战（金橙幽灵车）</button>
-        <button type="button" class="btn btn--ghost" id="btn-chal-sandbox">先逛全山沙盘</button>
+      <div class="tour-kicker"><i></i> 追逐挑战 <span id="chal-code"></span></div>
+      <h2 id="chal-title"></h2>
+      <p class="challenger-who"><span id="chal-nick"></span> · <span id="chal-board"></span></p>
+      <dl>
+        <div><dt>目标用时</dt><dd id="chal-time"></dd></div>
+        <div><dt>最高时速</dt><dd><span id="chal-speed"></span> <small>km/h</small></dd></div>
+        <div id="chal-tricks"><dt>特技得分</dt><dd id="chal-points"></dd></div>
+      </dl>
+      <p id="chal-desc"></p>
+      <div class="chal-actions">
+        <button type="button" id="btn-chal-accept">开始挑战 <svg class="glyph" aria-hidden="true"><use href="#ic-arrow"/></svg></button>
+        <button type="button" id="btn-chal-sandbox">全山选道</button>
       </div>
     </div>
   </div>

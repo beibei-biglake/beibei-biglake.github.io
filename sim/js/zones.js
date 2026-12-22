@@ -31,7 +31,7 @@ export class SpecialZonesSystem {
     this.nearMissCooldown = 0;
     this.speedBoostTimer = 0;
 
-    this._buildPowderZoneProps();
+    if(scene)this._buildPowderZoneProps();
   }
 
   _buildPowderZoneProps() {
