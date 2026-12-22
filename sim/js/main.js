@@ -302,13 +302,23 @@ async function init() {
     renderer.domElement.style.width=w+'px';
     renderer.domElement.style.height=h+'px';
   }
+  let measuredTime=0,measuredFrames=0;
   function trackFrame(delta){
     const step=pacing.step;
-    if(!pacing.sample(delta,adaptive))return;
+    pacing.sample(delta,adaptive);
     if(step!==pacing.step)resizeScene();
-    if(!meter.hidden){
+    // Include slow callbacks in the readout even when the governor ignores them.
+    if(meter.hidden||delta<=0||delta>3000){
+      measuredTime=measuredFrames=0;
+      return;
+    }
+    measuredTime+=delta;
+    measuredFrames++;
+    if(measuredTime>=850){
       const canvas=renderer.domElement;
-      meter.textContent=Math.round(1000/pacing.average)+' FPS  ·  '+pacing.average.toFixed(1)+' ms  ·  '+canvas.width+' × '+canvas.height;
+      const ms=measuredTime/measuredFrames;
+      meter.textContent=Math.round(1000/ms)+' FPS  ·  '+ms.toFixed(1)+' ms  ·  '+canvas.width+' × '+canvas.height;
+      measuredTime=measuredFrames=0;
     }
   }
   function cycleQuality(){
