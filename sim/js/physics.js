@@ -1,3 +1,4 @@
+import {queueParkJump} from './park-surface.js';
 import {timingZone} from './piste-distance.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -182,7 +183,11 @@ export class SkiPhysics {
 
   spawnAt(x, z, yaw, initSpeed = 3.5) {
     this.departure=null;
-    const y = this.world.getHeight(x, z);
+    this.parkPop=null;
+    this.boxSlide=0;
+    this.onBox=false;
+    this.isGrabbing=false;
+    const y = (this.world.supportHeight||this.world.getHeight)(x, z);
     this.pos.set(x, y, z);
     this.heading = yaw;
     this.vel.set(Math.sin(yaw) * initSpeed, 0, Math.cos(yaw) * initSpeed);
@@ -343,10 +348,10 @@ export class SkiPhysics {
       // 推进位置
       const nextX = this.pos.x + this.vel.x * dt;
       const nextZ = this.pos.z + this.vel.z * dt;
-      const nextGroundY = this.world.getHeight(nextX, nextZ);
+      const nextGroundY = (this.world.supportHeight||this.world.getHeight)(nextX, nextZ);
 
       // 主动起跳或高速冲过坡肩自然腾空
-      if (input.jump && this.speed > 3) {
+      if (input.jump && this.speed > 3 && !queueParkJump(this,nextX,nextZ)) {
         this.grounded = false;
         this.vel.y = p.jumpVel + Math.max(0, (nextGroundY - this.pos.y) / dt) * 0.25;
         this.pos.set(nextX, Math.max(nextGroundY + 0.15, this.pos.y + this.vel.y * dt), nextZ);
@@ -376,7 +381,7 @@ export class SkiPhysics {
       this.pos.y += this.vel.y * dt;
       this.pos.z += this.vel.z * dt;
 
-      const groundY = this.world.getHeight(this.pos.x, this.pos.z);
+      const groundY = (this.world.supportHeight||this.world.getHeight)(this.pos.x, this.pos.z);
       if (this.pos.y <= groundY) {
         this.pos.y = groundY;
         this.grounded = true;
@@ -662,7 +667,7 @@ export class SkiPhysics {
     // 3. 检测是否滑抵所选雪道终点或四大山脚落点区
     const activeEnd = this.activeTrail.points[this.activeTrail.points.length - 1];
     const distToActiveEnd = Math.hypot(x - activeEnd[0], z - activeEnd[2]);
-    if (!this.finished && timingZone(this.activeTrail,this.verticalDrop,this.pos.y,distToActiveEnd)) {
+    if (!this.finished && timingZone(this.activeTrail,this.verticalDrop,this.pos.y,distToActiveEnd,this.grounded,this.pos)) {
       let nearestBase = this.world.manifest.baseAreas[0];
       let minBD = Infinity;
       for (const b of this.world.manifest.baseAreas) {

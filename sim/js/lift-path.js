@@ -74,10 +74,30 @@ function turn(path,tower,side){
   }
 }
 
-function fitClearance(towers,upper,lower){
+// The last park table sits below the E line. An ordinary central mast
+// would land inside the approach to the lip. Preserve the measured plan
+// alignment and support the head above the run from two outside footings.
+function parkCrossing(p,park,lower){
+  if(!park)return;
+  const {yaw,start}=park,s=Math.sin(yaw),c=Math.cos(yaw);
+  const x=p.x-start[0],z=p.z-start[2];
+  const along=x*s+z*c,cross=x*c-z*s;
+  if(along<180||along>335||Math.abs(cross)>8)return;
+  const alignment=p.cos*c+p.sin*s;
+  if(Math.abs(alignment)<.8)return;
+  p.anchor=Math.max(p.anchor,p.y+21.65);
+  p.crossing=[-1,1].map(sign=>{
+    const side=-cross/alignment+sign*15.68;
+    const foot=lower(p.x+side*p.cos,p.z-side*p.sin)-.29;
+    return {side,foot};
+  });
+}
+
+function fitClearance(towers,upper,lower,park){
   for(const p of towers){
     p.anchor=Math.max(p.y+sheaveHeight,upper(p.x,p.z)+11);
     p.foot=lower(p.x,p.z)-.46;
+    if(p!==towers[0]&&p!==towers.at(-1))parkCrossing(p,park,lower);
   }
   for(let i=1;i<towers.length;i++){
     const a=towers[i-1],b=towers[i];
@@ -109,10 +129,10 @@ function fitClearance(towers,upper,lower){
   for(let i=towers.length-2;i>=0;i--)adjust(towers[i],towers[i+1]);
 }
 
-export function buildLiftPath(line,height,upper=height,lower=height){
+export function buildLiftPath(line,height,upper=height,lower=height,park=null){
   const towers=supports(line.points,height);
   if(towers.length<2)return null;
-  fitClearance(towers,upper,lower);
+  fitClearance(towers,upper,lower,park);
   const first=towers[0],last=towers.at(-1);
   const path=[{point:grip(first,-1)}];
   for(const tower of towers)tower.saddles=[];
@@ -169,7 +189,7 @@ export function liftRoutes(world){
   for(const lift of world.lifts){
     const a=lift.points[0],b=lift.points.at(-1);
     if(!a||!b||Math.hypot(a[0]-b[0],a[2]-b[2])<120)continue;
-    const route=buildLiftPath(lift,world.getHeight,upper,lower);
+    const route=buildLiftPath(lift,world.getHeight,upper,lower,world.manifest.parkZone);
     if(route)routes.push(route);
   }
   return routes;

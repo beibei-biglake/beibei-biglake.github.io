@@ -15,8 +15,8 @@ for(const trail of world.trails){
     left=info.remaining;
     points++;
     const max=trail.verticalDrop||260;
-    for(const damage of [0,110,260,max*.65,500])for(const distance of [94.99,95,96,110,500]){
-      const original=damage>Math.min(260,max*.65)&&
+    for(const damage of [0,110,260,max*.65,500])for(const distance of [7.49,7.5,7.51,94.99,95,96,110,500]){
+      const original=trail.isPark?damage>=trail.verticalDrop*.77&&distance<=7.5:damage>Math.min(260,max*.65)&&
         (distance<95||p[1]<=(trail.finishElevM||555));
       assert.equal(timingZone(trail,damage,p[1],distance),original);
       tests++;

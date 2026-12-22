@@ -14,6 +14,7 @@ import { addTerminal } from './lift-terminal.js';
 import { stationLayouts } from './station-layout.js';
 import {createSpectators} from './spectators.js';
 import {makeFinishGate} from './finish-gate.js';
+import { buildTerrainPark } from './terrain-park.js';
 import { buildVillage, villageCuts } from './beimei-village.js';
 import { buildOlympicLodge, lobbyLights, lobbyCover } from './olympic-lodge.js';
 import { buildSummitCafe, cafeLights, cafeCover } from './summit-cafe.js';
@@ -856,6 +857,8 @@ export function buildBeidahuSceneObjects(
     landmarkGroup.add(world.beimeiVillage);
   }
 
+  const terrainPark=buildTerrainPark(world,piste.children[0].material,mountainLight.uniforms);
+  if(terrainPark)scene.add(terrainPark);
   const finishGate=makeFinishGate(world,mountainLight.uniforms,snow);
   world.finishGate=finishGate.frame;
   landmarkGroup.add(finishGate.group);
@@ -907,6 +910,7 @@ export function buildBeidahuSceneObjects(
       cyclesActive: terrainUniforms.uUseCyclesTex.value > 0.5 && terrainUniforms.uCyclesMix.value > 0.01,
     }),
     updateAnimated(dt, timeSec, guideEnabled, camera, ride=null, runner=null) {
+      terrainPark?.update(timeSec);
       raceTime=finishGate.update(timeSec,camera,runner);
       spectatorTarget=runner;
       seconds=timeSec;

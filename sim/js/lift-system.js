@@ -206,7 +206,7 @@ export function createLiftSystem(scene,world,slots,uniforms,weather){
     frustum.setFromProjectionMatrix(vp);
     for(const b of batches)b.count=0;
     for(const t of pylons){
-      if(!visible(t.center,t.anchor-t.center.y+(t.wheel?5:3),shadows))continue;
+      if(!visible(t.center,t.crossing?26:t.anchor-t.center.y+(t.wheel?5:3),shadows))continue;
       towers.put(t,eye,t.clock.time);
       if(t.wheel){
         wheelTurn.makeRotationY(t.clock.time*1.37/wheelRadius);

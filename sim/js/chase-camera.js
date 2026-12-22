@@ -101,9 +101,10 @@ export class DualCameraRig{
     const {pos,leanAngle:lean,vel}=p;
     const sample=world?.snowHeight||world?.getHeight;
     const velocity=clamp(p.speed/24,0,1);
+    const slow=1-smoothstep(p.speed,5.5,17);
     const tall=1-smoothstep(camera.aspect,.47,1.04);
     const ground=sample?sample(pos.x,pos.z):pos.y;
-    const base=world?.getHeight||sample;
+    const base=world?.supportHeight||world?.getHeight||sample;
     const air=p.grounded||!base?0:Math.max(0,pos.y-base(pos.x,pos.z));
     const rise=smoothstep(air,0,1.76);
     const follow=(x,y,k)=>fresh?y:damp(x,y,k,dt);
@@ -130,8 +131,12 @@ export class DualCameraRig{
     else if(lens!==overhead)side=lean*(lens.id==='wide'?.056:.15);
     this.side=follow(this.side,side,low?4.85:6.5);
     const heading=this.yaw+this.side;
-    const margin=low?(ski?.49:.34):close?(ski?.26:.16):.09;
-    const targetRange=(lens.distance+lens.extend*velocity)*(1+margin*tall);
+    const margin=low?(ski?.667:.358):close?(ski?.26:.16):.09;
+    const feature=world?.terrainPark?.near(pos.x,pos.z);
+    const onRamp=feature?.type==='jump'&&Math.abs(feature.u(pos.x,pos.z))<feature.width*.5+2.8;
+    this.kicker=follow(this.kicker,onRamp?1:0,5.2);
+    const extra=slow*(low?.696:close?.228:0)+(low?.402:0)*this.kicker;
+    const targetRange=(lens.distance+lens.extend*velocity+extra)*(1+margin*tall);
     const width=Math.max(1,.445/camera.aspect);
     this.range=follow(this.range,targetRange,5.2);
     const range=this.range;
@@ -143,17 +148,27 @@ export class DualCameraRig{
     // jump. Bias the line of sight upward, then return on compression.
     const bounce=low?.435:close?.729:1;
     const clearance=low?.578:close?1.111:1.345;
-    const high=Math.max(floor+clearance,ground+height);
-    eye.y=high+air*bounce;
+    // Use the unshaped base for the aerial camera path. The deck
+    // still clears the actual lip when the operator crosses it later.
+    const ramp=world?.terrainPark?.lift(pos.x,pos.z)||0;
+    if(p.grounded||fresh)this.lip=ramp;
+    const table=p.grounded?ramp:this.lip*(1-smoothstep(p.airTime||0,.05,.84));
+    const over=Math.max(0,air+ramp-table);
+    eye.y=Math.max(floor+clearance,ground+air+height-over*(1-bounce));
     const density=low?10:8.2;
     if(fresh)at.copy(eye);
     else{
       at.x+=pos.x-this.lastRider.x;
       at.z+=pos.z-this.lastRider.z;
-      at.y+=clamp(ground-this.lastGround,-.75,.75)*.762;
+      const liftDelta=ground-ramp+table-this.lastGround;
+      // Share most of the vertical travel with the jumper, leaving the
+      // spring to take up the rest. This keeps the pitch change continuous
+      // when a fast descent spans several physics steps between draws.
+      at.y+=clamp(liftDelta+(over-this.lastOver)*bounce,-1.25,1.25)*.867;
       at.lerp(eye,-Math.expm1(-density*dt));
     }
-    this.lastGround=ground;
+    this.lastGround=ground-ramp+table;
+    this.lastOver=over;
     this.lastRider.copy(pos);
     if(sample){
       const limit=sample(at.x,at.z)+(low?.473:1.06);
@@ -176,7 +191,11 @@ export class DualCameraRig{
       if(!this.shakeTimer)this.shakeIntensity=0;
     }
 
-    const fov=lens.fovBase+velocity*lens.fovAdd+(low?4.6*tall-2.9*fly:0);
+    if(sample&&low){
+      const floor=sample(camera.position.x,camera.position.z);
+      camera.position.y=Math.max(camera.position.y,floor+.457);
+    }
+    const fov=lens.fovBase+velocity*lens.fovAdd+(low?5.3*tall+3.6*slow-1.85*fly:0);
     const targetFov=radToDeg(2*Math.atan(Math.tan(degToRad(fov*.5))*width));
     const next=follow(camera.fov,targetFov,6.7);
     if(fresh||Math.abs(camera.fov-next)>.0004||camera.near!==.32){
@@ -193,13 +212,14 @@ export class DualCameraRig{
     const horizontal=Math.max(.1,Math.hypot(dx,dz));
     const chest=ground+air+.737;
     const upward=Math.atan2(chest-camera.position.y,horizontal);
-    const framing=lens.offset-(behind?.113:.044)*tall-(low?.297:close?.154:.05)*fly;
+    const framing=lens.offset-(behind?.113:.044)*tall-(low?.297:close?.154:.05)*fly
+      -slow*(low?.051:close?.029:0)-(low?.052:0)*this.kicker;
     this.frameY=follow(this.frameY,framing,8.1);
     const targetPitch=upward+Math.atan(this.frameY*tan);
     // The first frames of a landing see a big change in vertical velocity.
     // Absorb it in pitch, within a lens-relative safe zone above the boots.
-    this.pitch=follow(this.pitch,targetPitch,low?15:19);
-    const pitch=this.pitch=clamp(this.pitch,targetPitch-.108*tan,targetPitch+.041*tan);
+    this.pitch=follow(this.pitch,targetPitch,low?13:18);
+    const pitch=this.pitch=clamp(this.pitch,targetPitch-.274*tan,targetPitch+.143*tan);
     const xBias=behind?-this.side*(low?.223:.241)*(1-.89*tall)*(1-.53*fly):0;
     const lateral=Math.atan(xBias*Math.min(camera.aspect,1.8)*tan*Math.cos(pitch));
     const aimYaw=Math.atan2(dx,dz)+lateral;

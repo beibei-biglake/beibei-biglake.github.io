@@ -181,6 +181,19 @@ function cameraPath(tape,time,side,front,phase,tall){
     if(dir.lengthSq()<.04)dir.set(0,0,-1);
   }
   dir.normalize();
+  if(tape.view.activeTrail?.isPark){
+    // Enter the first cut just outside the lead shoulder and swing across
+    // the takeoff. A lower second arc catches the base graphic at the apex
+    // before rising above the snow for the touchdown.
+    const angle=front?lerp(1.227,-.381,phase):lerp(2.783,3.225,phase);
+    const range=(front?lerp(4.732,4.015,phase):lerp(5.74,4.206,phase))*(tall?1.54:1);
+    const x=side*Math.sin(angle)*range,z=Math.cos(angle)*range;
+    const height=front?lerp(.672,1.146,phase)-1.923*Math.sin(phase*Math.PI):lerp(1.682,.948,phase);
+    eye.set(mid.x+dir.z*x+dir.x*z,mid.y+height,mid.z-dir.x*x+dir.z*z);
+    sight.copy(mid);
+    sight.y+=front?lerp(.671,.813,phase):.931;
+    return;
+  }
   const z=front?lerp(5.428,4.259,phase):lerp(-7.35,-5.148,phase);
   const x=side*(front?lerp(3.363,.735,phase):lerp(1.347,1.968,phase));
   const dist=tall?1.194:1;
@@ -338,7 +351,7 @@ export class FinishReplay {
     replay.deltaTime=period;
     if(period>0)this.spray.update(period,replay,density);
     cameraPath(this.tape,at,this.sides[+front],front,phase,this.camera.aspect<.95);
-    const lens=front?finishComposition(this.world,this.tape,lerp(45,58,phase),phase,this.camera.aspect<.95):lerp(50,48,phase);
+    const lens=this.tape.view.activeTrail?.isPark?(this.camera.aspect<.95?50:front?42:45):front?finishComposition(this.world,this.tape,lerp(45,58,phase),phase,this.camera.aspect<.95):lerp(50,48,phase);
     clearLens(this.world);
     this.camera.position.copy(eye);
     this.camera.lookAt(sight);

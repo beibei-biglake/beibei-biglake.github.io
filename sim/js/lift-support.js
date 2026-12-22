@@ -195,6 +195,54 @@ function driveHouse(){
   return m.solid.compile();
 }
 
+// Rigid portal with the same saddle and roller assembly as a regular tower.
+// Keep the diagonal ties below both passing cabins, including their ski racks.
+function portal(p){
+  const m=new ResortMesh('Park / cable crossing',{});
+  const top=-6.781;
+  const [a,b]=p.crossing,span=b.side-a.side,mid=(b.side+a.side)/2;
+  for(const {side:x,foot} of p.crossing){
+    const y=foot-p.anchor;
+    const h=top-y;
+    m.post(x,y+h*.5,0,.737,h,frame,.79,14);
+    m.post(x,y+.431,0,1.297,1.216,detail,.96,12);
+    m.post(x,y+1.824,0,1.031,2.504,wrap,.945,14);
+    for(let j=0;j<3;j++)m.post(x,y+1.472+j*.667,0,1.039-.016*j,.151,under,1,14);
+    m.post(x,y+3.068,0,.98,.144,frost,.942,14);
+    for(let i=1;i<=3;i++)m.post(x,y+h*i*.25,0,.808-.039*i,.157,rail,1,14);
+    const dir=Math.sign(mid-x);
+    m.beam([x,top-5.428,0],[x+dir*3.986,top-1.961,0],.382,.388,frame);
+    m.box(x,top-1.923,0,1.757,.351,2.035,rail);
+    m.box(x,top-.139,0,1.767,.413,2.024,rail);
+  }
+  for(const s of [-1,1]){
+    const z=s*.741;
+    for(const y of [top,top-1.985]){
+      m.box(mid,y,z,span+1.464,.232,.351,frame);
+      m.box(mid,y+.124,z,span+1.496,.093,.44,galvanised);
+      m.box(mid,y-.127,z,span+1.496,.093,.44,rail);
+    }
+    for(let i=0;i<16;i++){
+      const x=a.side+span*i/16,next=x+span/16;
+      const low=(i%2)?top-1.985:top,high=(i%2)?top:top-1.985;
+      m.beam([x,low,z],[next,high,z],.181,.192,detail);
+      m.box(x,top-.994,z,.129,2.084,.186,rail);
+      m.box(x,top-1.99,0,.186,.198,1.736,frame);
+    }
+    m.box(0,top-.94,z*1.32,7.123,1.612,.17,under);
+    for(const dir of [-1,1])for(let k=0;k<4;k++){
+      m.box(dir*(2.887-k*.516),top-.956,z*1.461,.292,1.211,.084,k===3?wrap:signal,0,0,-.32);
+    }
+    m.box(0,top-.98,z*1.465,.937,.267,.091,galvanised);
+  }
+  m.post(0,-3.841,0,.592,6.17,frame,.887,14);
+  m.post(0,top+.174,0,.788,.35,rail,1,14);
+  m.post(0,-3.72,0,.608,.17,detail,1,14);
+  for(const s of [-1,1])m.beam([0,-3.98,0],[s*2.43,top,0],.298,.321,rail);
+  m.box(0,top,0,6.68,.197,1.661,frame);
+  return m.solid.compile();
+}
+
 export function supports(routes,add,material){
   const towers=routes.flatMap(r=>r.towers);
   const batches={};
@@ -203,6 +251,11 @@ export function supports(routes,add,material){
   }
   register('Return drives',driveHouse(),routes.length*2);
   register('Masts',shaft());
+  const crossings=towers.filter(t=>t.crossing);
+  for(const [i,p] of crossings.entries()){
+    p.bridge='Park span '+i;
+    register(p.bridge,portal(p),1);
+  }
   register('Pads',footing());
   register('Ladders',ladder());
   register('Heads',crossMember(true));
@@ -236,10 +289,13 @@ export function supports(routes,add,material){
   }
   return {
     put(p,eye,time){
-      put('Masts',p.matrix);
       const d2=eye.distanceToSquared(p.center);
-      if(d2<445**2)put('Pads',p.base);
-      if(d2<131**2)put('Ladders',p.matrix);
+      if(p.bridge)put(p.bridge,p.head);
+      else{
+        put('Masts',p.matrix);
+        if(d2<445**2)put('Pads',p.base);
+        if(d2<131**2)put('Ladders',p.matrix);
+      }
       if(p.wheel){put('Return drives',p.wheel);return;}
       if(d2>=162**2){put('Distant',p.head);return;}
       put('Heads',p.head);
@@ -249,6 +305,6 @@ export function supports(routes,add,material){
         for(const wheel of side.wheels)put('Rollers',m.multiplyMatrices(wheel,spin));
       }
     },
-    count:()=>batches.Masts.count,
+    count:()=>crossings.reduce((n,p)=>n+batches[p.bridge].count,batches.Masts.count),
   };
 }

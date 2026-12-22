@@ -7,6 +7,8 @@ import * as THREE from '../vendor/three.module.min.js';
  */
 
 const STORAGE_PREFIX = 'beibei_beidahu_pb_v2_';
+// A full five-feature run is a different race from the former 202 m split.
+const storageKey=id=>STORAGE_PREFIX+id+(id==='zone-park'?'_full':'');
 
 function bytesToBase64Url(bytes) {
   let bin = '';
@@ -27,12 +29,15 @@ function base64UrlToBytes(str) {
  */
 export function encodeGhostShareToken({ trailId, boardType, elapsedSec, maxSpeedKmh, nick = '雪友', samples }) {
   if (!samples || samples.length < 2) return null;
-  const N = 36;
+  const park=trailId==='zone-park';
+  const N = park ? 96 : 36;
+  const heights=[];
   const startX = samples[0][2], startZ = samples[0][4];
   const deltas = [];
   let prevQx = 0, prevQz = 0;
   for (let i = 0; i < N; i++) {
     const idx = Math.min(samples.length - 1, Math.round((i / (N - 1)) * (samples.length - 1)));
+    if(park)heights.push(Math.round(samples[idx][3]*10));
     const qx = Math.round((samples[idx][2] - startX) * 2); // 0.5m 精度
     const qz = Math.round((samples[idx][4] - startZ) * 2);
     deltas.push(qx - prevQx, qz - prevQz);
@@ -47,6 +52,7 @@ export function encodeGhostShareToken({ trailId, boardType, elapsedSec, maxSpeed
     n: String(nick || '雪友').slice(0, 6),
     s: [Math.round(startX), Math.round(startZ)],
     p: deltas,
+    h: park ? heights : undefined,
   };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   return bytesToBase64Url(bytes);
@@ -62,6 +68,7 @@ export function decodeGhostShareToken(token, world) {
     if (!d || d.v !== 1 || !d.t || !Array.isArray(d.p) || d.p.length < 4) return null;
     const totalSec = (d.ms || 60000) / 1000;
     const count = Math.floor(d.p.length / 2);
+    if(d.t==='zone-park'&&(!Array.isArray(d.h)||d.h.length!==count||!d.h.every(Number.isFinite)))return null;
     const sx = d.s?.[0] ?? 0, sz = d.s?.[1] ?? 0;
     const samples = [];
     let qx = 0, qz = 0, accDist = 0;
@@ -70,7 +77,7 @@ export function decodeGhostShareToken(token, world) {
       qz += d.p[i * 2 + 1];
       const wx = sx + qx * 0.5;
       const wz = sz + qz * 0.5;
-      const wy = world.getHeight(wx, wz);
+      const wy = d.t==='zone-park'?d.h[i]*.1:world.getHeight(wx, wz);
       if (i > 0) {
         const prev = samples[i - 1];
         accDist += Math.hypot(wx - prev[2], wz - prev[4]);
@@ -156,7 +163,7 @@ export class GhostSystem {
         const k = localStorage.key(i);
         if (k && k.startsWith(STORAGE_PREFIX)) {
           const parsed = JSON.parse(localStorage.getItem(k));
-          if (parsed && parsed.trailId) map[parsed.trailId] = parsed;
+          if (parsed?.trailId && k===storageKey(parsed.trailId)) map[parsed.trailId] = parsed;
         }
       }
     } catch {}
@@ -165,7 +172,7 @@ export class GhostSystem {
 
   loadPB(trailId) {
     try {
-      const raw = localStorage.getItem(STORAGE_PREFIX + trailId);
+      const raw = localStorage.getItem(storageKey(trailId));
       if (raw) return JSON.parse(raw);
     } catch {}
     return null;
@@ -210,7 +217,7 @@ export class GhostSystem {
 
   update(dt, phys, progressDistM) {
     this.recordTimer += dt;
-    if (this.recordTimer >= 0.25 && !phys.finished) {
+    if (this.recordTimer >= (this.activeTrailId==='zone-park'?.065:.25) && !phys.finished) {
       this.recordTimer = 0;
       if (this.recording.length < 1200) {
         this.recording.push([
@@ -292,7 +299,7 @@ export class GhostSystem {
         samples: this.recording,
       };
       try {
-        localStorage.setItem(STORAGE_PREFIX + this.activeTrailId, JSON.stringify(payload));
+        localStorage.setItem(storageKey(this.activeTrailId), JSON.stringify(payload));
         this.pbData = payload;
       } catch {}
     }
@@ -322,7 +329,7 @@ export class GhostSystem {
       samples.push([+(accDist / avgSpd).toFixed(2), Math.round(accDist), p[0], p[1], p[2], +yaw.toFixed(2), 0]);
     }
     const payload = { trailId: trail.id, bestTime: samples[samples.length - 1][0], maxSpeedKmh: 62, boardType: 'snowboard', samples };
-    try { localStorage.setItem(STORAGE_PREFIX + trail.id, JSON.stringify(payload)); } catch {}
+    try { localStorage.setItem(storageKey(trail.id), JSON.stringify(payload)); } catch {}
     this.pbData = payload;
     this.pbMesh.visible = true;
     this.ghostVisible = true;

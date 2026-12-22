@@ -265,3 +265,28 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
 @media(max-width:550px) {
   #hud .tw-center.is-alert .tw-center-sub { white-space:normal; }
 }
+
+#hud-trick-score { background:var(--panel); color:#fff; border:0; border-left:3px solid var(--orange); }
+#hud .trick-toast {
+  top:calc(var(--top) + 9px); z-index:4; display:flex; align-items:center; gap:11px;
+  border-radius:9px; border:1px solid #ffffff30; border-left:4px solid var(--orange);
+  background:#071827ef; font-size:14px; font-weight:750; padding:8px 17px;
+  box-shadow:0 4px 14px #0002; letter-spacing:.035em; pointer-events:none;
+}
+#hud .trick-toast strong { color:#ffa66b; font:italic 880 21px/1 Arial,sans-serif; letter-spacing:0; }
+#hud .trick-toast strong:empty { display:none; }
+#hud .trick-toast[hidden] { display:none; }
+@media(max-width:1300px) {
+  #hud .trick-toast { top:calc(var(--top) + 84px); font-size:13px; padding:7px 12px; }
+}
+@media(max-width:1000px),(max-height:600px) {
+  #hud .trick-toast { top:calc(var(--top) + 65px); font-size:12px; padding:6px 11px; }
+}
+@media(max-width:615px) {
+  #hud .trick-toast { top:calc(var(--top) + 113px); left:auto; right:var(--edge); transform:none; gap:7px; padding:5px 8px; }
+  #hud .trick-toast strong { font-size:16px; }
+}
+@media(max-height:438px){
+  #hud .trick-toast { top:calc(var(--top) + 62px); left:auto; right:var(--edge); transform:none; padding:5px; gap:6px; font-size:11px; }
+  #hud .trick-toast strong { font-size:15px; }
+}

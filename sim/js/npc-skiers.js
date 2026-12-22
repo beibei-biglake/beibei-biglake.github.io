@@ -364,7 +364,7 @@ export class NpcSkiersSystem {
     if (!phys || !this.enabled) return;
     const tr = phys.currentTrail || phys.activeTrail;
     const hostTable = tr ? this.trailTables.get(tr.id) : null;
-    if (!hostTable) return;
+    if (!hostTable || hostTable.tr.isPark) return;
     const pDist = this._findDistOnTrail(hostTable, phys.pos.x, phys.pos.z);
 
     // 留出起步和切换机位的空间，错开前后两组。
@@ -396,7 +396,7 @@ export class NpcSkiersSystem {
     if (!phys) return;
     const curTrail = phys.currentTrail || phys.activeTrail;
     const hostTable = curTrail ? this.trailTables.get(curTrail.id) : null;
-    if (!hostTable) return;
+    if (!hostTable || hostTable.tr.isPark) return;
 
     const px = phys.pos.x;
     const pz = phys.pos.z;

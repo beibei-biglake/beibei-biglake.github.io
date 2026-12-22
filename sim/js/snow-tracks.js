@@ -128,7 +128,7 @@ export class TrailRibbon {
       if(!phys.grounded||force<.075||Math.abs(c.spin)<.167)this.recovery=0;
       else this.imprints?.impact(c,ski,phys.inPowderZone,.76*force);
     }
-    if (!phys.grounded || phys.crashTimer>0 || Math.abs(c.spin)>.76) {
+    if (!phys.grounded || phys.onBox || phys.crashTimer>0 || Math.abs(c.spin)>.76) {
       this.link = false;
       this.imprints?.detach(-1);
       return;

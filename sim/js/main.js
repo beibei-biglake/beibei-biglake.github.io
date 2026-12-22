@@ -2032,6 +2032,13 @@ async function init() {
       if (isSubsequent) triggerHeroTrailSwitch();
     }
 
+    if (tr.isPark && !hasOffTrail) {
+      ui.hudTrailHero.classList.remove('is-blind-cue');
+      ui.hudHeroMeta.textContent=zones.cue(phys,riderVis.contact.air, !ui.touchLayer.hidden);
+      ui.twProg.hidden=false;
+      ui.twProgFill.style.width=(pisteLocation(world,phys).progress*100).toFixed(1)+'%';
+      return;
+    }
     if (hasOffTrail) {
       ui.hudTrailHero.classList.remove('is-blind-cue');
       const shortBase = (phys.offTrailHint.targetBase || destText).replace(/^Base-\d\s*·\s*/, '');
@@ -2081,8 +2088,8 @@ async function init() {
 
     let stanceText = '自由滑行';
     if (phys.crashTimer > 0) stanceText = '摔倒起身';
-    else if (zones.isJibbing) stanceText = '箱子道具';
-    else if (phys.isGrabbing) stanceText = '空中抓板';
+    else if (zones.isJibbing) stanceText = phys.boardType==='ski'?'双板直滑':'横板滑箱';
+    else if (phys.isGrabbing&&!phys.grounded) stanceText = phys.boardType==='ski'?'空中收腿':'空中抓板';
     else if (!phys.grounded) stanceText = '腾空飞跃';
     else if (phys.inPowderZone) stanceText = '深粉冲浪';
     else if (phys.brakeAmount > 0.4) stanceText = '搓雪制动';
@@ -2091,7 +2098,8 @@ async function init() {
     ui.hudStance.textContent = stanceText;
     ui.hudMiniStance.textContent = stanceText;
 
-    ui.touchBtnJump.textContent = phys.grounded ? '跳 / 抓板' : '抓板';
+    const actionName=phys.boardType==='ski'?'收腿':'抓板';
+    ui.touchBtnJump.textContent=phys.grounded?'跳 / '+actionName:actionName;
 
     // 实时地形坡度角平滑计算
     world.getNormal(phys.pos.x, phys.pos.z, slopeNormalTmp);
@@ -2125,13 +2133,23 @@ async function init() {
 
     ui.hudPowderBadge.hidden = !phys.inPowderZone;
     ui.hudTrickScore.hidden = zones.trickScore <= 0 && !phys.activeTrail.isPark;
-    ui.hudTrickScore.textContent = `特技  ${zones.trickScore}`;
+    ui.hudTrickScore.textContent = '特技分　'+zones.trickScore;
 
     if (zones.lastEventTimer > 0) {
       ui.trickToast.hidden = false;
-      ui.trickToast.textContent = zones.lastEventText;
+      if(ui.trickToast.dataset.last!==zones.lastEventText){
+        ui.trickToast.dataset.last=zones.lastEventText;
+        const parts=zones.lastEventText.split('+');
+        ui.trickToast.firstElementChild.textContent=parts[0].trim();
+        ui.trickToast.lastElementChild.textContent=parts[1]?'+'+parts[1]:'';
+        if(!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+          ui.trickToast.animate([{opacity:0,translate:'0 9px'},{opacity:1,translate:'0 0'}],{duration:146,easing:'ease-out'});
+        }
+      }
+      ui.trickToast.style.opacity=String(Math.min(1,zones.lastEventTimer*4.4));
     } else {
       ui.trickToast.hidden = true;
+      ui.trickToast.dataset.last='';
     }
 
     if (ghost.ghostVisible) {

@@ -106,7 +106,7 @@ export class SnowSprayParticles {
     this.snow.update(dt);
     if(!this.link||this.previous.distanceToSquared(c.center)>64)this.previous.copy(c.center);
     const power=snowLoad(p,c);
-    const grounded=p.grounded&&!p.crashTimer;
+    const grounded=p.grounded&&!p.crashTimer&&!p.onBox;
     const amount=grounded?power:0;
     this.edge.update(p,c,amount,dt);
     if(grounded && c.poles)for(const pole of c.poles){

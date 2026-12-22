@@ -38,7 +38,17 @@ export function mapProjection(x,z,px,py,scale,heading=0){
 }
 
 // Share the original scoring thresholds with the projected marker on the map.
-export function timingZone(trail,drop,height,distance){
+export function timingZone(trail,drop,height,distance,grounded=true,pos=null){
+  if(trail.isPark){
+    // The old 95 m radius stopped the run inside the rainbow box. The last
+    // kicker starts at 243 m. Count the landing even if it clears the run-out.
+    if(!grounded||drop<trail.verticalDrop*.77)return false;
+    if(distance<=7.5)return true;
+    if(!pos)return false;
+    const a=trail.points[0],b=trail.points.at(-1);
+    const dx=b[0]-a[0],dz=b[2]-a[2];
+    return (pos.x-b[0])*dx+(pos.z-b[2])*dz>=-7.5*Math.hypot(dx,dz);
+  }
   return drop>Math.min(260,(trail.verticalDrop||260)*.65)&&
     (distance<95||height<=(trail.finishElevM||555));
 }

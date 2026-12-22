@@ -1,3 +1,4 @@
+import {installParkSurface} from './park-surface.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
@@ -12,6 +13,7 @@ export class SpecialZonesSystem {
     this.world = world;
     this.powder = world.manifest.powderZone || null;
     this.park = world.manifest.parkZone || null;
+    this.surface=installParkSurface(world);
 
     this.trickScore = 0;
     this.lastEventText = '';
@@ -30,7 +32,6 @@ export class SpecialZonesSystem {
     this.speedBoostTimer = 0;
 
     this._buildPowderZoneProps();
-    this._buildTerrainParkProps();
   }
 
   _buildPowderZoneProps() {
@@ -66,91 +67,6 @@ export class SpecialZonesSystem {
       g.add(p, t);
     }
     this.scene.add(g);
-  }
-
-  _buildTerrainParkProps() {
-    if (!this.park || !this.park.features) return;
-    const g = new THREE.Group();
-    const { start, yaw, features } = this.park;
-
-    // 地形公园炫彩紫橙入口拱门
-    const gate = this._makeWoodenGate('⚡ 北大湖地形公园 · 跳台 / 箱子', '#c084fc', '#1e1b4b');
-    gate.position.set(start[0], this.world.getHeight(start[0], start[2]), start[2]);
-    gate.rotation.y = yaw;
-    g.add(gate);
-
-    const snowKickerMat = new THREE.MeshLambertMaterial({ color: 0xf1f8ff });
-    const lipStripeMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
-    const boxTopMat = new THREE.MeshLambertMaterial({ color: 0x38bdf8 });
-    const boxFrameMat = new THREE.MeshLambertMaterial({ color: 0x312e81 });
-    const rainbowMat = new THREE.MeshBasicMaterial({ map: this._createRainbowTexture() });
-
-    for (const f of features) {
-      const item = new THREE.Group();
-      if (f.type === 'jump') {
-        // 楔形起跳台（带橙黑台唇警戒条）
-        const shape = new THREE.Shape();
-        shape.moveTo(-f.length * 0.5, 0);
-        shape.lineTo(f.length * 0.5, 0);
-        shape.lineTo(f.length * 0.5, f.height);
-        shape.closePath();
-        const geo = new THREE.ExtrudeGeometry(shape, { depth: f.width, bevelEnabled: false });
-        geo.translate(0, 0, -f.width * 0.5);
-        geo.rotateY(-Math.PI / 2); // 沿 +Z 滑行方向斜升
-        const ramp = new THREE.Mesh(geo, snowKickerMat);
-        item.add(ramp);
-
-        // 橙色起跳台唇边线（方便高速瞄准起跳点）
-        const lip = new THREE.Mesh(new THREE.BoxGeometry(f.width + 0.15, 0.22, 0.5), lipStripeMat);
-        lip.position.set(0, f.height, f.length * 0.5 - 0.15);
-        item.add(lip);
-
-        // 两侧紫橙公园旗门杆
-        const flagGeo = new THREE.CylinderGeometry(0.08, 0.08, 2.8, 5);
-        const fL = new THREE.Mesh(flagGeo, lipStripeMat);
-        fL.position.set(-f.width * 0.5 - 0.5, f.height * 0.6 + 1.2, f.length * 0.4);
-        const fR = fL.clone(); fR.position.x = f.width * 0.5 + 0.5;
-        item.add(fL, fR);
-      } else if (f.type === 'box') {
-        if (f.style === 'flat') {
-          const base = new THREE.Mesh(new THREE.BoxGeometry(f.width, f.height, f.length), boxFrameMat);
-          base.position.y = f.height * 0.5;
-          const top = new THREE.Mesh(new THREE.BoxGeometry(f.width + 0.08, 0.12, f.length + 0.1), boxTopMat);
-          top.position.y = f.height + 0.04;
-          item.add(base, top);
-        } else {
-          // 彩虹弧箱（分段拱形拟合）
-          const segs = 10;
-          for (let s = 0; s < segs; s++) {
-            const t0 = s / segs, t1 = (s + 1) / segs;
-            const tm = (t0 + t1) * 0.5;
-            const hArch = 0.45 + Math.sin(tm * Math.PI) * (f.height - 0.45);
-            const zPos = (tm - 0.5) * f.length;
-            const slab = new THREE.Mesh(new THREE.BoxGeometry(f.width, hArch, f.length / segs + 0.08), rainbowMat);
-            slab.position.set(0, hArch * 0.5, zPos);
-            item.add(slab);
-          }
-        }
-      }
-
-      item.position.set(f.x, this.world.getHeight(f.x, f.z) - 0.15, f.z);
-      item.rotation.y = f.yaw;
-      g.add(item);
-    }
-
-    this.scene.add(g);
-  }
-
-  _createRainbowTexture() {
-    const c = document.createElement('canvas');
-    c.width = 64; c.height = 128;
-    const ctx = c.getContext('2d');
-    const cols = ['#ef4444', '#f97316', '#facc15', '#22c55e', '#38bdf8', '#a855f7'];
-    cols.forEach((col, i) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(0, (i * 128) / cols.length, 64, 128 / cols.length + 1);
-    });
-    return new THREE.CanvasTexture(c);
   }
 
   _makeWoodenGate(label, accentHex, bgHex) {
@@ -191,6 +107,8 @@ export class SpecialZonesSystem {
     this.jibDistance = 0;
     this.activeBox = null;
     this.speedBoostTimer = 0;
+    this.lastJumpFeature=null;
+    this.nearMissCooldown=0;
   }
 
   isInPowderZone(x, z) {
@@ -200,9 +118,30 @@ export class SpecialZonesSystem {
     return dx * dx + dz * dz <= 1.0;
   }
 
+  cue(p,air,touch){
+    if(!this.surface)return '';
+    if(!p.grounded){
+      const angle=Math.round(Math.abs(p.airSpinAngle)*180/Math.PI);
+      return '离地 '+air.toFixed(1)+' m　·　'+p.airTime.toFixed(2)+' s　·　转体 '+angle+'°';
+    }
+    if(this.isJibbing){
+      const name=this.activeBox.style==='flat'?'平箱':'弧箱';
+      return name+'　·　已滑 '+this.jibDistance.toFixed(1)+' m　·　'+(this.jibDistance>3.5?'保持平衡':'滑满 3.5 m');
+    }
+    for(const f of this.surface.features){
+      const v=f.v(p.pos.x,p.pos.z);
+      const distance=f.type==='jump'?f.length*.5-v:-f.length*.5-v;
+      if(distance<0)continue;
+      const name=f.size?f.size+' 跳台':f.style==='flat'?'平箱':'弧箱';
+      const tip=f.size?(touch?'长按跳跃键':'空中按住 E'):'对准中线';
+      return '0'+(f.index+1)+' / 05　'+name+'　'+Math.ceil(distance)+' m　·　'+tip;
+    }
+    return '终点滑出区　·　保持平衡';
+  }
+
   triggerToast(text) {
     this.lastEventText = text;
-    this.lastEventTimer = 2.4;
+    this.lastEventTimer = 1.69;
   }
 
   /**
@@ -225,77 +164,60 @@ export class SpecialZonesSystem {
       if (trees.length > 0 && trees[0].dist > 1.35) {
         this.trickScore += 50;
         this.nearMissCooldown = 1.6;
-        this.triggerToast('🌲 穿林疾掠 +50');
+        this.triggerToast('穿林疾掠  +50');
       }
     }
 
-    // 2. 地形公园跳台与箱子交互
-    if (this.park && this.park.features) {
-      let onAnyBox = false;
-      for (const f of this.park.features) {
-        const dx = phys.pos.x - f.x;
-        const dz = phys.pos.z - f.z;
-        const sinY = Math.sin(f.yaw), cosY = Math.cos(f.yaw);
-        // 转到道具局部坐标（localZ 沿滑行方向，localX 横向）
-        const localZ = dx * sinY + dz * cosY;
-        const localX = dx * cosY - dz * sinY;
-
-        if (f.type === 'jump') {
-          if (Math.abs(localX) <= f.width * 0.55 && localZ >= -f.length * 0.5 && localZ <= f.length * 0.58) {
-            const rampT = Math.max(0, Math.min(1, (localZ + f.length * 0.5) / f.length));
-            const rampY = this.world.getHeight(phys.pos.x, phys.pos.z) + rampT * f.height;
-            if (phys.grounded) {
-              phys.pos.y = Math.max(phys.pos.y, rampY);
-              // 抵达台唇起飞！
-              if (rampT > 0.78 && phys.speed > 5.5) {
-                const popMult = input.jump ? 1.25 : 1.0;
-                phys.grounded = false;
-                phys.vel.y = f.boostVel * popMult;
-                phys.airTime = 0;
-                phys.airSpinAngle = 0;
-                this.wasAirborne = true;
-                this.airSpinAccum = 0;
-                this.didGrab = false;
-                this.grabBonusGiven = false;
-                this.triggerToast(`🚀 ${f.label} 起飞！`);
-              }
-            }
-          }
-        } else if (f.type === 'box') {
-          if (Math.abs(localX) <= f.width * 0.72 && Math.abs(localZ) <= f.length * 0.54) {
-            const tm = (localZ + f.length * 0.5) / f.length;
-            const boxH =
-              f.style === 'rainbow'
-                ? 0.45 + Math.sin(Math.max(0, Math.min(1, tm)) * Math.PI) * (f.height - 0.45)
-                : f.height;
-            const targetY = this.world.getHeight(phys.pos.x, phys.pos.z) + boxH + 0.06;
-            if (phys.pos.y <= targetY + 0.9) {
-              onAnyBox = true;
-              phys.pos.y = targetY;
-              phys.grounded = true;
-              phys.vel.y = 0;
-              // 轻柔自动吸附向箱子中心线稳定平衡
-              phys.pos.x -= localX * cosY * 0.14;
-              phys.pos.z += localX * sinY * 0.14;
-              this.isJibbing = true;
-              this.activeBox = f;
-              this.jibDistance += phys.speed * dt;
-            }
-          }
+    // The running surface has already raised the skis. Only an outward
+    // crossing of the last few centimetres can release a jump.
+    const {x,z}=phys.pos;
+    const f=this.surface?.near(x,z);
+    const cross=f?f.u(x,z):0,along=f?f.v(x,z):0;
+    const inside=f&&Math.abs(cross)<=f.width*.5;
+    if(!inside||f!==phys.parkPop)phys.parkPop=null;
+    phys.onBox=false;
+    let slide=0;
+    if(inside&&phys.grounded){
+      const half=f.length*.5;
+      const forward=phys.vel.x*f.sin+phys.vel.z*f.cos;
+      if(f.type==='jump'){
+        const gap=half-along;
+        if(gap<=.075&&gap>-.08-forward*dt&&forward>3.5&&phys.speed>5.5){
+          phys.grounded=false;
+          phys.vel.y=f.boostVel*(phys.parkPop===f?1.25:1);
+          phys.parkPop=null;
+          phys.airTime=phys.airSpinAngle=0;
+          this.lastJumpFeature=f;
+          this.airSpinAccum=0;
+          this.didGrab=this.grabBonusGiven=false;
+          this.triggerToast(f.size+' 台起跳');
+        }
+      }else{
+        const length=Math.abs(along);
+        const within=1-THREE.MathUtils.smoothstep(length,half-1.2,half+2.1);
+        if(phys.boardType==='snowboard'&&phys.speed>2.5)slide=within;
+        if(length<=half){
+          const nudge=cross*(1-Math.exp(-8.74*dt));
+          phys.pos.x-=nudge*f.cos;
+          phys.pos.z+=nudge*f.sin;
+          phys.pos.y=this.world.supportHeight(phys.pos.x,phys.pos.z);
+          phys.onBox=true;
+          this.isJibbing=true;
+          this.activeBox=f;
+          this.jibDistance+=Math.abs(forward)*dt;
         }
       }
-
-      if (this.isJibbing && !onAnyBox) {
-        if (this.jibDistance > 3.5) {
-          const pts = this.activeBox?.style === 'rainbow' ? 320 : 250;
-          this.trickScore += pts;
-          const moveName = phys.boardType === 'snowboard' ? 'Boardslide' : '50-50 Grind';
-          this.triggerToast(`⚡ ${moveName} +${pts}`);
-        }
-        this.isJibbing = false;
-        this.jibDistance = 0;
-        this.activeBox = null;
+    }
+    phys.boxSlide=slide;
+    if(this.isJibbing&&!phys.onBox){
+      if(this.jibDistance>3.5){
+        const points=this.activeBox.style==='rainbow'?320:250;
+        this.trickScore+=points;
+        this.triggerToast((phys.boardType==='snowboard'?'横板滑箱':'双板直滑')+'  +'+points);
       }
+      this.isJibbing=false;
+      this.jibDistance=0;
+      this.activeBox=null;
     }
 
     // 3. 空中转体 + 抓板 + 落地顺坡判定
@@ -306,7 +228,7 @@ export class SpecialZonesSystem {
         this.didGrab = true;
         if (!this.grabBonusGiven) {
           this.grabBonusGiven = true;
-          this.triggerToast(phys.boardType === 'snowboard' ? '✋ Indy Grab +200' : '✋ Mute Grab +200');
+          this.triggerToast(phys.boardType === 'snowboard' ? '抓板  INDY' : '双板收腿  TUCK');
         }
       }
     } else if (this.wasAirborne) {
@@ -319,13 +241,14 @@ export class SpecialZonesSystem {
       else if (deg >= 135) { spinPts = 150; spinLabel = '180°'; }
       const grabPts = this.didGrab ? 200 : 0;
       const rawPts = spinPts + grabPts;
+      if(!rawPts)this.lastEventTimer=0;
 
       if (rawPts > 0) {
         const remDeg = Math.min(deg % 180, 180 - (deg % 180));
         if (remDeg < 38) {
           this.trickScore += rawPts;
           this.speedBoostTimer = 0.85;
-          this.triggerToast(`✨ Clean 完美落地！${spinLabel}${this.didGrab ? '+Grab' : ''} +${rawPts}`);
+          this.triggerToast(`稳稳落地  ${spinLabel} +${rawPts}`);
         } else if (remDeg < 58) {
           const reduced = Math.round(rawPts * 0.6);
           this.trickScore += reduced;

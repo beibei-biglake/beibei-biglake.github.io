@@ -69,7 +69,7 @@ export class SnowContact {
 
   reset() {
     this.fresh = true;
-    this.roll = this.skid = this.impact = this.drop = 0;
+    this.roll = this.skid = this.impact = this.drop = this.slide = 0;
     this.spin = this.landingYaw = this.settleTime = this.fall = this.sag = 0;
     this.side = 1;
     this.wasGrounded = true;
@@ -104,9 +104,11 @@ export class SnowContact {
       this.spin = this.landingYaw * (1 + t) * Math.exp(-t);
     }
     this.fall += ((p.crashTimer > 0 ? 1 : 0)-this.fall)*filter(p.crashTimer > 0 ? 17 : 8);
-    const yaw = p.heading + this.spin + this.skid;
+    this.slide+=((p.boxSlide||0)-this.slide)*filter(24);
+    const yaw = p.heading + this.spin + this.skid + this.slide*1.416;
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     const y = height(x,z);
+    this.air = grounded ? 0 : Math.max(0,p.pos.y-(world.supportHeight||world.getHeight)(x,z));
     this.center.set(x,y,z);
     // Fit the support plane through nose and tail, and sample across the
     // edge pair. The terrain grid is rarely aligned with the direction of travel.
@@ -120,11 +122,13 @@ export class SnowContact {
     // On concave joins take up the gap between a straight deck and a bent surface.
     const gap = THREE.MathUtils.clamp((tail+nose)*.5-y,0,.06);
     this.sag += (gap-this.sag)*filter(32);
-    this.normal.lerp(this.target,filter(34)).normalize();
+    // Clear the steep backside of a take-off without pitching the
+    // airborne board down to match an edge it is no longer riding.
+    if(!grounded)this.target.lerp(up,THREE.MathUtils.smoothstep(this.air,.03,.39)).normalize();
+    this.normal.lerp(this.target,filter(grounded?34:14)).normalize();
     this.forward.set(sin, -(this.normal.x*sin + this.normal.z*cos) / this.normal.y, cos).normalize();
     this.left.crossVectors(this.normal,this.forward).normalize();
     this.ground.setFromRotationMatrix(this.basis.makeBasis(this.left,this.normal,this.forward));
-    this.air = grounded ? 0 : Math.max(0,p.pos.y-world.getHeight(x,z));
     const rollTarget = grounded ? lean*(ski ? (articulated ? 0.66 : 0.22) : 0.73)*(1-0.64*braking)
       + this.side*braking*(ski ? 0.04 : 0.21) : lean*0.26;
     this.roll += (rollTarget - this.roll)*filter(21);
