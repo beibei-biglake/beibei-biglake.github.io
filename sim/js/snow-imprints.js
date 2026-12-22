@@ -47,7 +47,12 @@ function imprintMesh(capacity,clock,frame,texture){
         float ridge=1.-smoothstep(.04,.354,abs(r-.619));
         float compact=1.-smoothstep(.14,.76,r);
         ridge*=1.+bias*strip.x*.683+abs(bias)*(.44*frost.x+.29*frost.y);
-        if(load.z>.5){
+        if(load.z>2.5){
+          float hole=length(vec2(strip.x,load.y));
+          valley=1.-smoothstep(.056,.48,hole);
+          ridge=(1.-smoothstep(.056,.31,abs(hole-.513)))*.65;
+          compact=1.-smoothstep(.14,.85,hole);
+        }else if(load.z>.5){
           float along=load.y;
           float arrest=1.-smoothstep(.53,.94,abs(along));
           float stamp=abs(strip.x)+frost.y*.079+frost.x*.081;
@@ -152,6 +157,17 @@ export class SnowImprints {
     if(!p.grounded || p.crashTimer>0 || Math.abs(c.spin)>.76){
       this.detach(-1);
       return;
+    }
+    if(c.poles)for(const pole of c.poles){
+      if(!pole.hit)continue;
+      const f=c.forward,l=c.left,q=pole.tip,end=this.landing;
+      const w=p.inPowderZone ? .115 : .084;
+      end[0]=q.x-f.x*.136;
+      end[1]=q.z-f.z*.136;
+      end[2]=l.x*w;
+      end[3]=l.z*w;
+      end[4]=.837;
+      this.segment(end,q.x+f.x*.136,q.z+f.z*.136,end[2],end[3],end[4],0,3);
     }
     this.sample(-1,c,p.boardType==='ski',p.inPowderZone,1);
   }

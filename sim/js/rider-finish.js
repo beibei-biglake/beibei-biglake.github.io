@@ -1,10 +1,12 @@
+import { finishKit } from './alpine-material.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 // The bundled riders use a vertex-coloured skinned mesh without UVs.
 // Use bind-space coordinates, so trims stay stitched to a sleeve through a grab.
-export function finishGear(rig, night) {
+export function finishGear(rig, night, light) {
   const mesh = rig?.skinnedMesh;
   if (!mesh || !mesh.geometry.attributes.skinIndex || !mesh.geometry.attributes.color || Array.isArray(mesh.material) || mesh.material.map) return;
+  if (rig.winterKit) return finishKit(rig, light);
   const {skinIndex,position} = mesh.geometry.attributes;
   const parts = new Float32Array(position.count);
   const ids = mesh.skeleton.bones.map(({name}) => {

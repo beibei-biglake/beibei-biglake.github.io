@@ -82,6 +82,25 @@ export class SnowSprayParticles {
     }
   }
 
+  poleTap(pole,density,soft){
+    const {normal:n,left:l,forward:f}=this.contact;
+    const p=pole.tip;
+    const count=Math.ceil((soft?38:24)*density);
+    for(let i=0;i<count;i++){
+      const powder=i%5===0;
+      const angle=this.rand()*Math.PI*2;
+      const radius=powder ? .081+.05*this.rand():.003+.006*this.rand();
+      const across=.803*Math.cos(angle)+.38*pole.arm.side;
+      const along=.867*Math.sin(angle)-.411;
+      const lift=(.59+1.324*this.rand())*(soft?1.23:1);
+      const life=(powder ? .312:.179)+this.rand()*.17;
+      const pool=powder?this.snow.dust:this.snow.chips;
+      pool.add(p.x,p.y+.016,p.z,
+        l.x*across+f.x*along+n.x*lift,l.y*across+f.y*along+n.y*lift,
+        l.z*across+f.z*along+n.z*lift,n,.016,radius,powder ? .138:.89,this.rand()*63,life);
+    }
+  }
+
   update(dt,p,density=1){
     const c=this.contact;
     this.snow.update(dt);
@@ -90,6 +109,9 @@ export class SnowSprayParticles {
     const grounded=p.grounded&&!p.crashTimer;
     const amount=grounded?power:0;
     this.edge.update(p,c,amount,dt);
+    if(grounded && c.poles)for(const pole of c.poles){
+      if(pole.hit)this.poleTap(pole,density,p.inPowderZone);
+    }
     if(amount>.042){
       const rate=amount*density*(p.inPowderZone?1480:1210)*(.58+.032*clamp(p.speed,6,25));
       const period=Math.min(dt,.05);

@@ -1,3 +1,5 @@
+import { createKitLight } from './alpine-material.js';
+import { fitPoles } from './ski-poles.js';
 import { fitBoards } from './rider-boards.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { RiderRigController } from './rider-rig.js';
@@ -8,7 +10,7 @@ export { TrailRibbon } from './snow-tracks.js';
 export { SnowSprayParticles } from './snow-spray.js';
 
 export class RiderVisuals {
-  constructor(scene, modelSlots = null) {
+  constructor(scene, modelSlots = null, light, sky) {
     this.root = new THREE.Group();
     this.leanGroup = new THREE.Group();
     this.root.add(this.leanGroup);
@@ -31,8 +33,10 @@ export class RiderVisuals {
     }
     fitBoards(this.snowboardRig, this.night);
     fitBoards(this.skiRig, this.night);
-    finishGear(this.snowboardRig, this.night);
-    finishGear(this.skiRig, this.night);
+    this.poleSet = fitPoles(this.skiRig,this.night);
+    this.kitLight = createKitLight(light, sky);
+    finishGear(this.snowboardRig, this.night, this.kitLight);
+    finishGear(this.skiRig, this.night, this.kitLight);
     this.leanGroup.add(this.customSnowboardGroup, this.customSkiGroup);
 
     // V0.4 升级版关节屈膝风格化低模滑手（珊瑚红连帽雪服 + 护目镜 + 屈膝双腿 + 张臂平衡 + 双色涂装单板）
@@ -154,6 +158,7 @@ export class RiderVisuals {
 
   snapRig(phys) {
     this.contact.reset();
+    this.poleSet?.reset();
     if (this.snowboardRig?.ready) this.snowboardRig.snapFromPhysics(phys);
     if (this.skiRig?.ready) this.skiRig.snapFromPhysics(phys);
   }
@@ -173,6 +178,7 @@ export class RiderVisuals {
 
   update(phys, world, dt = 1 / 60) {
     const c = this.contact;
+    c.poles = this.currentBoard === 'ski' ? this.poleSet?.poles : null;
     c.update(phys, world, dt, Boolean(this.skiRig?.decks));
     this.root.position.copy(c.center).addScaledVector(c.normal, c.lift);
     this.root.position.y += c.air;
@@ -190,6 +196,8 @@ export class RiderVisuals {
       this.leanGroup.rotation.x = flight * (phys.isGrabbing ? 0.21 : THREE.MathUtils.clamp(-phys.vel.y*0.03, -0.18, 0.20));
       this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.05,c.fall);
       activeRig.update(dt, phys, c);
+      if (activeRig.isSki) this.poleSet?.update(world,phys,c,dt);
+      if (activeRig.winterKit) this.kitLight?.update(world, this.root.position, dt);
     } else {
       // 降级占位低模动作
       this.leanGroup.rotation.z = phys.leanAngle * 1.15;

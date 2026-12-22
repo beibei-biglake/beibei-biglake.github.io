@@ -1,58 +1,13 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { mergeGeometries } from '../vendor/BufferGeometryUtils.js';
 
-// Local artwork, generated once at load. The narrow gutter is white so that
-// the binding and edge vertices can share the deck's material and draw call.
-function deckArt(ski) {
-  const c = document.createElement('canvas');
-  c.width = ski ? 128 : 256;
-  c.height = 1024;
-  const g = c.getContext('2d');
-  const w = c.width, dark = '#092038', light = '#eaf8ff';
-  const primary = ski ? '#04cfc7' : '#ff5935';
-  const gold = ski ? '#0478cf' : '#ffb126';
-  g.fillStyle = dark;
-  g.fillRect(0,0,w,1024);
-  g.save();
-  g.scale(w/256,1);
-  function panel(points,fill) {
-    g.beginPath();
-    for(const [x,y] of points) g.lineTo(x,y);
-    g.closePath();
-    g.fillStyle=fill;
-    g.fill();
-  }
-  g.fillStyle=primary;
-  g.fillRect(0,0,256,180);
-  g.fillStyle=gold;
-  g.beginPath();g.arc(106,76,53,0,Math.PI*2);g.fill();
-  panel([[0,146],[54,85],[94,128],[159,48],[256,157],[256,208],[0,208]],light);
-  panel([[0,162],[59,105],[96,156],[160,63],[177,126],[197,99],[256,166],[256,262],[0,262]],dark);
-  panel([[0,400],[256,327],[256,525],[0,598]],primary);
-  panel([[0,623],[256,550],[256,585],[0,658]],gold);
-  panel([[0,845],[256,774],[256,1024],[0,1024]],primary);
-  for (const y of [882,905,928]) {
-    panel([[0,y],[130,y-44],[256,y-8],[256,y+4],[130,y-32],[0,y+12]],light);
-  }
-  g.textAlign='center';
-  g.fillStyle=light;
-  g.font='bold 32px sans-serif';
-  g.fillText('BEIDAHU',128,211);
-  g.fillStyle=dark;g.font='900 42px sans-serif';g.fillText('1 4 0 5',128,990);
-  g.restore();
-  g.fillStyle='#fff';
-  g.fillRect(0,0,10,12);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy=4;
-  return tex;
-}
+import { deckArt } from './deck-art.js';
 
-function makeDeck(ski) {
+function makeDeck(ski, fitted) {
   const pieces=[], dark=0x0e1e32, edge=0x99bed0, trim=ski ? 0x40e4da:0xff862d;
   const half=ski ? .865 : .826;
   const sections=64;
-  const whiteSample=[.015,.996];
+  const whiteSample=[.5,.5];
   function piece(geo,hex) {
     const count=geo.attributes.position.count, color=new THREE.Color(hex);
     const rgb=new Float32Array(count*3);
@@ -78,12 +33,16 @@ function makeDeck(ski) {
     const z=half*(2*t-1)+(ski ? .024 : 0);
     sectionsAt.push({t,w,y,z});
   }
-  function strip(x0,h0,x1,h1,paint,art=false) {
+  function strip(x0,h0,x1,h1,paint,art=0) {
     const pos=[],uv=[],faces=[];
     for (const {t,w,y,z} of sectionsAt) {
       const j=pos.length/3;
       pos.push(x0*w,y+h0,z,x1*w,y+h1,z);
-      if (art) uv.push(0,t,1,t); else uv.push(...whiteSample,...whiteSample);
+      // +X is skier's left and t=1 is the nose. The base is traversed
+      // in the opposite direction so it reads from beneath the deck.
+      if (art===1) uv.push(.48,t,0,t);
+      else if (art===2) uv.push(1,t,.52,t);
+      else uv.push(...whiteSample,...whiteSample);
       if(j>0) faces.push(j-2,j,j-1,j-1,j,j+1);
     }
     const geo=new THREE.BufferGeometry();
@@ -92,8 +51,8 @@ function makeDeck(ski) {
     geo.setIndex(faces);geo.computeVertexNormals();
     piece(geo,paint);
   }
-  strip(-.945,.026,.945,.026,0xffffff,true);
-  strip(1,0,-1,0,dark);
+  strip(-.945,.026,.945,.026,0xffffff,1);
+  strip(1,0,-1,0,0xffffff,2);
   for (const s of [-1,1]) {
     strip(s*.945,.026,s,.021,edge);
     strip(s,.021,s,.005,dark);
@@ -103,13 +62,13 @@ function makeDeck(ski) {
     const {w,y,z}=sectionsAt[idx];
     box(0,y+.013,z,2*w,.026,.003,0,dark);
   }
-  if(ski) {
+  if(!fitted && ski) {
     box(0,.051,0,.126,.054,.38,0,dark);
     for (const s of [-1,1]) {
       box(0,.085,s*.147,.123,.063,.08,0,edge);
       box(0,.12,s*.155,.091,.015,.063,0,trim);
     }
-  } else {
+  } else if(!fitted) {
     for (const s of [-1,1]) {
       const z=s*.297;
       box(.002,.051,z,.312,.051,.165,0,dark);
@@ -145,7 +104,7 @@ export function fitBoards(rig,night) {
     keep.push(old[k],old[k+1],old[k+2]);
   }
   if (!keep.length || keep.length===old.length) return;
-  const deck=makeDeck(rig.isSki);
+  const deck=makeDeck(rig.isSki,rig.winterKit);
   geo.setIndex(keep);
   deck.material.onBeforeCompile = shader => {
     shader.uniforms.uNight=night;

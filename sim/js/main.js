@@ -331,7 +331,7 @@ async function init() {
   const phys = new SkiPhysics(world);
   phys.specialZones = zones;
 
-  const riderVis = new RiderVisuals(scene, modelSlots);
+  const riderVis = new RiderVisuals(scene, modelSlots, sceneAnim.mountainLight.uniforms, atmosphere.sky.uniforms);
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
   imprints=new SnowImprints(sceneAnim.snow,initQ.terrainSegs);
   const ribbon = new TrailRibbon(scene, riderVis.contact, world,720,imprints);
@@ -972,6 +972,12 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.code==='KeyB' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat &&
+        (state==='playing' || state==='sandbox')) {
+      e.preventDefault();
+      toggleBoard();
+      return;
+    }
     if (e.code==='KeyF' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat &&
         (state==='playing' || state==='sandbox' || state==='photo')) {
       e.preventDefault();
@@ -1135,6 +1141,7 @@ async function init() {
   setProgress(100, '准备就绪！');
   ui.loading.hidden = true;
   pendingChallenger = parseChallengerFromHash();
+  if (!pendingChallenger && params.get('board')==='ski' && phys.boardType!=='ski') toggleBoard();
 
   if (pendingChallenger) {
     enterSandbox();
