@@ -51,6 +51,7 @@ export class DualCameraRig{
     this.curLook=v();
     this.desiredPos=v();
     this.lastRider=v();
+    this.padView=v();
     this.time=this.shakeTimer=this.shakeIntensity=0;
     this.shakeDuration=.18;
   }
@@ -191,6 +192,8 @@ export class DualCameraRig{
       if(!this.shakeTimer)this.shakeIntensity=0;
     }
 
+    if(lens!==overhead)world?.startArea?.guide(camera.position,pos,this.padView,fresh,dt);
+    else this.padView.z=0;
     if(sample&&low){
       const floor=sample(camera.position.x,camera.position.z);
       camera.position.y=Math.max(camera.position.y,floor+.457);

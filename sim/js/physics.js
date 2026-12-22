@@ -405,6 +405,7 @@ export class SkiPhysics {
       this.vel.multiplyScalar(0.5);
     }
 
+    this.world.startArea?.slide(this);
     // V0.85 丝滑自然 B-Net 护网碰撞（小角度切向导流滑出 vs 大角度 0.35s 柔性兜网回弹）
     const nearbyNets = this.world.queryNearbyNets ? this.world.queryNearbyNets(this.pos.x, this.pos.z) : [];
     for (const seg of nearbyNets) {

@@ -167,6 +167,9 @@ export function arrangeAudience(world,gate){
   at(hall,-6.952,.033,8.875,-1.21,'talk',-1);
   at(hall,-8.162,.033,8.868,1.131,'rest',1,.921);
   at(hall,6.531,.034,8.146,.498,'wave',1,.983);
+  const booth=world.startBooth;
+  at(booth,-14.286,.353,2.296,.752,'wave',-1,.988);
+  at(booth,-12.881,.353,1.973,-.528,'talk',1,.958);
   return guests;
 }
 
