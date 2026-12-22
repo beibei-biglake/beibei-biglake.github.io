@@ -25,6 +25,9 @@ world.snowHeight=snowHeightSampler(world,geo,()=>step);
 const snow=createSnowSurface();
 const gate=makeFinishGate(world,createMountainLight().uniforms,snow);
 const frame=world.finishGate=gate.frame;
+const ribbons=gate.group.getObjectByName('D14 / Foil ribbons');
+assert.equal(ribbons.geometry.instanceCount,372);
+assert.equal(ribbons.visible,false);
 gate.group.updateMatrixWorld();
 const {index,cos,sin,x,z,y,halfSpan}=frame;
 const pts=world.heroTrail.points;
@@ -102,10 +105,16 @@ for(const board of ['ski','snowboard']){
       }
       rider.update(runner,world,1/rate);
       tape.add(runner,1/rate);
+      gate.update(f/rate,null,runner);
+      if(!crossed)assert.equal(ribbons.visible,false);
       if(runner.finished)break;
     }
     assert.ok(crossed&&runner.finished,'no crossing '+board+' '+rate);
     assert.ok(tape.length<=300);
+    assert.ok(ribbons.visible);
+    const seek=ribbons.material.uniforms.seconds;
+    const live=seek.value;
+    assert.ok(live>.12&&live<1.5);
     assert.ok(tape.frames.every(f=>f.every(Number.isFinite)));
     const saved=snapshot(tape),end=runner.pos.clone(),score=runner.elapsedSec;
     assert.ok(film.begin(runner));
@@ -134,8 +143,17 @@ for(const board of ['ski','snowboard']){
       }
       assert.ok(!film.playing&&film.progress===1);
       assert.ok(Math.abs(last-score)<1e-7);
+      assert.ok(ribbons.visible&&Math.abs(live-seek.value)<.023);
+      const time=seek.value;
+      const paused=film.frame(0,1);
+      gate.update(217.8,camera,paused);
+      assert.equal(seek.value,time,'foil drifted in a paused replay');
     }
     film.close();
+    gate.update(228,null,runner);
+    assert.equal(ribbons.visible,true);
+    gate.update(231,null,runner);
+    assert.equal(ribbons.visible,false,'foil beside a past finish');
     assert.deepEqual(runner.pos,end);
     assert.equal(runner.elapsedSec,score);
     assert.ok(npc.group.visible&&ghost.pbMesh.visible&&ghost.challengerMesh.visible);

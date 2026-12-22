@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import {ResortMesh,steel,light,stone,backlit,frost} from './resort-mesh.js';
+import {launchers,finishRibbons,splitTimer} from './finish-ribbons.js';
 import {raceClock} from './race-clock.js';
 
 const both=[-1,1];
@@ -208,6 +209,12 @@ function stands(m,side){
 function buildSpan(m,frame){
   const span=frame.halfSpan;
   truss(m,span);
+  for(const x of launchers){
+    m.box(x,8.126,-1.13,.74,.211,.577,graphite);
+    m.post(x,7.835,-1.187,.176,.409,metal,1,10);
+    m.post(x,7.628,-1.198,.233,.114,signal,1,10);
+    m.post(x,7.564,-1.211,.191,.038,ink,1,10);
+  }
   for(const s of both){
     podium(m,s*span);
     stands(m,s);
@@ -230,7 +237,8 @@ export function makeFinishGate(world,uniforms,snow){
   const group=m.build(),clock=raceClock();
   clock.front.position.set(0,9.732,1.604);
   clock.back.position.set(0,9.732,-1.604);
-  group.add(clock.front,clock.back);
+  const ribbons=finishRibbons(),timer=splitTimer(frame);
+  group.add(clock.front,clock.back,ribbons.mesh);
   group.position.set(frame.x,frame.y,frame.z);
   group.rotation.y=frame.yaw;
   snow.uniforms.uFinishLine.value.set(frame.x,frame.z,frame.cos,frame.sin);
@@ -243,9 +251,15 @@ export function makeFinishGate(world,uniforms,snow){
   }
   snow.pools.add(group,86,pools,cover);
   function update(t,camera,runner){
-    if(camera&&camera.position.distanceToSquared(group.position)>500**2)return;
+    if(camera&&camera.position.distanceToSquared(group.position)>500**2){
+      ribbons.seek(-1);
+      return t;
+    }
     const racing=runner&&runner.activeTrail?.id===world.heroTrail.id&&runner.elapsedSec>0;
     clock.show(racing?runner.elapsedSec:null,racing&&runner.finished);
+    const seconds=racing?timer.sample(t,runner):t;
+    ribbons.seek(racing?timer.age(seconds):-1);
+    return seconds;
   }
   return {group,frame,update};
 }

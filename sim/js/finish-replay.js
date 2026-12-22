@@ -84,7 +84,7 @@ function interpolate(set,a,b,u,c,p,pulses){
   return p;
 }
 
-const makeView=()=>({pos:new T.Vector3(),vel:new T.Vector3()});
+const makeView=()=>({replay:true,pos:new T.Vector3(),vel:new T.Vector3()});
 
 // Store final skinned joint transforms, NOT a second physics simulation.
 // The ring is transient. Rewind and equipment changes start a new shot.

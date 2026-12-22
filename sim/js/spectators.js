@@ -181,7 +181,7 @@ export function createSpectators(world,slots,gate,uniforms){
   const far=audienceBatch(group,source,low,uniforms,guests.length,false);
   const shadows=contactShadows(group,guests.length);
   const sphere=new T.Sphere(new T.Vector3(),1.579);
-  function select(eye,clip,time,segments,runner){
+  function select(eye,clip,time,segments,runner,clock){
     const high=segments>=64,near=segments>=128?13.5:high?9.1:0;
     const max=segments>=128?270:high?221:segments>=48?151:92;
     close.reset();far.reset();shadows.count=0;
@@ -195,7 +195,7 @@ export function createSpectators(world,slots,gate,uniforms){
       guest.close=near>0&&d<near+(guest.close?2.157:0);
       const racing=runner&&guest.trackside&&runner.activeTrail===world.heroTrail;
       const charge=racing?1-T.MathUtils.smoothstep(runner.pos.distanceTo(p),34,74):0;
-      (guest.close?close:far).put(guest,racing?runner.elapsedSec:time,charge);
+      (guest.close?close:far).put(guest,racing?clock:time,charge);
     }
     shadows.visible=shadows.count>0;
     if(shadows.visible)shadows.instanceMatrix.needsUpdate=true;

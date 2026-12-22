@@ -884,12 +884,12 @@ export function buildBeidahuSceneObjects(
   scene.add(airborne.group,spindrift.mesh);
   const previous=scene.onBeforeRender;
   const clip=new THREE.Frustum(),projection=new THREE.Matrix4(),eye=new THREE.Vector3();
-  let seconds=0,spectatorTarget=null;
+  let seconds=0,spectatorTarget=null,raceTime=0;
   scene.onBeforeRender=function(renderer,sc,camera,...args){
     previous.call(this,renderer,sc,camera,...args);
     clip.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     eye.setFromMatrixPosition(camera.matrixWorld);
-    audience?.select(eye,clip,seconds,currentTerrainSegs,spectatorTarget);
+    audience?.select(eye,clip,seconds,currentTerrainSegs,spectatorTarget,raceTime);
     snowmaking.select(eye,clip,seconds,currentTerrainSegs);
     airborne.select(renderer,eye,clip,seconds,currentTerrainSegs);
     spindrift.select(eye,clip,seconds,currentTerrainSegs);
@@ -907,7 +907,7 @@ export function buildBeidahuSceneObjects(
       cyclesActive: terrainUniforms.uUseCyclesTex.value > 0.5 && terrainUniforms.uCyclesMix.value > 0.01,
     }),
     updateAnimated(dt, timeSec, guideEnabled, camera, ride=null, runner=null) {
-      finishGate.update(timeSec,camera,runner);
+      raceTime=finishGate.update(timeSec,camera,runner);
       spectatorTarget=runner;
       seconds=timeSec;
       forest.update(timeSec);
