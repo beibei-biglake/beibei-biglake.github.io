@@ -74,6 +74,7 @@ export function createMountainLight() {
     uSunVector:{value:new THREE.Vector3(.86,.3,-.38).normalize()},
   };
   return {
+    uniforms,
     setMode(preset) {
       uniforms.uNight.value = preset.nightFactor;
       uniforms.uDawn.value = preset.id==='morning' ? 1 : 0;

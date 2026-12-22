@@ -1,3 +1,4 @@
+import { loadForestTextures } from './forest-crowns.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
 
@@ -143,6 +144,7 @@ function prepareDistantMountainsScene(root) {
 }
 
 export async function loadOptionalModelSlots(basePath = './models') {
+  const textures=loadForestTextures();
   let manifest = {};
   let rigSpec = null;
   try {
@@ -186,7 +188,7 @@ export async function loadOptionalModelSlots(basePath = './models') {
   const loadedNames = keys.filter((k) => Boolean(raw[k])).map((k) => manifest[k]);
 
   return {
-    loadedNames,
+    loadedNames, forestTextures:await textures,
     rigSpec,
     riderSnowboard: raw.riderSnowboard ? prepareRiggedRiderScene(raw.riderSnowboard, 1.72) : null,
     riderSki: raw.riderSki ? prepareRiggedRiderScene(raw.riderSki, 1.72) : null,

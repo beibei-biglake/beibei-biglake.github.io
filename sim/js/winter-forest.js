@@ -1,0 +1,288 @@
+import { createForestFloor, fitTreeBase } from './forest-floor.js';
+import * as THREE from '../vendor/three.module.min.js';
+import { growTree, TREE_SPECIES, forestRandom } from './rime-trees.js';
+import { distantForest, speciesTable } from './forest-crowns.js';
+
+const slots=['birch1Parts','birch2Parts','deciduous1Parts','pine1Parts','pine2Parts'];
+const cellSize=64;
+
+// Match the placement file and preserve its collision coordinates. The extra
+// rows along selected pistes are scenery, not additional physics obstacles.
+export function collectTrees(world) {
+  const result=[];
+  function plant(x,y,z,sc,angle,native){
+    const id=result.length;
+    const species=speciesTable[(Math.imul(id,2654435761)>>>0)%10];
+    const scale=sc*(native ? .76 : 1)*(species<3?1.04:.94);
+    const width=scale*(.85+(id*37%17)*.017);
+    const height=scale*(.91+(id*23%11)*.017);
+    const data={x,y:y-.12,z,angle,species,width,height,level:0,floor:((id*34773)>>>3)%5};
+    const m=new THREE.Matrix4().makeRotationY(angle);
+    m.scale(new THREE.Vector3(width,height,width));
+    data.matrix=m.setPosition(x,data.y,z);
+    result.push(data);
+  }
+  for(let i=0;i<world.treeCount;i++){
+    const k=i*5;
+    plant(world.trees[k],world.trees[k+1],world.trees[k+2],world.trees[k+3],world.trees[k+4],true);
+  }
+  const random=forestRandom(20261221);
+  const landmarks=world.manifest.landmarks || [];
+  const base=landmarks.find(p=>p.id==='olympic-lodge');
+  for(const tr of world.featuredTrails){
+    if(tr.isPark || tr.points.length<2)continue;
+    const main=tr.id==='d14-qingyun';
+    const step=main?10.5:19.5,rows=main?3:1;
+    let offset=step;
+    for(let i=1;i<tr.points.length;i++){
+      const a=tr.points[i-1],b=tr.points[i];
+      const len=Math.hypot(b[0]-a[0],b[2]-a[2]);
+      if(len<.5)continue;
+      const dx=(b[0]-a[0])/len,dz=(b[2]-a[2])/len;
+      for(;offset<=len;offset+=step) {
+        for(const sign of [-1,1])for(let r=0;r<rows;r++){
+          const side=sign*(tr.halfWidth+7.2+8.2*r+random(0,5.8));
+          const distance=offset+random(-.39,.39)*step;
+          const x=a[0]+dx*distance-dz*side, z=a[2]+dz*distance+dx*side;
+          if (world.getSurfaceInfo(x,z).piste>.04)continue;
+          if (world.junctions.some(j=>(x-j.x)**2+(z-j.z)**2<784))continue;
+          const scale=random(0,.28)+(r===0 ? .88 : .96),angle=random(0,Math.PI*2);
+          if(base && (x-base.x-36)**2+(z-base.z+28)**2<23**2)continue;
+          plant(x,world.getHeight(x,z),z,scale,angle,false);
+        }
+      }
+      offset-=len;
+    }
+  }
+  return result;
+}
+
+function barkMap(){
+  const side=256, pixels=new Uint8Array(side*side), random=forestRandom(5981);
+  for (let i=0;i<pixels.length;i++)pixels[i]=random(0,256);
+  const map=new THREE.DataTexture(pixels,side,side,THREE.RedFormat);
+  map.wrapS=map.wrapT=THREE.RepeatWrapping;
+  map.minFilter=THREE.LinearMipmapLinearFilter;
+  map.magFilter=THREE.LinearFilter;
+  map.generateMipmaps=true;
+  map.needsUpdate=true;
+  return map;
+}
+
+function forestMaterials(light,time,needles){
+  const noise=barkMap();
+  const foliage=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.92});
+  const tips=new THREE.MeshLambertMaterial({
+    map:needles||null,alphaTest:.28,alphaToCoverage:true,side:THREE.DoubleSide,vertexColors:true,
+  });
+  const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+  const wind=shader=>{
+    shader.uniforms.uTime=time;
+    shader.vertexShader='uniform float uTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      vec2 anchor=instanceMatrix[3].xz;
+      float bend=clamp(position.y/17.,0.,1.);
+      float gust=sin(uTime*1.44+dot(anchor,vec2(.038,.031)));
+      float flutter=sin(uTime*2.8+position.y+.72*position.z+.16*anchor.x);
+      vec2 asymmetry=sin(anchor.yx*vec2(.618,.317)+anchor.xy*.24);
+      transformed.xz+=asymmetry*bend*bend*1.12;
+      transformed.xz+=vec2(1.,.38)*bend*bend*(.14*gust+.04*flutter);
+    `);
+  };
+  depth.onBeforeCompile=wind;
+  foliage.onBeforeCompile=shader=>{
+    wind(shader);
+    shader.uniforms.uLenticels={value:noise};
+    shader.uniforms.uNight=light.uNight;
+    shader.uniforms.uDawn=light.uDawn;
+    shader.uniforms.uPisteLighting=light.uPisteLighting;
+    shader.uniforms.uLightFrame=light.uLightFrame;
+    shader.vertexShader='attribute float bark, coverage; varying vec4 vLocal; varying vec3 vForest;\n'+
+      shader.vertexShader.replace('#include <worldpos_vertex>',`
+        #include <worldpos_vertex>
+        vLocal=vec4(position,bark);
+        vForest=vec3((instanceMatrix*vec4(transformed,1.)).xz,coverage);
+      `);
+    shader.fragmentShader=`
+      uniform sampler2D uLenticels,uPisteLighting;
+      uniform float uNight,uDawn;
+      uniform vec4 uLightFrame;
+      varying vec4 vLocal;
+      varying vec3 vForest;
+    `+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      if (vForest.z<1.){
+        float screen=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+        if(vForest.z>0. ? screen<1.-vForest.z : screen>-vForest.z) discard;
+      }
+      float bark=vLocal.w;
+      vec2 q=vec2(vLocal.x+.68*vLocal.z,vLocal.y);
+      if (bark>.5) {
+        // White birch has dark horizontal lenticels. Fir and oak have
+        // long vertical fissures. Both are local, stable in a moving camera.
+        float grain=texture2D(uLenticels,q*vec2(.18,.049)).r;
+        float streaks=texture2D(uLenticels,q*vec2(.033,.37)).r;
+        float scars=texture2D(uLenticels,q*vec2(.017,.075)).r;
+        float ring=smoothstep(.54,.75,streaks*.65+scars*.35);
+        float patina=smoothstep(.05,2.7+scars,vLocal.y);
+        float value=bark>1.5 ? mix(.44,1.,patina)*(1.-.87*ring):.64+.69*grain;
+        diffuseColor.rgb*=value;
+      } else {
+        float frost=texture2D(uLenticels,q*.16).r;
+        diffuseColor.rgb*=.85+frost*.3;
+      }
+    `).replace('#include <opaque_fragment>',`
+      float glow=0.;
+      if(uNight>.5)glow=texture2D(uPisteLighting,(vForest.xy-uLightFrame.xy)*uLightFrame.zw).r;
+      outgoingLight+=diffuseColor.rgb*(mix(vec3(.055),vec3(.011,.021,.046),uNight)
+        +glow*vec3(.19,.139,.093)+uDawn*vec3(.024,.012,.006));
+      #include <opaque_fragment>
+    `);
+  };
+  tips.onBeforeCompile=shader=>{
+    wind(shader);
+    shader.uniforms.uNight=light.uNight;
+    shader.vertexShader='attribute float coverage; varying float vCoverage;\n'+
+      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoverage=coverage;');
+    shader.fragmentShader='uniform float uNight; varying float vCoverage;\n'+shader.fragmentShader
+      .replace('#include <alphatest_fragment>', 'diffuseColor.a*=vCoverage;\n#include <alphatest_fragment>')
+      .replace('#include <opaque_fragment>', 'outgoingLight+=diffuseColor.rgb*(.15-.12*uNight);\n#include <opaque_fragment>');
+  };
+  return {foliage,depth,tips};
+}
+
+function makeBatch(group,geometry,materials,limit) {
+  const geo=geometry;
+  // Artist-supplied replacement meshes may not have procedural bark tags.
+  const vertices=geo.attributes.position.count;
+  if(!geo.attributes.bark)geo.setAttribute('bark',new THREE.Uint8BufferAttribute(new Uint8Array(vertices),1));
+  if(!geo.attributes.color)geo.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(vertices*3).fill(1),3));
+  const coverage=new THREE.InstancedBufferAttribute(new Float32Array(limit),1);
+  coverage.setUsage(THREE.DynamicDrawUsage);
+  geo.setAttribute('coverage',coverage);
+  const inst=new THREE.InstancedMesh(geo,materials.foliage,limit);
+  inst.name=geo.name;
+  inst.frustumCulled=false;
+  inst.castShadow=inst.receiveShadow=true;
+  inst.customDepthMaterial=materials.depth;
+  inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  inst.count=0;
+  group.add(inst);
+  return {
+    inst,
+    push(matrix,alpha){
+      // A denser custom stand can exceed the built-in budget. Drop the
+      // excess instead of writing outside the instance buffers.
+      if(inst.count>=limit)return;
+      inst.setMatrixAt(inst.count,matrix);
+      coverage.setX(inst.count++,alpha);
+    },
+    upload(){
+      inst.visible=inst.count>0;
+      if(!inst.visible)return;
+      for(const buf of [inst.instanceMatrix,coverage]){
+        buf.clearUpdateRanges();
+        buf.addUpdateRange(0,inst.count*buf.itemSize);
+        buf.needsUpdate=true;
+      }
+    },
+  };
+}
+
+// Only lod cells around the active camera need to be considered. Nearby
+// off-screen trees still matter for directional shadows on the piste.
+export function createWinterForest(scene,world,modelSlots,light,getSegments) {
+  const group=new THREE.Group();
+  group.name='Winter forest';
+  const time={value:0}, ranges={value:new THREE.Vector4()};
+  const {crowns,needles}=modelSlots?.forestTextures||{};
+  const materials=forestMaterials(light,time,needles);
+  const floor=createForestFloor(group);
+  const trees=collectTrees(world);
+  const grid=new Map();
+  const cellKey=(x,z)=>x*65536+z;
+  for(const t of trees){
+    const cell=cellKey(Math.floor(t.x/cellSize),Math.floor(t.z/cellSize));
+    if (!grid.has(cell))grid.set(cell,[]);
+    grid.get(cell).push(t);
+  }
+  const makeLevel=fine=>TREE_SPECIES.map((s,i)=>{
+    const artist=modelSlots?.[slots[i]];
+    const geos=artist?.length?artist.map(p=>p.geometry.clone()):[growTree(i,fine)];
+    const entries=[];
+    for (const geo of geos){
+      entries.push(makeBatch(group,geo,materials,fine?320:1024));
+      if(needles && geo.userData.sprays){
+        const tips=makeBatch(group,geo.userData.sprays,materials,320);
+        tips.inst.material=materials.tips;
+        tips.inst.castShadow=false;
+        entries.push(tips);
+      }
+    }
+    return entries;
+  });
+  const near=makeLevel(true),mid=makeLevel(false);
+  const batches=[...near.flat(),...mid.flat()];
+  const backdrop=crowns ? distantForest(world,trees,crowns,light,ranges):null;
+  if(backdrop)group.add(backdrop);
+  scene.add(group);
+  const vp=new THREE.Matrix4(),frustum=new THREE.Frustum(),bound=new THREE.Sphere();
+  const eye=new THREE.Vector3();
+  const stats={near:0,mid:0,remote:backdrop?.geometry.instanceCount||0};
+  function select(camera,shadows){
+    const segs=getSegments(), r=ranges.value;
+    if(segs>=128)r.set(46,58,158,189);
+    else if(segs>=64)r.set(37,49,127,152);
+    else if(segs>=48)r.set(24,34,103,121);
+    else r.set(0,0,76,96);
+    floor.begin();
+    for(const b of batches)b.inst.count=0;
+    stats.near=stats.mid=0;
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    frustum.setFromProjectionMatrix(vp);
+    const extent=Math.max(r.w,shadows?155:0);
+    const x0=Math.floor((eye.x-extent)/cellSize),x1=Math.floor((eye.x+extent)/cellSize);
+    const z0=Math.floor((eye.z-extent)/cellSize),z1=Math.floor((eye.z+extent)/cellSize);
+    const up=light.uSunVector.value;
+    for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
+      const cell=grid.get(cellKey(x,z));
+      if(!cell)continue;
+      for(const t of cell) {
+        const dx=t.x-eye.x,dz=t.z-eye.z,dy=t.y-eye.y;
+        const d2=dx*dx+dz*dz+dy*dy;
+        if (d2>extent**2)continue;
+        const d=Math.sqrt(d2);
+        const h=t.height*TREE_SPECIES[t.species].height;
+        bound.center.set(t.x,t.y+h*.5,t.z);
+        bound.radius=.59*h+2.8;
+        const visible=frustum.intersectsSphere(bound);
+        const shadow=shadows && d<155 && (d<93 || dx*up.x+dy*up.y+dz*up.z>0);
+        if(!visible && !shadow)continue;
+        if(t.level!==segs){
+          fitTreeBase(t,world);
+          t.level=segs;
+        }
+        if(visible && d<Math.min(118,r.z))floor.place(t,d,segs>=48);
+        const close=visible && d<r.y ? 1-THREE.MathUtils.smoothstep(d,r.x,r.y):0;
+        if(close>0){
+          for(const b of near[t.species])b.push(t.matrix,close);
+          stats.near++;
+        }
+        if(close<1 && d<r.w){
+          const fade=close>0 ? -(1-close) : 1-THREE.MathUtils.smoothstep(d,r.z,r.w);
+          for(const b of mid[t.species])b.push(t.matrix,fade);
+          stats.mid++;
+        }
+      }
+    }
+    floor.end();
+    for(const b of batches)b.upload();
+  }
+  const previous=scene.onBeforeRender;
+  scene.onBeforeRender=function(renderer,renderScene,camera,...args) {
+    previous.call(this,renderer,renderScene,camera,...args);
+    select(camera,renderer.shadowMap.enabled && getSegments()>32);
+  };
+  return {group,stats,select,update(t){time.value=t;}};
+}

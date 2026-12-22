@@ -1,3 +1,4 @@
+import { createWinterForest } from './winter-forest.js';
 import { createMountainLight } from './mountain-light.js';
 import { snowHeightSampler } from './snow-contact.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -45,8 +46,14 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
   const normPixels = getImagePixels(normImg);
   const splatPixels = getImagePixels(splatImg);
 
+  const world = assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,normPixels,splatPixels});
+  return Object.assign(world,{baseUrl,normImg,splatImg});
+}
+
+// Keep the world sampling code common to the game and the offline route checks.
+export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,normPixels,splatPixels}) {
   const hmSize = manifest.heightmapSize;
-  const normSize = normImg.width;
+  const normSize = normPixels.width;
   const splatSize = manifest.splatmapSize;
   const worldSize = manifest.worldSizeM;
   const halfWorld = worldSize * 0.5;
@@ -55,7 +62,7 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
 
   const heights = new Float32Array(hmSize * hmSize);
   for (let i = 0; i < heights.length; i++) {
-    const p = i * 4;
+    const p = i * (hmPixels.channels || 4);
     const u16 = (hmPixels.data[p] << 8) | hmPixels.data[p + 1];
     heights[i] = minElev + (u16 / 65535) * elevRange;
   }
@@ -144,7 +151,6 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
 
   const featuredTrails = trailsData.trails.filter((t) => t.isFeatured);
   const world = {
-    baseUrl,
     manifest,
     trails: trailsData.trails,
     featuredTrails,
@@ -159,8 +165,6 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
     normData: normPixels.data,
     splatSize,
     splatData: splatPixels.data,
-    normImg,
-    splatImg,
     getHeight,
     getNormal,
     getBakedAO,
@@ -650,309 +654,11 @@ export function buildBeidahuSceneObjects(
   world.netSegments = netSystem.netSegments || [];
   world.netSegmentCount = netSystem.netSegmentCount;
 
-  // 4. 全山吉林雾凇松林 + 核心雪道拦网外侧（8m–35m）近景加密林带（完全复用 sim/models/ GLB 槽位，0 额外 Draw Call）
-  onProgress(82, '布置全山与核心道两侧近景雾凇松林...');
+  // Use the actual camera distance for fine branches, including photo mode.
+  onProgress(82,'布置雾凇、白桦和山坡林带…');
   const dummy = new THREE.Object3D();
   const colorTmp = new THREE.Color();
-
-  // 沿 D14 与核心精修道两侧拦网外 8m–35m 补充确定性近景林带（严格避开所有雪道面与岔口开口）
-  const extraTrees = [];
-  let tSeed = 20261221;
-  const tRnd = () => ((tSeed = (tSeed * 1664525 + 1013904223) >>> 0) / 4294967296);
-  const junctions = world.junctions || [];
-
-  for (const tr of world.featuredTrails) {
-    if (tr.isPark || !tr.points || tr.points.length < 2) continue;
-    const isHero = tr.id === 'd14-qingyun';
-    const spacing = isHero ? 10.5 : 19.5;
-    const rowsPerSide = isHero ? 3 : 1;
-    let carry = 0;
-
-    for (let i = 1; i < tr.points.length; i++) {
-      const a = tr.points[i - 1], b = tr.points[i];
-      const seg = Math.hypot(b[0] - a[0], b[2] - a[2]);
-      if (seg < 0.5) continue;
-      const dx = (b[0] - a[0]) / seg, dz = (b[2] - a[2]) / seg;
-      const rx = -dz, rz = dx;
-
-      let d = spacing - carry;
-      while (d <= seg) {
-        const t = d / seg;
-        const cx = a[0] + (b[0] - a[0]) * t;
-        const cz = a[2] + (b[2] - a[2]) * t;
-
-        for (const side of [-1, 1]) {
-          for (let r = 0; r < rowsPerSide; r++) {
-            const lat = tr.halfWidth + 7.2 + r * 8.2 + tRnd() * 5.8; // 护栏外 7.2m–30m 蓬松高大冷杉林廊（零遮挡雪道）
-            const along = (tRnd() - 0.5) * spacing * 0.78;
-            const tx = cx + rx * side * lat + dx * along;
-            const tz = cz + rz * side * lat + dz * along;
-
-            // 严禁落入任何雪道面（含邻道/引线）或岔口开口区
-            const surf = world.getSurfaceInfo(tx, tz);
-            if (surf.piste > 0.04) continue;
-            let nearJunc = false;
-            for (const j of junctions) {
-              const jx = tx - j.x, jz = tz - j.z;
-              if (jx * jx + jz * jz < 28 * 28) { nearJunc = true; break; }
-            }
-            if (nearJunc) continue;
-
-            const ty = getHeight(tx, tz);
-            // 适配新版 16.5m / 18.5m 蓬松雾凇冷杉真实比例（最终树高 ~15m–21.5m，长树影修长自然）
-            const sc = (r === 0 ? 0.88 : 0.96) + tRnd() * 0.28;
-            const rot = tRnd() * Math.PI * 2;
-            extraTrees.push(tx, ty, tz, sc, rot);
-          }
-        }
-        d += spacing;
-      }
-      carry = seg - (d - spacing);
-    }
-  }
-
-  const totalTreeCount = world.treeCount + extraTrees.length / 5;
-  const allTrees = new Float32Array(totalTreeCount * 5);
-  allTrees.set(world.trees, 0);
-  if (extraTrees.length > 0) allTrees.set(extraTrees, world.trees.length);
-
-  // V0.85 东北真实 70% 落叶白桦/蒙古栎 + 30% 蓬松雾凇冷杉混交林配置（树干根部原地挂载，清晨阳光投出修长条状树影）
-  const speciesDefs = [];
-  if (modelSlots?.birch1Parts) speciesDefs.push({ parts: modelSlots.birch1Parts, weight: 3, isBroadleaf: true });
-  if (modelSlots?.birch2Parts) speciesDefs.push({ parts: modelSlots.birch2Parts, weight: 2, isBroadleaf: true });
-  if (modelSlots?.deciduous1Parts) speciesDefs.push({ parts: modelSlots.deciduous1Parts, weight: 2, isBroadleaf: true });
-  if (modelSlots?.pine1Parts) speciesDefs.push({ parts: modelSlots.pine1Parts, weight: 2, isBroadleaf: false });
-  if (modelSlots?.pine2Parts) speciesDefs.push({ parts: modelSlots.pine2Parts, weight: 1, isBroadleaf: false });
-
-  if (speciesDefs.length > 0) {
-    // 构造 10 槽加权表实现精确 70% 白桦/蒙古栎 + 30% 雾凇冷杉分布
-    const weightedTable = [];
-    speciesDefs.forEach((sp, spIdx) => {
-      for (let w = 0; w < sp.weight; w++) weightedTable.push(spIdx);
-    });
-
-    const nearShadowIndices = [];
-    const midGlbIndices = [];
-    const farTreeIndices = [];
-
-    const corridorPts = [];
-    for (const tr of world.trails) {
-      if ((!tr.isFeatured && !tr.isBranch) || !tr.points) continue;
-      const stride = tr.isFeatured ? 3 : 5;
-      for (let i = 0; i < tr.points.length; i += stride) corridorPts.push(tr.points[i]);
-    }
-    const SHADOW_R2 = 78 * 78;
-    const MID_R2 = 220 * 220;
-    const nearCandidates = [];
-    const midCandidates = [];
-
-    for (let i = 0; i < world.treeCount; i++) {
-      const ti = i * 5;
-      const tx = allTrees[ti], tz = allTrees[ti + 2];
-      let minD2 = Infinity;
-      for (let c = 0; c < corridorPts.length; c++) {
-        const dx = tx - corridorPts[c][0], dz = tz - corridorPts[c][2];
-        const d2 = dx * dx + dz * dz;
-        if (d2 < minD2) minD2 = d2;
-      }
-      if (minD2 <= SHADOW_R2) nearCandidates.push({ idx: i, d2: minD2 });
-      else if (minD2 <= MID_R2) midCandidates.push({ idx: i, d2: minD2 });
-      else farTreeIndices.push(i);
-    }
-
-    for (let i = world.treeCount; i < totalTreeCount; i++) nearShadowIndices.push(i);
-    nearCandidates.sort((a, b) => a.d2 - b.d2);
-    const MAX_NEAR_SHADOW = 2600;
-    for (let k = 0; k < nearCandidates.length; k++) {
-      if (nearShadowIndices.length < MAX_NEAR_SHADOW) nearShadowIndices.push(nearCandidates[k].idx);
-      else midCandidates.push(nearCandidates[k]);
-    }
-
-    midCandidates.sort((a, b) => a.d2 - b.d2);
-    const MAX_MID_GLB = 1500;
-    const SAFE_MID_R2 = 135 * 135;
-    for (let k = 0; k < midCandidates.length; k++) {
-      if (k < MAX_MID_GLB || midCandidates[k].d2 <= SAFE_MID_R2) midGlbIndices.push(midCandidates[k].idx);
-      else farTreeIndices.push(midCandidates[k].idx);
-    }
-
-    const spawnGlbTreeBatch = (idxList, castShadowFlag) => {
-      if (!idxList.length) return;
-      const buckets = speciesDefs.map(() => []);
-      for (let i = 0; i < idxList.length; i++) {
-        const treeIdx = idxList[i];
-        // 确定性哈希均匀混种，避免同类扎堆成条带
-        const slot = weightedTable[((treeIdx * 2654435761) >>> 0) % weightedTable.length];
-        buckets[slot].push(treeIdx);
-      }
-      speciesDefs.forEach((sp, bIdx) => {
-        const indices = buckets[bIdx];
-        if (!indices.length) return;
-        for (const part of sp.parts) {
-          if (part.geometry?.attributes?.color && part.material) {
-            part.material.vertexColors = true;
-            part.material.color?.setHex(0xffffff);
-            if (typeof part.material.roughness === 'number') part.material.roughness = Math.max(0.75, part.material.roughness);
-          }
-          const inst = new THREE.InstancedMesh(part.geometry, part.material, indices.length);
-          inst.castShadow = castShadowFlag;
-          inst.receiveShadow = true;
-          inst.frustumCulled = false;
-          indices.forEach((treeIdx, k) => {
-            const ti = treeIdx * 5;
-            const rawSc = allTrees[ti + 3];
-            const baseSc = treeIdx < world.treeCount ? rawSc * 0.76 : rawSc;
-            const sc = sp.isBroadleaf ? baseSc * 1.04 : baseSc * 0.94;
-            dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.18, allTrees[ti + 2]);
-            dummy.rotation.set(0, allTrees[ti + 4], 0);
-            dummy.scale.set(sc, sc * (0.94 + (treeIdx % 5) * 0.04), sc);
-            dummy.updateMatrix();
-            inst.setMatrixAt(k, dummy.matrix);
-            const tint = treeIdx % 4;
-            colorTmp.setHex(
-              sp.isBroadleaf
-                ? (tint === 0 ? 0xffffff : tint === 1 ? 0xfbf8f4 : tint === 2 ? 0xf6f3ee : 0xfffdfa)
-                : (tint === 0 ? 0xffffff : tint === 1 ? 0xf7fbff : tint === 2 ? 0xf4f8ff : 0xfcfdff)
-            );
-            inst.setColorAt(k, colorTmp);
-          });
-          inst.instanceMatrix.needsUpdate = true;
-          if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-          scene.add(inst);
-        }
-      });
-    };
-
-    spawnGlbTreeBatch(nearShadowIndices, true);
-    spawnGlbTreeBatch(midGlbIndices, false);
-
-    // 远山背景树群：匹配 V0.85 暖灰褐东北混交冬林 + 薄雪霜色调，远近无缝衔接
-    if (farTreeIndices.length > 0) {
-      const mergeFarCones = (specs) => {
-        const pos = [], norm = [], idx = [];
-        let base = 0;
-        for (const [r, h, y, rotY] of specs) {
-          const g = new THREE.ConeGeometry(r, h, 5);
-          g.rotateY(rotY);
-          g.translate(0, y, 0);
-          const p = g.attributes.position.array;
-          const n = g.attributes.normal.array;
-          for (let k = 0; k < p.length; k++) { pos.push(p[k]); norm.push(n[k]); }
-          if (g.index) for (let k = 0; k < g.index.count; k++) idx.push(g.index.array[k] + base);
-          base += g.attributes.position.count;
-        }
-        const out = new THREE.BufferGeometry();
-        out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        out.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-        out.setIndex(idx);
-        return out;
-      };
-      const farPineGeo = mergeFarCones([
-        [2.45, 3.0, 3.3, 0.0],
-        [1.95, 2.7, 5.7, 0.52],
-        [1.35, 2.3, 7.8, 1.04],
-      ]);
-      const farSnowGeo = mergeFarCones([
-        [2.52, 2.4, 3.9, 0.0],
-        [2.02, 2.3, 6.2, 0.52],
-        [1.42, 2.5, 8.4, 1.04],
-      ]);
-      const farPineInst = new THREE.InstancedMesh(farPineGeo, new THREE.MeshLambertMaterial({ color: 0x7b6f66 }), farTreeIndices.length);
-      const farSnowInst = new THREE.InstancedMesh(farSnowGeo, new THREE.MeshLambertMaterial({ color: 0xedeae6 }), farTreeIndices.length);
-      farTreeIndices.forEach((treeIdx, k) => {
-        const ti = treeIdx * 5;
-        const sc = allTrees[ti + 3];
-        dummy.position.set(allTrees[ti], allTrees[ti + 1] - 0.3, allTrees[ti + 2]);
-        dummy.rotation.set(0, allTrees[ti + 4], 0);
-        dummy.scale.set(sc, sc * (0.9 + (treeIdx % 5) * 0.05), sc);
-        dummy.updateMatrix();
-        farPineInst.setMatrixAt(k, dummy.matrix);
-        farSnowInst.setMatrixAt(k, dummy.matrix);
-      });
-      farPineInst.instanceMatrix.needsUpdate = true;
-      farSnowInst.instanceMatrix.needsUpdate = true;
-      farPineInst.frustumCulled = false;
-      farSnowInst.frustumCulled = false;
-      scene.add(farPineInst, farSnowInst);
-    }
-  } else {
-    // V0.4 升级版程序化 4 层层叠锯齿雪檐雾凇松树（相比 V0.3 简单双圆锥更具松枝轮廓与逼真树影！）
-    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.44, 3.6, 5);
-    trunkGeo.translate(0, 1.8, 0);
-
-    // 合并 4 层错落旋转的深绿针叶下层 + 4 层覆厚雪雾凇上层（保持仅 3 个 Draw Call！）
-    const mergeCones = (specs) => {
-      const pos = [], norm = [], idx = [];
-      let base = 0;
-      for (const [r, h, y, rotY, radSeg] of specs) {
-        const g = new THREE.ConeGeometry(r, h, radSeg);
-        g.rotateY(rotY);
-        g.translate(0, y, 0);
-        const p = g.attributes.position.array;
-        const n = g.attributes.normal.array;
-        for (let k = 0; k < p.length; k++) { pos.push(p[k]); norm.push(n[k]); }
-        if (g.index) {
-          for (let k = 0; k < g.index.count; k++) idx.push(g.index.array[k] + base);
-        }
-        base += g.attributes.position.count;
-      }
-      const out = new THREE.BufferGeometry();
-      out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-      out.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
-      out.setIndex(idx);
-      return out;
-    };
-
-    const pineGeo = mergeCones([
-      [3.1, 3.6, 4.0, 0.0, 7],
-      [2.6, 3.3, 6.2, 0.45, 7],
-      [2.05, 3.0, 8.2, 0.9, 7],
-      [1.35, 2.6, 10.0, 0.2, 6],
-    ]);
-    const rimeGeo = mergeCones([
-      [2.95, 2.3, 4.7, 0.0, 7],
-      [2.48, 2.2, 6.85, 0.45, 7],
-      [1.92, 2.0, 8.8, 0.9, 7],
-      [1.22, 2.2, 10.45, 0.2, 6],
-    ]);
-
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x4e3929, roughness: 0.95 }), totalTreeCount);
-    const pineInst = new THREE.InstancedMesh(pineGeo, new THREE.MeshStandardMaterial({ color: 0x264d4b, roughness: 0.88 }), totalTreeCount);
-    const rimeInst = new THREE.InstancedMesh(rimeGeo, new THREE.MeshStandardMaterial({ color: 0xf4faff, roughness: 0.62 }), totalTreeCount);
-    trunkInst.castShadow = true;
-    pineInst.castShadow = true;
-    rimeInst.castShadow = true;
-    pineInst.receiveShadow = true;
-    rimeInst.receiveShadow = true;
-
-    for (let i = 0; i < totalTreeCount; i++) {
-      const ti = i * 5;
-      const tx = allTrees[ti], ty = allTrees[ti + 1], tz = allTrees[ti + 2];
-      const sc = allTrees[ti + 3], rot = allTrees[ti + 4];
-      dummy.position.set(tx, ty - 0.35, tz);
-      dummy.rotation.set(0, rot, 0);
-      dummy.scale.set(sc, sc * (0.9 + (i % 5) * 0.05), sc);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
-      pineInst.setMatrixAt(i, dummy.matrix);
-      rimeInst.setMatrixAt(i, dummy.matrix);
-
-      const altBoost = Math.max(0, Math.min(1, (ty - 650) / 550));
-      colorTmp.setHSL(0.49 + (i % 7) * 0.007, 0.30 - altBoost * 0.14, 0.24 + altBoost * 0.20);
-      pineInst.setColorAt(i, colorTmp);
-      colorTmp.setHSL(0.57, 0.20, 0.92 + altBoost * 0.07);
-      rimeInst.setColorAt(i, colorTmp);
-    }
-    trunkInst.instanceMatrix.needsUpdate = true;
-    pineInst.instanceMatrix.needsUpdate = true;
-    rimeInst.instanceMatrix.needsUpdate = true;
-    pineInst.instanceColor.needsUpdate = true;
-    rimeInst.instanceColor.needsUpdate = true;
-    trunkInst.frustumCulled = false;
-    pineInst.frustumCulled = false;
-    rimeInst.frustumCulled = false;
-    scene.add(trunkInst, pineInst, rimeInst);
-  }
+  const forest=createWinterForest(scene,world,modelSlots,mountainLight.uniforms,()=>currentTerrainSegs);
 
   // 5. 19 条真实索道缆车 + 动态吊箱（塔架与吊箱全部 InstancedMesh，极大压缩 Draw Calls）
   onProgress(88, '架设全山 19 条索道塔架与动态吊厢...');
@@ -1471,7 +1177,7 @@ export function buildBeidahuSceneObjects(
   scene.add(signpostGroup);
 
   return {
-    mountainLight,
+    mountainLight, forest,
     setTerrainQuality,
     getTerrainStats: () => ({
       segsPerChunk: currentTerrainSegs,
@@ -1482,6 +1188,7 @@ export function buildBeidahuSceneObjects(
       cyclesActive: terrainUniforms.uUseCyclesTex.value > 0.5 && terrainUniforms.uCyclesMix.value > 0.01,
     }),
     updateAnimated(dt, timeSec, guideEnabled) {
+      forest.update(timeSec);
       const safeDt = Math.max(0, dt);
       // 鲜红 8 人大吊厢抱索器中心 (0, 2.90, 0)，精准挂接钢缆
       const cabinYOff = cabinIsGlb ? 2.90 : 2.3;
