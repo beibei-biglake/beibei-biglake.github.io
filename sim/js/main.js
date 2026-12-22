@@ -16,6 +16,7 @@ import {
   DualCameraRig,
   ProceduralSkiAudio,
 } from './rider-fx.js';
+import {metresLabel,pisteLocation} from './piste-distance.js';
 import { TopoMinimap } from './minimap.js';
 import { GhostSystem, encodeGhostShareToken, decodeGhostShareToken } from './ghost.js';
 import {FinishTape,FinishReplay} from './finish-replay.js';
@@ -295,7 +296,7 @@ async function init() {
     syncShadowActive();
     imprints?.setQuality(q.terrainSegs);
     ui.sbQualityBtn.textContent = `画质 · ${q.label}`;
-    ui.btnQuality.textContent = q.label;
+    ui.btnQuality.textContent = '画质 · '+q.label;
     if (sceneAnim?.setTerrainQuality) {
       const result=sceneAnim.setTerrainQuality(q.terrainSegs,q.texRes);
       if(state==='tour'&&tour.run)tour.last=-1;
@@ -367,7 +368,7 @@ async function init() {
   let passportToastTimer = null;
   function syncPassportButtons() {
     const s = passport.getSummary();
-    const txt = `🏅 护照 ${s.count}/${s.total}`;
+    const txt = `护照 ${s.count}/${s.total}`;
     if (ui.sbPassportBtn) ui.sbPassportBtn.textContent = `护照 ${s.count}/${s.total}`;
     if (ui.btnPassportFull) ui.btnPassportFull.textContent = txt;
     if (ui.passportProgressChip) ui.passportProgressChip.textContent = `🏅 已点亮 ${s.count} / ${s.total} 枚徽章`;
@@ -391,8 +392,9 @@ async function init() {
     ribbon.setLight(cur.id);
     spray.setLight(cur.id);
     if (ui.sbAtmoBtn) ui.sbAtmoBtn.textContent=cur.shortLabel.split(' ').at(-1);
-    if (ui.btnAtmoQuick) ui.btnAtmoQuick.textContent = cur.shortLabel;
-    if (ui.btnAtmoFull) ui.btnAtmoFull.textContent = cur.label;
+    const label=cur.shortLabel.split(' ').at(-1);
+    $('hud-light-label').textContent=label;
+    if(ui.btnAtmoFull)ui.btnAtmoFull.textContent='时段 · '+label;
     if (ui.btnPhotoAtmo) ui.btnPhotoAtmo.textContent='时段 · '+cur.shortLabel.split(' ').at(-1);
   }
   function setAtmosphereMode(modeId) {
@@ -564,13 +566,14 @@ async function init() {
   function setMinimalHud(flag) {
     minimalHud = Boolean(flag);
     document.body.classList.toggle('hud-minimal', minimalHud);
-    ui.btnHudMore.textContent = minimalHud ? '⚙ 更多' : '✕ 精简';
+    $('hud-more-label').textContent=minimalHud?'更多':'收起';
+    ui.btnHudMore.setAttribute('aria-expanded',String(!minimalHud));
   }
   setMinimalHud(true);
 
   function setArMarkersEnabled(flag) {
     arMarkersEnabled = Boolean(flag);
-    if (ui.btnWingPin) ui.btnWingPin.textContent = arMarkersEnabled ? '📍 AR标: 开' : '📍 AR标: 关';
+    if (ui.btnWingPin) ui.btnWingPin.textContent = arMarkersEnabled ? '引导 · 开' : '引导 · 关';
     if (!arMarkersEnabled && ui.arTrailLayer) ui.arTrailLayer.hidden = true;
   }
   setArMarkersEnabled(true);
@@ -578,7 +581,7 @@ async function init() {
   function setNpcEnabled(flag) {
     npcEnabled = Boolean(flag);
     npcSkiers.setEnabled(npcEnabled);
-    if (ui.btnNpcToggle) ui.btnNpcToggle.textContent = npcEnabled ? '👥 雪友: 开' : '👥 雪友: 关';
+    if (ui.btnNpcToggle) ui.btnNpcToggle.textContent = npcEnabled ? '雪友 · 开' : '雪友 · 关';
   }
   setNpcEnabled(true);
   let selectedMission = world.manifest.missions?.[0] || null;
@@ -601,6 +604,7 @@ async function init() {
   function syncTouchUi() {
     const show = state === 'playing' && (touchMode === 'on' || (touchMode === 'auto' && isTouchDevice));
     ui.touchLayer.hidden = !show;
+    ui.hud.classList.toggle('has-touch',show);
     ui.sbTouchBtn.textContent = `触控 · ${touchMode === 'on' ? '开启' : touchMode === 'off' ? '关' : '自动'}`;
   }
 
@@ -1177,19 +1181,19 @@ async function init() {
     phys.setBoardType(next);
     riderVis.setBoardType(next);
     resetContact();
-    const lbl = next === 'snowboard' ? '🏂 单板' : '🎿 双板';
+    const lbl = next === 'snowboard' ? '雪板 · 单板' : '雪板 · 双板';
     ui.btnBoardToggle.textContent = lbl;
     ui.sbBoardBtn.textContent = next==='snowboard'?'单板':'双板';
   }
 
   function toggleCamera() {
     const m = camRig.toggleMode();
-    ui.btnCam.textContent = m === 'chase' ? '🎥 追尾' : '🦅 斜俯视';
+    ui.btnCam.textContent = m === 'chase' ? '视角 · 追尾' : '视角 · 俯视';
   }
 
   function cycleCamPreset() {
     const p = camRig.cyclePreset();
-    if (ui.btnCamDist) ui.btnCamDist.textContent = `📷 机位: ${p.label}`;
+    if(ui.btnCamDist)ui.btnCamDist.textContent = `机位 · ${p.label}`;
   }
 
   function toggleFullMap() {
@@ -1314,7 +1318,7 @@ async function init() {
   ui.btnRestart.addEventListener('click', () => launchDrop(selectedDropId, activeMission, true));
   ui.btnAudio.addEventListener('click', () => {
     audio.unlock();
-    ui.btnAudio.textContent = audio.toggleMute() ? '🔇' : '🔊';
+    ui.btnAudio.textContent = audio.toggleMute() ? '声音 · 关' : '声音 · 开';
   });
 
   ui.btnFinReplay.addEventListener('click', () => launchDrop(selectedDropId, activeMission, true));
@@ -1614,7 +1618,7 @@ async function init() {
     },
     setCamPreset: (id) => {
       const p = camRig.setPreset(id);
-      if (ui.btnCamDist) ui.btnCamDist.textContent = `📷 机位: ${p.label}`;
+      if(ui.btnCamDist)ui.btnCamDist.textContent = `机位 · ${p.label}`;
       camRig.snap(phys);
       renderScene();
       return p.id;
@@ -1936,18 +1940,19 @@ async function init() {
       const sy = (-_arProj.y * 0.5 + 0.5) * h;
 
       // 规则 4：30–280m 三段式缩放（200–280m 紧凑小胶囊预览；50–200m 黄金区完整信息；30–50m 提前淡出）
-      const isFar = cand.distM > 200;
-      const stemH = isFar ? 44 : 58;
+      const isFar = cand.distM > 200 || w <= 615 || h <= 460;
+      const stemH = h <= 460 ? 28 : isFar ? 44 : 58;
       const cardH = isFar ? 32 : 52;
-      const cardHalfW = isFar ? 78 : 114;
+      const cardHalfW = isFar ? 86 : 114;
+      const cardX = Math.max(cardHalfW + 7, Math.min(w - cardHalfW - 7, sx));
       const topY = sy - stemH - cardH;
 
       if (
         sx < w * 0.04 || sx > w * 0.96 ||
         sy < h * 0.10 || sy > h * 0.88 ||
-        topY < 72 ||
-        (sx > w - 205 && sy > h - 228) ||
-        (sx < 235 && sy > h - 122) ||
+        topY < (w <= 615 ? 115 : h <= 600 ? 70 : 96) ||
+        (sx > w - (w < 745 ? 116 : 175) && sy > h - (w < 745 ? 163 : 213)) ||
+        (sx < 235 && sy > h - (h <= 460 ? 108 : 150)) ||
         (Math.abs(sx - w * 0.5) < 40 && sy > h * 0.62 && sy < h * 0.84)
       ) {
         dbg.rejectedScreen++;
@@ -1956,7 +1961,7 @@ async function init() {
 
       let collided = false;
       for (const prev of placed) {
-        const horizGap = Math.abs(sx - prev.sx) - (cardHalfW + prev.cardHalfW);
+        const horizGap = Math.abs(cardX - prev.cardX) - (cardHalfW + prev.cardHalfW);
         const vertGap = Math.max(topY - (prev.topY + prev.cardH), prev.topY - (topY + cardH));
         if (horizGap < 20 && vertGap < 20) {
           collided = true;
@@ -1983,7 +1988,7 @@ async function init() {
       const alpha = prevAlpha + (targetAlpha - prevAlpha) * smoothFactor;
       arSmoothAlpha.set(cand.key, alpha);
 
-      placed.push({ ...cand, sx, sy, topY, stemH, cardH, cardHalfW, isFar, alpha });
+      placed.push({ ...cand, sx, sy, cardX, topY, stemH, cardH, cardHalfW, isFar, alpha });
     }
 
     // 清理未出现的旧 key 阻尼缓存
@@ -2023,6 +2028,7 @@ async function init() {
       slot.name.textContent = item.name;
       slot.dist.textContent = `${item.distM}m`;
       slot.detail.textContent = item.detail;
+      slot.el.style.setProperty('--card-offset', `${(item.cardX - item.sx).toFixed(1)}px`);
       slot.el.style.setProperty('--stem-h', `${item.stemH}px`);
       slot.el.style.transform = `translate3d(${item.sx.toFixed(1)}px, ${item.sy.toFixed(1)}px, 0) translate(-50%, calc(-100% + 4.5px))`;
       slot.el.style.opacity = String(+item.alpha.toFixed(2));
@@ -2061,11 +2067,11 @@ async function init() {
     } else if (phys.upcomingJunction) {
       ui.hudTrailHero.classList.remove('is-blind-cue');
       const j = phys.upcomingJunction.junction;
-      ui.hudHeroMeta.textContent = `实时坡度 ${slopeDisplay}° · 距 ${j.code} ${j.name.split('（')[0]} ${phys.upcomingJunction.distM}m`;
+      ui.hudHeroMeta.textContent = `坡度 ${slopeDisplay}°　·　${j.code} ${j.name.split('（')[0]}　${phys.upcomingJunction.distM} m`;
     } else {
       ui.hudTrailHero.classList.remove('is-blind-cue');
       const shortBase = destText.replace(/^Base-\d\s*·\s*/, '');
-      ui.hudHeroMeta.textContent = `${info.diffText} · 实时坡度 ${slopeDisplay}° · 往 ${shortBase}`;
+      ui.hudHeroMeta.textContent = `${info.diffText}　·　坡度 ${slopeDisplay}°　·　往 ${shortBase.trim().split('(')[0]}`;
     }
 
     // 岔口接近进度细条
@@ -2090,28 +2096,30 @@ async function init() {
     ui.hudMiniSpeed.textContent = String(spdKmh);
     ui.hudElev.textContent = `${Math.round(phys.pos.y)} m`;
     ui.hudDrop.textContent = `${dropM} m`;
-    ui.hudMiniDrop.textContent = `↓ -${dropM} m`;
+    ui.hudMiniDrop.textContent = '落差 '+dropM+' m';
+    $('radar-alt').textContent='海拔 '+Math.round(phys.pos.y)+' m';
+    $('speed-ruler-fill').style.transform='scaleX('+Math.min(1,spdKmh/120).toFixed(3)+')';
     ui.hudTime.textContent = formatTime(phys.elapsedSec);
 
-    let stanceText = '顺畅滑行';
+    let stanceText = '自由滑行';
     if (phys.crashTimer > 0) stanceText = '摔倒起身';
     else if (zones.isJibbing) stanceText = '箱子道具';
     else if (phys.isGrabbing) stanceText = '空中抓板';
     else if (!phys.grounded) stanceText = '腾空飞跃';
     else if (phys.inPowderZone) stanceText = '深粉冲浪';
-    else if (phys.brakeAmount > 0.4) stanceText = '横板搓雪';
-    else if (phys.tuckAmount > 0.4) stanceText = '抱团俯冲';
-    else if (phys.carveIntensity > 0.35) stanceText = '立刃走刃';
+    else if (phys.brakeAmount > 0.4) stanceText = '搓雪制动';
+    else if (phys.tuckAmount > 0.4) stanceText = '压低加速';
+    else if (phys.carveIntensity > 0.35) stanceText = '立刃转弯';
     ui.hudStance.textContent = stanceText;
     ui.hudMiniStance.textContent = stanceText;
 
-    ui.touchBtnJump.textContent = phys.grounded ? '跳 / 抓板' : '✋ 抓板';
+    ui.touchBtnJump.textContent = phys.grounded ? '跳 / 抓板' : '抓板';
 
     // 实时地形坡度角平滑计算
     world.getNormal(phys.pos.x, phys.pos.z, slopeNormalTmp);
     const rawSlopeDeg = Math.acos(Math.max(0, Math.min(1, slopeNormalTmp.y))) * (180 / Math.PI);
     smoothedSlopeDeg = smoothedSlopeDeg * 0.72 + rawSlopeDeg * 0.28;
-    const slopeDisplay = Math.max(2, Math.round(smoothedSlopeDeg));
+    const slopeDisplay = Math.round(smoothedSlopeDeg);
 
     const tr = phys.currentTrail;
     if (tr) {
@@ -2131,15 +2139,15 @@ async function init() {
       updateTriwingHud(slopeDisplay, tr, destText);
     }
 
-    const endPt = phys.activeTrail.points[phys.activeTrail.points.length - 1];
-    const distToEnd = Math.hypot(phys.pos.x - endPt[0], phys.pos.z - endPt[2]);
-    const distLabel = distToEnd >= 1000 ? `${(distToEnd / 1000).toFixed(2)} km` : `${Math.round(distToEnd)} m`;
-    ui.hudDistLeft.textContent = `距终点 ${distLabel}`;
-    ui.hudMiniDist.textContent = `剩 ${distLabel}`;
+    const where=pisteLocation(world,phys);
+    const label=where.onPiste?'距道尾 '+metresLabel(where.remaining):
+      phys.inPowderZone?'粉雪区':'道外';
+    ui.hudDistLeft.textContent=label;
+    ui.hudMiniDist.textContent=label;
 
     ui.hudPowderBadge.hidden = !phys.inPowderZone;
     ui.hudTrickScore.hidden = zones.trickScore <= 0 && !phys.activeTrail.isPark;
-    ui.hudTrickScore.textContent = `⚡ 特技 ${zones.trickScore}`;
+    ui.hudTrickScore.textContent = `特技  ${zones.trickScore}`;
 
     if (zones.lastEventTimer > 0) {
       ui.trickToast.hidden = false;

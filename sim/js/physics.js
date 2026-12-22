@@ -1,3 +1,4 @@
+import {timingZone} from './piste-distance.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
@@ -661,24 +662,20 @@ export class SkiPhysics {
     // 3. 检测是否滑抵所选雪道终点或四大山脚落点区
     const activeEnd = this.activeTrail.points[this.activeTrail.points.length - 1];
     const distToActiveEnd = Math.hypot(x - activeEnd[0], z - activeEnd[2]);
-    const minDropRequired = Math.min(260, (this.activeTrail.verticalDrop || 260) * 0.65);
-
-    if (!this.finished && this.verticalDrop > minDropRequired) {
-      if (distToActiveEnd < 95 || this.pos.y <= (this.activeTrail.finishElevM || 555)) {
-        let nearestBase = this.world.manifest.baseAreas[0];
-        let minBD = Infinity;
-        for (const b of this.world.manifest.baseAreas) {
-          const d = Math.hypot(x - b.x, z - b.z);
-          if (d < minBD) { minBD = d; nearestBase = b; }
-        }
-        this.finished = true;
-        this.finishBase =
-          distToActiveEnd < 110 && this.activeTrail.targetBase
-            ? this.activeTrail.targetBase
-            : nearestBase.name;
-        if (this.routeChain[this.routeChain.length - 1] !== this.finishBase) {
-          this.routeChain.push(this.finishBase);
-        }
+    if (!this.finished && timingZone(this.activeTrail,this.verticalDrop,this.pos.y,distToActiveEnd)) {
+      let nearestBase = this.world.manifest.baseAreas[0];
+      let minBD = Infinity;
+      for (const b of this.world.manifest.baseAreas) {
+        const d = Math.hypot(x - b.x, z - b.z);
+        if (d < minBD) { minBD = d; nearestBase = b; }
+      }
+      this.finished = true;
+      this.finishBase =
+        distToActiveEnd < 110 && this.activeTrail.targetBase
+          ? this.activeTrail.targetBase
+          : nearestBase.name;
+      if (this.routeChain[this.routeChain.length - 1] !== this.finishBase) {
+        this.routeChain.push(this.finishBase);
       }
     }
   }

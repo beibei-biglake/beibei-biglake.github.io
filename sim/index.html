@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="./mountain.css" />
   <link rel="stylesheet" href="./tour.css" />
   <link rel="stylesheet" href="./studio.css" />
+  <link rel="stylesheet" href="./downhill.css" />
 </head>
 <body>
   <svg class="symbol-sheet" width="0" height="0" aria-hidden="true"><defs>
@@ -186,7 +187,7 @@
         <div class="tw-center-top">
           <span class="tw-dot tw-dot--blue" id="hud-hero-shape"></span>
           <span class="tw-code" id="hud-hero-code">D14</span>
-          <span class="tw-sep" id="hud-hero-sep">-</span>
+          <span class="tw-sep" id="hud-hero-sep"></span>
           <strong class="tw-title" id="hud-hero-name">青云大道</strong>
         </div>
         <div class="tw-center-sub" id="hud-hero-meta">中级蓝道 · 实时坡度 14° · 往奥体中心(G索下站)</div>
@@ -206,11 +207,11 @@
 
     <div class="hud-topright">
       <div class="hud-compact-bar" id="hud-compact-bar">
-        <button class="tool-btn tool-btn--accent" id="btn-switcher" type="button" title="滑行中途随时重选雪道 [L / Esc]">🔀 换雪道</button>
-        <button class="tool-btn" id="btn-atmo-quick" type="button" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">☀️ 日场</button>
-        <button class="tool-btn" id="btn-photo-quick" type="button" title="无 UI 拍照与明信片下载 [P]">📸</button>
-        <button class="tool-btn" id="btn-sandbox-quick" type="button" title="切回 3D 全山沙盘">🏔 沙盘</button>
-        <button class="tool-btn" id="btn-hud-more" type="button" title="展开/收起完整仪表与工具栏 [H]">⚙ 更多</button>
+        <button class="tool-btn tool-btn--accent" id="btn-switcher" type="button" title="换雪道 [L / Esc]"><svg class="glyph" aria-hidden="true"><use href="#ic-mountain"/></svg>换雪道</button>
+        <button class="tool-btn" id="btn-atmo-quick" type="button" title="切换时段 [T]"><svg class="glyph" aria-hidden="true"><use href="#ic-sun"/></svg><span id="hud-light-label">日场</span></button>
+        <button class="tool-btn" id="btn-photo-quick" type="button" title="拍照 [P]" aria-label="拍照"><svg class="glyph" aria-hidden="true"><use href="#ic-camera"/></svg></button>
+        <button class="tool-btn" id="btn-sandbox-quick" type="button" title="回全山沙盘"><svg class="glyph" aria-hidden="true"><use href="#ic-map"/></svg>沙盘</button>
+        <button class="tool-btn" id="btn-hud-more" type="button" title="展开或收起工具 [H]" aria-expanded="false"><svg class="glyph" aria-hidden="true"><use href="#ic-gear"/></svg><span id="hud-more-label">更多</span></button>
       </div>
       <div class="telemetry-card">
         <div class="speed-box">
@@ -225,31 +226,32 @@
         </div>
       </div>
       <div class="hud-tools">
-        <button class="tool-btn tool-btn--accent" id="btn-switcher-full" type="button" title="重选雪道 [L / Esc]">🔀 换雪道</button>
-        <button class="tool-btn" id="btn-sandbox" type="button" title="返回 3D 全山沙盘选点">🏔 沙盘</button>
-        <button class="tool-btn" id="btn-cam" type="button" title="切换追尾/斜俯视 [Tab/C]">🎥 追尾</button>
-        <button class="tool-btn" id="btn-cam-dist" type="button" title="切换电影近景/标准/远景机位 [V]">📷 机位: 近景</button>
-        <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板 [B]">🏂 单板</button>
-        <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">↺ 回岔口</button>
-        <button class="tool-btn" id="btn-wing-pin" type="button" title="开关 3D 空间 AR 雪道悬浮标">📍 AR标: 开</button>
-        <button class="tool-btn" id="btn-npc-toggle" type="button" title="开关自由滑行 AI 雪友群">👥 雪友: 开</button>
-        <button class="tool-btn" id="btn-atmo-full" type="button" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">☀️ 日场</button>
+        <button class="tool-btn tool-btn--accent" id="btn-switcher-full" type="button" title="重选雪道 [L / Esc]">换雪道</button>
+        <button class="tool-btn" id="btn-sandbox" type="button" title="返回 3D 全山沙盘选点">回沙盘</button>
+        <button class="tool-btn" id="btn-cam" type="button" title="切换追尾/斜俯视 [Tab/C]">视角 · 追尾</button>
+        <button class="tool-btn" id="btn-cam-dist" type="button" title="切换电影近景/标准/远景机位 [V]">机位 · 近景</button>
+        <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板 [B]">雪板 · 单板</button>
+        <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">回岔口</button>
+        <button class="tool-btn" id="btn-wing-pin" type="button" title="开关 3D 空间 AR 雪道悬浮标">引导 · 开</button>
+        <button class="tool-btn" id="btn-npc-toggle" type="button" title="开关自由滑行 AI 雪友群">雪友 · 开</button>
+        <button class="tool-btn" id="btn-atmo-full" type="button" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">日场</button>
         <button type="button" class="tool-btn" data-snowfall title="切换无雪、飘雪、风雪 [F]">降雪 · 无雪</button>
-        <button class="tool-btn" id="btn-passport-full" type="button" title="打开全山打卡护照">🏅 护照 0/10</button>
-        <button class="tool-btn" id="btn-photo-full" type="button" title="无 UI 拍照模式 [P]">📸 拍照</button>
-        <button class="tool-btn" id="btn-map" type="button" title="全山平面拓扑图 [M]">🗺 平面图</button>
+        <button class="tool-btn" id="btn-passport-full" type="button" title="打开全山打卡护照">护照 0/10</button>
+        <button class="tool-btn" id="btn-photo-full" type="button" title="无 UI 拍照模式 [P]">拍照</button>
+        <button class="tool-btn" id="btn-map" type="button" title="全山平面拓扑图 [M]">全山图</button>
         <button class="tool-btn" id="btn-quality" type="button" title="切换极致/高/中/省电话质">极致</button>
-        <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [Y]">⬆ 重开</button>
-        <button class="tool-btn" id="btn-audio" type="button" title="开关雪声风声">🔊</button>
+        <button class="tool-btn" id="btn-restart" type="button" title="重开本道 [Y]">重新开始</button>
+        <button class="tool-btn" id="btn-audio" type="button" title="开关雪声风声">声音 · 开</button>
       </div>
     </div>
 
     <div class="minimap-box" id="minimap-box">
+      <div class="radar-alt" id="radar-alt"></div>
       <div class="minimap-head">
         <span>实时雪道拓扑</span>
         <button type="button" class="minimap-expand" id="btn-map-expand">按 M 展开 ⤢</button>
       </div>
-      <canvas id="minimap-canvas" width="248" height="216"></canvas>
+      <canvas id="minimap-canvas" width="320" height="320" aria-label="行进方向朝上，打开放大地图" title="行进方向朝上，展开全山图 [M]"></canvas>
       <div class="minimap-legend">
         <span><i class="lg lg--green"></i>初级</span>
         <span><i class="lg lg--blue"></i>中级</span>
@@ -271,16 +273,13 @@
     <!-- V0.5 极简磨砂左下速度/落差运动表胶囊（信息聚焦零重复） -->
     <div class="hud-minimal-pill" id="hud-minimal-pill">
       <div class="minipill-speed">
-        <strong id="hud-mini-speed">0</strong>
-        <span>km/h</span>
-      </div>
-      <div class="minipill-meta">
+        <strong id="hud-mini-speed">0</strong><span>km/h</span>
         <div class="minipill-stance" id="hud-mini-stance">顺畅滑行</div>
-        <div class="minipill-sub">
-          <span id="hud-mini-drop">↓ -0 m</span>
-          <span>·</span>
-          <span id="hud-mini-dist">剩 2.91 km</span>
-        </div>
+      </div>
+      <div class="speed-ruler" aria-hidden="true"><i id="speed-ruler-fill"></i></div>
+      <div class="minipill-sub">
+        <span id="hud-mini-drop">落差 0 m</span>
+        <span id="hud-mini-dist">距道尾 2.91 km</span>
       </div>
     </div>
 
@@ -297,19 +296,28 @@
     <div class="fullmap-card">
       <div class="fullmap-head">
         <div>
-          <h3>北大湖全山真实雪道拓扑图（71 条雪道 · 10+1 条精修 · 19 条索道）</h3>
-          <p>对标官方全山图视角（山顶在上 · 南楼山在左 · 大顶子山在右）：金线为当前道，青/橙点为幽灵车</p>
+          <h3>北大湖　全山雪道图</h3>
+          <p id="chart-meta"></p>
         </div>
         <button class="btn btn--ghost btn--sm" id="btn-fullmap-close" type="button">关闭 [M / Esc]</button>
       </div>
-      <canvas id="fullmap-canvas" width="960" height="600"></canvas>
+      <div class="chart-area">
+        <canvas id="fullmap-canvas" width="960" height="600" aria-label="北大湖地形雪道图，可拖动和缩放"></canvas>
+        <div class="chart-actions">
+          <button id="chart-in" type="button" aria-label="放大地图"><svg class="glyph" aria-hidden="true"><use href="#ic-plus"/></svg></button>
+          <button id="chart-out" type="button" aria-label="缩小地图"><svg class="glyph" aria-hidden="true"><use href="#ic-minus"/></svg></button>
+          <button id="chart-here" type="button">定位</button>
+          <button id="chart-all" type="button">全山</button>
+        </div>
+      </div>
+      <canvas id="chart-profile" aria-label="当前雪道的海拔变化和计时点"></canvas>
       <div class="fullmap-foot">
         <span><i class="lg lg--hero"></i>当前雪道</span>
         <span><i class="lg lg--green"></i>初级绿道</span>
         <span><i class="lg lg--blue"></i>中级蓝道</span>
         <span><i class="lg lg--black"></i>高级黑道</span>
         <span><i class="lg lg--lift"></i>索道缆车</span>
-        <span><i class="lg lg--me"></i>玩家位置与轨迹</span>
+        <span><i class="lg lg--me"></i>我的轨迹</span><span><i class="lg chart-flag"></i>预计计时点</span><span><i class="lg chart-end"></i>道尾</span>
       </div>
     </div>
   </div>
