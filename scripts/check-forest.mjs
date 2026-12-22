@@ -42,6 +42,35 @@ const forest=createWinterForest(scene,world,{forestTextures},light.uniforms,()=>
 const {group,stats}=forest;
 const meshes=group.children.filter(m=>m.isInstancedMesh);
 const m=new T.Matrix4();
+const backdrop=group.getObjectByName('Distant winter stands');
+const tiles=backdrop.userData.tiles;
+const span=backdrop.geometry.attributes.instanceSpan;
+const index=new Uint8Array(stats.remote);
+const frustum=new T.Frustum(),anchor=new T.Sphere(new T.Vector3(),40);
+function verifyStands(){
+  const max=5480*({128:1,64:.86,48:.66,32:.48})[segments];
+  const n=backdrop.geometry.instanceCount/span.meshPerAttribute;
+  assert.ok(Number.isInteger(n)&&n>=0&&n<=span.count);
+  const table=tiles.texture.image.data;
+  index.fill(0);
+  for(let i=0;i<n;i++){
+    const start=span.getX(i),end=Math.min(span.getY(i),start+span.meshPerAttribute);
+    assert.ok(start>=0&&end<=stats.remote&&start<end);
+    for(let j=start;j<end;j++)index[j]++;
+  }
+  frustum.setFromProjectionMatrix(m.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+  let shown=0;
+  for(let j=0;j<stats.remote;j++){
+    if(index[j]===1){shown++;continue}
+    if(index[j]!==0)assert.fail('Duplicate tree');
+    anchor.center.fromArray(table,12*j);
+    if(camera.position.distanceToSquared(anchor.center)<max*max&&frustum.intersectsSphere(anchor)){
+      assert.fail('Culled a potentially visible stand '+j);
+    }
+  }
+  assert.equal(shown,stats.shown);
+  assert.equal(stats.remote,tiles.stats.total);
+}
 assert.ok(stats.remote>placements.length);
 console.log(placements.length,'placed trees including',world.treeCount,'colliders');
 for(segments of [128,64,48,32]){
@@ -52,6 +81,7 @@ for(segments of [128,64,48,32]){
     camera.lookAt(tx,ty,tz);
     camera.updateMatrixWorld(true);
     forest.select(camera,segments!==32);
+    if(views%193===0)verifyStands();
     let tris=0;
     for (const inst of meshes){
       assert.ok(inst.count<inst.instanceMatrix.count,inst.name);
@@ -86,6 +116,7 @@ for(segments of [128,64,48,32]){
   // ensure the right base is resampled on a quality change.
   run(0,6400,0,0,0,0);
   assert.equal(stats.near+stats.mid,0);
+  verifyStands();
   const t=placements[0];
   run(t.x,t.y+1.2,t.z-4,t.x,t.y+1.5,t.z);
   assert.ok(stats.near+stats.mid>0);

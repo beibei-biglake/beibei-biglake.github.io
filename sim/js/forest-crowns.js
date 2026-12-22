@@ -1,3 +1,4 @@
+import {standTiles,standVertex,standLookup} from './stand-tiles.js';
 import {mountainAir,airUniforms} from './mountain-air.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { forestRandom } from './rime-trees.js';
@@ -61,20 +62,17 @@ export function distantForest(world,trees,atlas,light,ranges) {
   for(const face of [0,1]) corners.push(-.5,0,face, .5,0,face, -.5,1,face, .5,1,face);
   geo.setAttribute('position',new THREE.Float32BufferAttribute(corners,3));
   geo.setIndex([0,1,2,2,1,3,4,5,6,6,5,7]);
-  geo.setAttribute('anchor',new THREE.InstancedBufferAttribute(anchor.subarray(0,count*4),4));
-  geo.setAttribute('shape',new THREE.InstancedBufferAttribute(shape.subarray(0,count*4),4));
-  geo.setAttribute('slope',new THREE.InstancedBufferAttribute(slope.subarray(0,count*2),2));
-  geo.instanceCount=count;
+  const tiles=standTiles(geo,anchor,shape,slope,count);
   const mat=new THREE.ShaderMaterial({
     uniforms:{
       ...airUniforms(light),
+      uStandData:{value:tiles.texture},
       uCrowns:{value:atlas}, uRanges:ranges, uHorizon:light.uHorizon,
       uDawn:light.uDawn, uNight:light.uNight, uSunVector:light.uSunVector,
     },
     side:THREE.DoubleSide, toneMapped:false, transparent:true, depthWrite:true, forceSinglePass:true,
     vertexShader:`
-      attribute vec4 anchor,shape;
-      attribute vec2 slope;
+      ${standVertex}
       uniform vec4 uRanges;
       uniform vec3 uSunVector;
       uniform sampler2D uHorizon;
@@ -87,6 +85,7 @@ export function distantForest(world,trees,atlas,light,ranges) {
       varying vec4 vFog;
       varying vec3 vCover;
       void main(){
+        ${standLookup}
         bool stand=anchor.w>=5.;
         float type=anchor.w;
         vec3 delta=cameraPosition-anchor.xyz;
@@ -165,5 +164,6 @@ export function distantForest(world,trees,atlas,light,ranges) {
   mesh.name='Distant winter stands';
   mesh.frustumCulled=false;
   mesh.renderOrder=-5;
+  mesh.userData.tiles=tiles;
   return mesh;
 }

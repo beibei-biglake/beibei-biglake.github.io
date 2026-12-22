@@ -249,7 +249,8 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments) {
   scene.add(group);
   const vp=new THREE.Matrix4(),frustum=new THREE.Frustum(),bound=new THREE.Sphere();
   const eye=new THREE.Vector3();
-  const stats={near:0,mid:0,remote:backdrop?.geometry.instanceCount||0};
+  const tiles=backdrop?.userData.tiles;
+  const stats={near:0,mid:0,remote:tiles?.stats.total||0,shown:0};
   function select(camera,shadows){
     const segs=getSegments(), r=ranges.value;
     if(segs>=128)r.set(46,58,158,189);
@@ -262,6 +263,10 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments) {
     eye.setFromMatrixPosition(camera.matrixWorld);
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(vp);
+    if(tiles){
+      tiles.select(frustum,eye,r);
+      stats.shown=tiles.stats.trees;
+    }
     const extent=Math.max(r.w,shadows?155:0);
     const x0=Math.floor((eye.x-extent)/cellSize),x1=Math.floor((eye.x+extent)/cellSize);
     const z0=Math.floor((eye.z-extent)/cellSize),z1=Math.floor((eye.z+extent)/cellSize);
