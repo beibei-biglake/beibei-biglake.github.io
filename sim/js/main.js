@@ -1,3 +1,5 @@
+import {Tour} from './tour.js';
+import {tourPanel} from './tour-panel.js';
 import {LiftRide,rideFor} from './lift-ride.js';
 import {ridePanel} from './ride-panel.js';
 import {createRiderShadow} from './rider-shadow.js';
@@ -275,7 +277,7 @@ async function init() {
   const reqQuality = params.get('quality');
   const reqIdx = reqQuality ? QUALITY_TIERS.findIndex((q) => q.id === reqQuality) : -1;
   qualityIdx = reqIdx >= 0 ? reqIdx : isTouchDevice ? 2 : 0;
-  let state = 'sandbox'; // sandbox | ride | swoop | playing | switcher | fullmap | passport | photo | finished
+  let state = 'sandbox'; // tour | sandbox | ride | swoop | playing | switcher | fullmap | passport | photo | finished
   let sceneAnim = null, imprints = null;
 
   function syncShadowActive() {
@@ -296,7 +298,9 @@ async function init() {
     ui.sbQualityBtn.textContent = `画质 · ${q.label}`;
     ui.btnQuality.textContent = q.label;
     if (sceneAnim?.setTerrainQuality) {
-      return sceneAnim.setTerrainQuality(q.terrainSegs, q.texRes);
+      const result=sceneAnim.setTerrainQuality(q.terrainSegs,q.texRes);
+      if(state==='tour'&&tour.run)tour.last=-1;
+      return result;
     }
   }
   applyQuality(qualityIdx);
@@ -346,7 +350,7 @@ async function init() {
     snowfall.update(dt,camera,QUALITY_TIERS[qualityIdx].terrainSegs,snow,!!ride.car&&ride.mode===1);
     sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
-    imprints.draw(renderer,phys.pos);
+    imprints.draw(renderer,state==='tour'?riderVis.contact.center:phys.pos);
     npcSkiers.proximity?.sync(camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     riderShadow.draw(renderer,camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     renderer.render(scene,camera);
@@ -423,6 +427,9 @@ async function init() {
   }
   function cycleWeather(){
     atmosphere.cycleWeather();
+    if((state==='tour'&&tour.paused)||state==='photo'){
+      atmosphere.setWeather(atmosphere.weather.id,true);
+    }
     return showWeather();
   }
   for(const button of weatherButtons)button.addEventListener('click',cycleWeather);
@@ -523,6 +530,7 @@ async function init() {
   const resultScreen=resultPanel(camera,finishReplay,p=>
     exportPostcardPng(renderer,scene,camera,p,atmosphere.getCurrent().shortLabel));
   function clearFinish(){
+    tourUI.close();
     resultScreen.close();
     finishTape.reset();
   }
@@ -794,6 +802,42 @@ async function init() {
     });
   }
 
+  const tour=new Tour({
+    camera,world,rider:riderVis,lifts:sceneAnim.lifts,effects:skierFX,
+    ghost,npc:npcSkiers,spray,ribbon,
+  });
+  const tourUI=tourPanel(tour,{
+    go:id=>{
+      selectedDropId=id;
+      mapMode='free';
+      launchDrop(id,null,true);
+    },
+    map:stop=>{
+      selectedDropId=stop.route;
+      selectedLiftExitId='lift-exit-'+stop.lift;
+      mapMode='free';
+      enterSandbox();
+    },
+    ride:code=>{
+      selectedLiftExitId='lift-exit-'+code;
+      mapMode='lifts';
+      enterSandbox();
+      enterRide(selectedLiftExitId);
+    },
+  });
+  function enterTour(key,options={}){
+    clearFinish();
+    sandbox.exitImmediate();
+    ui.sandboxUi.hidden=false;
+    ui.hud.hidden=ui.arTrailLayer.hidden=ui.touchLayer.hidden=true;
+    more.open=false;
+    state='tour';
+    syncShadowActive();
+    tourUI.open(key,options);
+    document.activeElement?.blur();
+  }
+  $('sb-tour').addEventListener('click',()=>enterTour());
+
   function enterSandbox() {
     clearFinish();
     state = 'sandbox';
@@ -804,6 +848,8 @@ async function init() {
     ui.switcherOverlay.hidden = true;
     ui.touchLayer.hidden = true;
     ui.sandboxUi.hidden = false;
+    ui.arTrailLayer.hidden=true;
+    more.open=false;
     sandbox.enter(selectedDropId);
     setMapMode(mapMode);
     sandbox.updateCamera(0);
@@ -1101,16 +1147,17 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if(state==='tour'&&tourUI.key(e))return;
     if(state==='ride'){rideUI.key(e);return;}
     if(state==='finished'){resultScreen.key(e);return;}
     if (e.code==='KeyB' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat &&
-        (state==='playing' || state==='sandbox')) {
+        (state==='playing' || state==='sandbox'||state==='tour')) {
       e.preventDefault();
       toggleBoard();
       return;
     }
     if (e.code==='KeyF' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat &&
-        (state==='playing' || state==='sandbox' || state==='photo')) {
+        (state==='playing' || state==='sandbox'||state==='tour' || state==='photo')) {
       e.preventDefault();
       cycleWeather();
       return;
@@ -1265,7 +1312,7 @@ async function init() {
     applyQuality(qualityIdx);
   });
 
-  // 初始入口决策：#g= 短链挑战 > ?autostart=1 > 默认全山 3D 沙盘
+  // 直达挑战、乘车、指定雪道和地图优先于默认的雪场漫游
   setProgress(100, '准备就绪！');
   ui.loading.hidden = true;
   pendingChallenger = parseChallengerFromHash();
@@ -1292,9 +1339,17 @@ async function init() {
     });
   } else if (params.get('autostart') === '1') {
     const startId = params.get('trail') || 'd14-qingyun';
+    selectedDropId=startId;
+    mapMode='free';
     launchDrop(startId, null, true);
-  } else {
+  } else if(params.get('map')==='1'){
     enterSandbox();
+  } else {
+    if(!reqAtmo)setAtmosphereMode('morning');
+    enterTour(params.get('tour'),{
+      pause:params.has('hold')?params.get('hold')==='1':undefined,
+      clean:params.get('clean')==='1',progress:params.get('position'),
+    });
   }
 
   // 自动化全量验收探针
@@ -2161,11 +2216,26 @@ async function init() {
       updateSunFollow(focus.x,focus.y,focus.z);
       floodlights.updateNearestLights(focus.x,focus.z);
     }
-    const environmentDt=timedRun?.replay?timedRun.deltaTime:rawDt;
+    const touring=state==='tour';
+    if(touring&&tour.paused&&atmosphere.transition)atmosphere.setWeather(atmosphere.weather.id,true);
+    const environmentDt=touring?tourUI.step(rawDt,QUALITY_TIERS[qualityIdx].particleScale)
+      :timedRun?.replay?timedRun.deltaTime
+      :state==='photo'||state==='passport'?0:rawDt;
     elapsedAnim+=environmentDt;
     atmosphere.sky.update(environmentDt);
     floodlights.air.update(environmentDt);
-    sceneAnim.updateAnimated(environmentDt, elapsedAnim, !riding&&state!=='finished', camera, riding?ride:null,timedRun);
+    const guiding=!riding&&!tour.active&&state!=='finished';
+    sceneAnim.updateAnimated(environmentDt,elapsedAnim,guiding,camera,riding?ride:tour.trip,timedRun);
+    if(touring){
+      tour.aim();
+      const p=tour.subject;
+      updateSunFollow(p.x,p.y,p.z);
+      floodlights.updateNearestLights(p.x,p.z);
+      if(environmentDt>0){
+        imprints.advance(environmentDt,atmosphere.precipitation);
+        if(!tour.run)npcSkiers.update(environmentDt);
+      }
+    }
     if(riding){
       ride.aim(rawDt);
       const p=ride.car.grip;

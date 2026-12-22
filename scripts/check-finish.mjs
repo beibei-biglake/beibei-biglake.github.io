@@ -1,15 +1,10 @@
+import {buildRider} from './test-rider.mjs';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import * as T from '../sim/vendor/three.module.min.js';
-import {GLTFLoader} from '../sim/vendor/GLTFLoader.js';
 import {readWorld} from './terrain/read-world.mjs';
 import {buildPisteGeometry,buildSafetyNetting} from '../sim/js/trail-assets.js';
 import {SkiPhysics} from '../sim/js/physics.js';
-import {RiderRigController} from '../sim/js/rider-rig.js';
-import {RiderVisuals} from '../sim/js/rider-fx.js';
-import {SnowContact,snowHeightSampler} from '../sim/js/snow-contact.js';
-import {fitBoards} from '../sim/js/rider-boards.js';
-import {fitPoles} from '../sim/js/ski-poles.js';
+import {snowHeightSampler} from '../sim/js/snow-contact.js';
 import {createMountainLight} from '../sim/js/mountain-light.js';
 import {createSnowSurface} from '../sim/js/snow-surface.js';
 import {liftRoutes,rideLift} from '../sim/js/lift-path.js';
@@ -55,23 +50,6 @@ assert.equal(timeTenths(59.94),'0:59.9');
 assert.equal(timeTenths(59.98),'1:00.0');
 assert.equal(timeTenths(125.21),'2:05.2');
 console.log('Qingyun gantry',index,'overhead',clearance.toFixed(2),'m, rope gap',ropeGap.toFixed(2),'m');
-
-async function buildRider(type){
-  const model=name=>readFile(new URL('../sim/models/'+name,import.meta.url));
-  const spec=JSON.parse(await model('rig-spec.json'));
-  const data=await model('rider-'+type+'.glb');
-  const {scene}=await new GLTFLoader().parseAsync(data.buffer.slice(data.byteOffset,data.byteOffset+data.byteLength),'');
-  const rig=new RiderRigController(scene,'rider-'+type,spec);
-  const night={value:0};
-  fitBoards(rig,night);
-  const ski=type==='ski',root=new T.Group(),leanGroup=new T.Group();
-  root.add(leanGroup);leanGroup.add(scene);
-  return Object.assign(Object.create(RiderVisuals.prototype),{
-    root,leanGroup,contact:new SnowContact(),currentBoard:type,
-    skiRig:ski?rig:null,snowboardRig:ski?null:rig,
-    poleSet:ski?fitPoles(rig,night):null,
-  });
-}
 
 function snapshot(tape){
   const set=tape.set;

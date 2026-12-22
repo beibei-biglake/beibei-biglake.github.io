@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./ride.css" />
   <link rel="stylesheet" href="./result.css" />
   <link rel="stylesheet" href="./mountain.css" />
+  <link rel="stylesheet" href="./tour.css" />
 </head>
 <body>
   <svg class="symbol-sheet" width="0" height="0" aria-hidden="true"><defs>
@@ -53,10 +54,36 @@
 
   <!-- 全山 3D 缩微沙盘 HUD 覆盖层（默认入口） -->
   <div class="sandbox-ui" id="sandbox-ui" hidden>
+    <div class="tour" id="tour" hidden>
+      <div class="tour-vignette"></div>
+      <div class="tour-launch">
+        <div class="tour-kicker"><i></i> 吉林 · 北大湖 <span></span> <b id="tour-code"></b></div>
+        <h1 id="tour-title"></h1>
+        <div class="tour-details" id="tour-details"></div>
+        <div class="tour-actions" id="tour-actions">
+          <button class="tour-go" type="button" id="tour-go"><span id="tour-go-label">开滑</span><svg class="glyph" aria-hidden="true"><use href="#ic-arrow"/></svg></button>
+          <button type="button" id="tour-ride"><svg class="glyph" aria-hidden="true"><use href="#ic-cab"/></svg><span id="tour-ride-label">乘缆车</span></button>
+          <button type="button" id="tour-map"><svg class="glyph" aria-hidden="true"><use href="#ic-map"/></svg>全山选道</button>
+        </div>
+      </div>
+      <nav class="tour-dial" aria-label="实景漫游控制">
+        <div class="tour-steps" id="tour-steps"></div>
+        <div class="tour-controls">
+          <span class="tour-track"><b id="tour-count"></b> <span>/</span> 08</span>
+          <button id="tour-prev" type="button" title="上一景 [←]" aria-label="上一景"><svg class="glyph" aria-hidden="true"><use href="#ic-left"/></svg></button>
+          <button id="tour-pause" type="button" title="暂停或播放 [空格]" aria-label="暂停漫游">
+            <svg class="glyph" aria-hidden="true"><use href="#ic-pause"/></svg><svg class="glyph" aria-hidden="true"><use href="#ic-play"/></svg>
+          </button>
+          <button id="tour-next" type="button" title="下一景 [→]" aria-label="下一景"><svg class="glyph" aria-hidden="true"><use href="#ic-right"/></svg></button>
+          <button id="tour-clean" type="button" title="隐藏界面 [H]" aria-label="隐藏界面"><svg class="glyph" aria-hidden="true"><use href="#ic-expand"/></svg></button>
+        </div>
+      </nav>
+    </div>
+    <button type="button" id="tour-show" hidden><svg class="glyph" aria-hidden="true"><use href="#ic-close"/></svg>退出全屏漫游</button>
     <div class="sb-map-stage" id="sb-map-stage"></div>
     <div class="sb-heading">
       <div class="resort-brand"><svg class="glyph" aria-hidden="true"><use href="#ic-peak"/></svg><strong>北大湖</strong><span>BEIDAHU</span></div>
-      <button type="button" id="sb-tour" hidden title="查看雪场漫游"><svg class="glyph" aria-hidden="true"><use href="#ic-mountain"/></svg>实景漫游</button>
+      <button type="button" id="sb-tour" title="查看雪场漫游"><svg class="glyph" aria-hidden="true"><use href="#ic-mountain"/></svg>实景漫游</button>
     </div>
     <div class="sb-view-tools" aria-label="沙盘视角">
       <button id="map-plus" aria-label="放大沙盘" title="放大"><svg class="glyph" aria-hidden="true"><use href="#ic-plus"/></svg></button>
