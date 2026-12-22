@@ -344,7 +344,7 @@ async function init() {
     imprints.draw(renderer,phys.pos);
     renderer.render(scene,camera);
   }
-  const spray = new SnowSprayParticles(scene, riderVis.contact, floodlights);
+  const spray = new SnowSprayParticles(scene,riderVis.contact,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
   const camRig = new DualCameraRig(camera);
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
@@ -352,7 +352,7 @@ async function init() {
 
   atmosphere.attachFloodlights(floodlights);
   floodlights.air.setDetail(initQ.shadows);
-  const npcSkiers = new NpcSkiersSystem(scene, world, modelSlots,imprints);
+  const npcSkiers = new NpcSkiersSystem(scene,world,modelSlots,imprints,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
 
   let passportToastTimer = null;
   function syncPassportButtons() {
@@ -390,7 +390,6 @@ async function init() {
     syncAtmosphereButtons();
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
-    spray.syncPool();
     if (state === 'photo') updatePhotoModeMeta();
     renderScene();
     return p.id;
@@ -400,7 +399,6 @@ async function init() {
     syncAtmosphereButtons();
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
-    spray.syncPool();
     if (state === 'photo') updatePhotoModeMeta();
     renderScene();
     return p.id;

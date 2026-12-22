@@ -1,8 +1,9 @@
+import {looseSnow} from './loose-snow.js';
 import * as THREE from '../vendor/three.module.min.js';
 
-// One instanced contact pass plus one pooled wake for all nearby skiers.
+// All forty skiers share the same three draws: contacts, dust and ice.
 export class NpcWake {
-  constructor(group,count) {
+  constructor(group,count,light,air) {
     const geo = new THREE.PlaneGeometry(1,1);
     geo.rotateX(-Math.PI/2);
     const mat = new THREE.ShaderMaterial({
@@ -27,74 +28,26 @@ export class NpcWake {
     group.add(this.shadows);
     this.transform=new THREE.Object3D();
 
-    const slots=count*16;
-    this.pos=new THREE.BufferAttribute(new Float32Array(slots*3),3).setUsage(THREE.DynamicDrawUsage);
-    this.puffs=new THREE.BufferAttribute(new Float32Array(slots*2),2).setUsage(THREE.DynamicDrawUsage);
-    this.life=new Float32Array(slots);
-    this.speed=new Float32Array(slots*3);
-    this.cursor=0;
     this.lastTail=Array.from({length:count},()=>new THREE.Vector3());
     this.tail=new THREE.Vector3();
-    const buffer = new THREE.BufferGeometry();
-    buffer.setAttribute('position',this.pos);
-    buffer.setAttribute('puff',this.puffs);
-    this.color={value:new THREE.Color(0xe5f4ff)};
-    const snow = new THREE.ShaderMaterial({
-      transparent:true,depthWrite:false,uniforms:{tint:this.color},
-      vertexShader:`
-        attribute vec2 puff;
-        varying float alpha;
-        void main(){
-          vec4 p=modelViewMatrix*vec4(position,1.);
-          gl_Position=projectionMatrix*p;
-          float size=360.*projectionMatrix[1][1]*puff.y/max(1.,-p.z);
-          gl_PointSize=clamp(size,1.,76.);
-          alpha=puff.x*smoothstep(.65,2.,-p.z)*smoothstep(.5,2.,size);
-        }`,
-      fragmentShader:`
-        uniform vec3 tint;
-        varying float alpha;
-        void main() {
-          vec2 uv=gl_PointCoord*2.-1.;
-          float a=1.-smoothstep(0.,1.,dot(uv,uv));
-          gl_FragColor=vec4(tint,alpha*a*a);
-          #include <colorspace_fragment>
-        }`,
-    });
-    this.points=new THREE.Points(buffer,snow);
-    this.points.frustumCulled=false;
-    this.points.renderOrder=3;
-    group.add(this.points);
+    this.snow=looseSnow(group,light,air,count*30,count*18);
+    this.serial=0;
   }
 
   reset(){
     this.shadows.count=0;
-    this.life.fill(0);
-    for(const tail of this.lastTail) tail.set(0,0,0);
-    this.puffs.array.fill(0);
-    this.points.visible=false;
+    this.snow.clear();
+    this.serial=0;
+    for(const tail of this.lastTail)tail.set(0,0,0);
   }
 
-  update(dt) {
+  update(dt){
     this.shadows.count=0;
     this.shadows.instanceMatrix.needsUpdate=true;
-    let active=false;
-    for(let i=0;i<this.life.length;i++){
-      if(this.life[i]<=0) continue;
-      const t=this.life[i]=Math.max(0,this.life[i]-dt);
-      const j=i*3;
-      this.pos.array[j]+=this.speed[j]*dt;
-      this.pos.array[j+1]+=this.speed[j+1]*dt;
-      this.pos.array[j+2]+=this.speed[j+2]*dt;
-      this.speed[j+1]-=dt*3.4;
-      this.puffs.setXY(i,1.57*t*t,(.96-t*1.07)*(.96+.18*Math.sin(i*2.73)));
-      active ||= t>0;
-    }
-    this.points.visible=active;
-    this.puffs.needsUpdate=this.pos.needsUpdate=true;
+    this.snow.update(dt);
   }
 
-  follow(ag,dt) {
+  follow(ag,dt,distance,landed) {
     const c=ag.contact;
     const d=this.transform;
     d.position.copy(c.center).addScaledVector(c.normal,.018);
@@ -107,33 +60,41 @@ export class NpcWake {
     const tail=this.tail.copy(c.center).addScaledVector(c.forward,-.68);
     if (previous.distanceToSquared(tail)>2.25) previous.copy(tail);
     const strength=Math.min(1,Math.abs(c.roll)*3.4*ag.style.sprayScale);
-    if(ag.hop>.025 || strength<.09) {
+    if(ag.hop>.025 || (!landed&&strength<.085)){
       previous.copy(tail);
       ag.emit=0;
       return;
     }
-    const rate=dt*strength*54;
+    const detail=1-THREE.MathUtils.smoothstep(distance,17,58);
+    const rate=dt*strength*(63+264*detail);
     ag.emit+=rate;
-    while (ag.emit>=1) {
-      ag.emit--;
-      const i=this.cursor,j=i*3;
-      this.cursor=(i+1)%this.life.length;
-      const sign=Math.sign(c.roll);
-      const edge=ag.isSki ? (i%2 ? .15 : -.15) : -sign*.116;
-      const kick=sign*strength*(1.35+1.2*Math.sin(i*3.8));
-      const lift=.49+strength*(.86+.48*Math.sin(i*1.37));
-      const l=c.left, n=c.normal, f=c.forward;
-      // Place each puff at its sub-frame crossing of the emission interval.
-      // At 30 fps two emissions in one tick would otherwise form dotted lines.
-      const a=ag.emit/rate;
-      this.pos.setXYZ(i,tail.x+(previous.x-tail.x)*a+l.x*edge,
-        tail.y+(previous.y-tail.y)*a+l.y*edge+.08,tail.z+(previous.z-tail.z)*a+l.z*edge);
-      this.speed[j]=l.x*kick+n.x*lift;
-      this.speed[j+1]=l.y*kick+n.y*lift;
-      this.speed[j+2]=l.z*kick+n.z*lift;
-      this.life[i]=.38+.12*Math.cos(i*3.37);
-      this.puffs.setXY(i,.34,.43);
-      this.points.visible=true;
+    const extra=landed?Math.ceil(14+21*detail):0;
+    const count=Math.floor(ag.emit);
+    ag.emit-=count;
+    const l=c.left,n=c.normal,f=c.forward;
+    for(let k=0;k<count+extra;k++){
+      const phase=(++this.serial*3.88322)%67;
+      const impact=k>=count;
+      const sign=impact?((k%2)*2-1):Math.sign(c.roll);
+      const chip=detail>.02 && Math.sin(phase*2.73)<.75*detail-.56;
+      const edge=ag.isSki?((this.serial%2 ? .154:-.154)-.049*sign):-.116*sign;
+      const load=impact ? .72:strength;
+      const kick=sign*load*(3.41+1.64*Math.sin(phase*5.79));
+      const lift=(.43+load*(1.971+1.115*Math.sin(phase*1.37)))*(chip?1.29:1);
+      const height=.043;
+      const a=impact?0:(ag.emit+count-k-1)/rate;
+      const shift=impact ? .659+.54*Math.cos(phase*2.6):.044;
+      const x=tail.x+(previous.x-tail.x)*a+l.x*edge+n.x*height+f.x*shift;
+      const y=tail.y+(previous.y-tail.y)*a+l.y*edge+n.y*height+f.y*shift;
+      const z=tail.z+(previous.z-tail.z)*a+l.z*edge+n.z*height+f.z*shift;
+      const vx=l.x*kick+n.x*lift,vy=l.y*kick+n.y*lift,vz=l.z*kick+n.z*lift;
+      const flake=.5+.5*Math.cos(phase*.738);
+      if(chip){
+        this.snow.chips.add(x,y,z,vx,vy,vz,n,height,.008+.014*flake,.836,phase,.536+.21*flake,dt*a);
+      }else{
+        const radius=(.172+.229*flake)*(1.19-.19*detail);
+        this.snow.dust.add(x,y,z,vx,vy,vz,n,height,radius,.369-.103*detail,phase,.456+.227*flake,dt*a);
+      }
     }
     previous.copy(tail);
   }

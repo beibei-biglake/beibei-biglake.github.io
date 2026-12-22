@@ -95,7 +95,7 @@ for (let frame=0;frame<240;frame++){
   system.update(1/60,player);
   const local=system.agents.filter(a=>a.detail);
   assert.equal(system.wake.shadows.count,local.length);
-  if(system.wake.points.visible) wakes++;
+  if(system.wake.snow.dust.mesh.visible) wakes++;
   for(const a of local){
     const c=a.contact;
     near(c.center.y,world.snowHeight(a.wx,a.wz));
@@ -133,9 +133,11 @@ for (let frame=0;frame<240;frame++){
 assert.ok(wakes>100 && airborne>0);
 assert.deepEqual(rest,poseSource());
 system.setEnabled(false);
-assert.equal(system.wake.points.visible,false);
+assert.equal(system.wake.snow.dust.mesh.visible,false);
+assert.equal(system.wake.snow.chips.mesh.visible,false);
 assert.equal(system.wake.shadows.count,0);
-assert.ok(system.wake.life.every(t=>!t));
+assert.ok(system.wake.snow.dust.life.every(t=>!t));
+assert.ok(system.wake.snow.chips.life.every(t=>!t));
 const fallback=new NpcSkiersSystem(new T.Scene(),world);
 fallback.seedAroundPlayer(player);
 assert.ok(fallback.agents.every(a=>a.root.position.toArray().every(Number.isFinite)));

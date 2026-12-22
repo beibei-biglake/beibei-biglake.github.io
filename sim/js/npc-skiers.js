@@ -188,7 +188,7 @@ function dressSkier(material, isSki, night) {
 }
 
 export class NpcSkiersSystem {
-  constructor(scene, world, modelSlots = null, imprints = null) {
+  constructor(scene, world, modelSlots = null, imprints = null, light, air) {
     this.imprints=imprints;
     this.world = world;
     this.modelSlots = modelSlots;
@@ -245,7 +245,7 @@ export class NpcSkiersSystem {
       if (tr.isFeatured && !tr.isPark) this.featuredTables.push(entry);
     }
 
-    this.wake = new NpcWake(this.group,NPC_COUNT);
+    this.wake = new NpcWake(this.group,NPC_COUNT,light,air);
     this.pose = {morphTargetInfluences:new Float32Array(5)};
     this.night = {value:0};
     this.surfaceInput = {
@@ -365,7 +365,7 @@ export class NpcSkiersSystem {
 
   setLight(mode) {
     this.night.value = mode==='night' ? 1 : 0;
-    this.wake.color.value.setHex(mode==='night' ? 0x90aacf : mode==='morning' ? 0xffebd6 : 0xe5f4ff);
+    this.wake.snow.setLight(mode);
   }
 
   resetEffects() {
@@ -658,7 +658,7 @@ export class NpcSkiersSystem {
         rider.speed=ag.speed;
         c.update(rider,this.world,safeDt,this.useInstancedGlb);
         this.imprints?.skier(ag,fresh||!wasNear,px,pz);
-        this.wake.follow(ag,safeDt);
+        this.wake.follow(ag,safeDt,Math.hypot(wx-px,wz-pz),landed);
       } else {
         // Only one height sample for distant silhouettes.
         c.center.set(wx,height(wx,wz),wz);
