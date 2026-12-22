@@ -1,3 +1,6 @@
+import { addResortNight } from './resort-night.js';
+import { bakeFloodlights } from './mountain-light.js';
+import { createWinterSky } from './winter-sky.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
@@ -59,229 +62,21 @@ export const ATMOSPHERE_PRESETS = [
     fillColor: 0x2b4b80,
     fillIntensity: 0.24,
     bgColor: 0x071226,
-    fogColor: 0x0b1830,
+    fogColor: 0x263b5d,
     fogScale: 1.38,
     exposure: 1.06,
     nightFactor: 1.0,
   },
 ];
 
-function createSkyTexture(modeId, sunDir) {
-  const W = 2048, H = 1024;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext('2d');
-
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  if (modeId === 'morning') {
-    g.addColorStop(0.0, '#13285c');
-    g.addColorStop(0.20, '#36508b');
-    g.addColorStop(0.35, '#8e779c');
-    g.addColorStop(0.44, '#e4a79e');
-    g.addColorStop(0.49, '#fbd6b3');
-    g.addColorStop(0.54, '#f5dfd5');
-    g.addColorStop(1.0, '#d8d7e4');
-  } else if (modeId === 'night') {
-    g.addColorStop(0.0, '#020612');
-    g.addColorStop(0.22, '#061229');
-    g.addColorStop(0.40, '#0d2246');
-    g.addColorStop(0.49, '#16325c');
-    g.addColorStop(0.56, '#0d1e3b');
-    g.addColorStop(1.0, '#071226');
-  } else {
-    g.addColorStop(0.0, '#072c69');
-    g.addColorStop(0.20, '#1655ad');
-    g.addColorStop(0.37, '#4692de');
-    g.addColorStop(0.465, '#a8d3f3');
-    g.addColorStop(0.505, '#e8efe9');
-    g.addColorStop(0.555, '#f2efe8');
-    g.addColorStop(1.0, '#dde7f0');
-  }
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, W, H);
-
-  const az = Math.atan2(sunDir.z, sunDir.x);
-  const el = Math.asin(Math.max(-1, Math.min(1, sunDir.y)));
-  const sx = (((az / (Math.PI * 2)) + 1.5) % 1) * W;
-  const sy = (0.5 - el / Math.PI) * H;
-
-  if (modeId === 'night') {
-    // 清晰璀璨冬季星空 + 柔和淡银银河斜带 + 清冷银白圆月光晕
-    let seed = 8821;
-    const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
-
-    // 淡银银河带
-    ctx.save();
-    ctx.translate(W * 0.5, H * 0.24);
-    ctx.rotate(-0.24);
-    const mw = ctx.createLinearGradient(0, -110, 0, 110);
-    mw.addColorStop(0, 'rgba(130,175,245,0)');
-    mw.addColorStop(0.5, 'rgba(165,205,255,0.11)');
-    mw.addColorStop(1, 'rgba(130,175,245,0)');
-    ctx.fillStyle = mw;
-    ctx.fillRect(-W * 0.65, -110, W * 1.3, 220);
-    ctx.restore();
-
-    // 夜空纹理底图保留极淡银河微光（清澈星点改由独立屏幕像素级 Points 渲染，彻底告别放大后发糊的大圆点！）
-    for (let i = 0; i < 420; i++) {
-      const x = rnd() * W;
-      const y = rnd() * H * 0.46;
-      const alpha = (0.12 + rnd() * 0.28) * Math.min(1, (0.47 - y / H) * 7.5);
-      ctx.fillStyle = `rgba(210, 232, 255, ${alpha.toFixed(2)})`;
-      ctx.fillRect(x, y, 1, 1);
-    }
-
-    // 月亮与冷蓝冰晕
-    const mg = ctx.createRadialGradient(sx, sy, 6, sx, sy, 150);
-    mg.addColorStop(0.0, 'rgba(245, 251, 255, 0.96)');
-    mg.addColorStop(0.10, 'rgba(195, 225, 255, 0.52)');
-    mg.addColorStop(0.36, 'rgba(110, 165, 235, 0.14)');
-    mg.addColorStop(1.0, 'rgba(90, 145, 220, 0)');
-    ctx.fillStyle = mg;
-    ctx.fillRect(0, 0, W, H);
-
-    // 远方雪场山脚灯火微晕
-    const baseGlow = ctx.createLinearGradient(0, H * 0.44, 0, H * 0.52);
-    baseGlow.addColorStop(0, 'rgba(255, 200, 130, 0)');
-    baseGlow.addColorStop(0.75, 'rgba(255, 196, 128, 0.14)');
-    baseGlow.addColorStop(1, 'rgba(255, 196, 128, 0)');
-    ctx.fillStyle = baseGlow;
-    ctx.fillRect(0, H * 0.44, W, H * 0.08);
-  } else {
-    // 日场 / 晨光：地平线柔晕 + FBM 域扭曲拉丝卷云
-    const horizGlow = ctx.createRadialGradient(sx, H * 0.492, 20, sx, H * 0.492, W * (modeId === 'morning' ? 0.42 : 0.34));
-    if (modeId === 'morning') {
-      horizGlow.addColorStop(0.0, 'rgba(255, 212, 158, 0.78)');
-      horizGlow.addColorStop(0.42, 'rgba(255, 174, 148, 0.34)');
-      horizGlow.addColorStop(1.0, 'rgba(255, 168, 155, 0.0)');
-    } else {
-      horizGlow.addColorStop(0.0, 'rgba(255, 248, 232, 0.52)');
-      horizGlow.addColorStop(0.45, 'rgba(255, 245, 224, 0.18)');
-      horizGlow.addColorStop(1.0, 'rgba(255, 245, 224, 0.0)');
-    }
-    ctx.fillStyle = horizGlow;
-    ctx.fillRect(0, 0, W, H);
-
-    const hash2 = (ix, iy, p) => {
-      const wx = ((ix % p) + p) % p;
-      const h = Math.sin(wx * 127.1 + iy * 311.7) * 43758.5453123;
-      return h - Math.floor(h);
-    };
-    const vnoise = (x, y, period) => {
-      const ix = Math.floor(x), iy = Math.floor(y);
-      const fx = x - ix, fy = y - iy;
-      const ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
-      const a = hash2(ix, iy, period);
-      const b = hash2(ix + 1, iy, period);
-      const c0 = hash2(ix, iy + 1, period);
-      const d = hash2(ix + 1, iy + 1, period);
-      return (a + (b - a) * ux) * (1 - uy) + (c0 + (d - c0) * ux) * uy;
-    };
-    const fbmCirrus = (u, v) => {
-      let val = 0, amp = 0.52;
-      let fx = u * 8, fy = v * 28, p = 8;
-      for (let oct = 0; oct < 4; oct++) {
-        const warp = vnoise(fx * 0.7 + 3.1, fy * 0.5, p) * 1.1;
-        val += vnoise(fx + warp, fy, p) * amp;
-        fx *= 2; fy *= 2.15; p *= 2; amp *= 0.5;
-      }
-      return val;
-    };
-
-    const yMin = Math.floor(H * 0.32);
-    const yMax = Math.floor(H * 0.495);
-    const img = ctx.getImageData(0, yMin, W, yMax - yMin);
-    const px = img.data;
-    const cloudR = modeId === 'morning' ? 255 : 253;
-    const cloudG = modeId === 'morning' ? 220 : 254;
-    const cloudB = modeId === 'morning' ? 202 : 255;
-
-    for (let row = 0; row < yMax - yMin; row++) {
-      const vNorm = (yMin + row) / H;
-      const topFade = Math.min(1, Math.max(0, (vNorm - 0.32) / 0.06));
-      const botFade = Math.min(1, Math.max(0, (0.495 - vNorm) / 0.032));
-      const bandMask = topFade * topFade * botFade;
-      if (bandMask <= 0.002) continue;
-      for (let col = 0; col < W; col++) {
-        const u = col / W;
-        const n = fbmCirrus(u, vNorm);
-        const wisps = Math.max(0, (n - 0.49) / 0.36);
-        const alpha = Math.min(0.72, wisps * wisps * 0.88 * bandMask);
-        if (alpha <= 0.004) continue;
-        const idx = (row * W + col) * 4;
-        px[idx] = Math.round(px[idx] * (1 - alpha) + cloudR * alpha);
-        px[idx + 1] = Math.round(px[idx + 1] * (1 - alpha) + cloudG * alpha);
-        px[idx + 2] = Math.round(px[idx + 2] * (1 - alpha) + cloudB * alpha);
-      }
-    }
-    ctx.putImageData(img, 0, yMin);
-
-    const sg = ctx.createRadialGradient(sx, sy, 8, sx, sy, modeId === 'morning' ? 260 : 220);
-    if (modeId === 'morning') {
-      sg.addColorStop(0.0, 'rgba(255, 245, 224, 0.96)');
-      sg.addColorStop(0.18, 'rgba(255, 204, 150, 0.62)');
-      sg.addColorStop(0.52, 'rgba(255, 165, 130, 0.18)');
-      sg.addColorStop(1.0, 'rgba(255, 160, 120, 0)');
-    } else {
-      sg.addColorStop(0.0, 'rgba(255,253,242,0.92)');
-      sg.addColorStop(0.16, 'rgba(255,246,222,0.48)');
-      sg.addColorStop(0.50, 'rgba(255,238,200,0.14)');
-      sg.addColorStop(1.0, 'rgba(255,238,200,0)');
-    }
-    ctx.fillStyle = sg;
-    ctx.fillRect(0, 0, W, H);
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createGlowSpriteTexture() {
-  const c = document.createElement('canvas');
-  c.width = 128; c.height = 128;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-  g.addColorStop(0.0, 'rgba(255, 248, 226, 0.95)');
-  g.addColorStop(0.28, 'rgba(255, 232, 185, 0.55)');
-  g.addColorStop(0.65, 'rgba(255, 214, 150, 0.16)');
-  g.addColorStop(1.0, 'rgba(255, 200, 130, 0.0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createSnowLightPoolTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 256;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(128, 128, 8, 128, 128, 124);
-  g.addColorStop(0.0, 'rgba(255, 242, 214, 0.44)');
-  g.addColorStop(0.40, 'rgba(255, 232, 192, 0.24)');
-  g.addColorStop(0.75, 'rgba(220, 224, 245, 0.07)');
-  g.addColorStop(1.0, 'rgba(180, 200, 240, 0.0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * 沿星光大道全线 + D14 下段 + 奥体山脚广场架设夜场高杆照明灯塔阵
- * - 优先使用 Blender `prop-floodlight.glb`（识别材质 `Floodlight_Lamp` 夜场自发光点亮）
- * - 自动在夜场开启灯头光晕、暖白雪面光池贴片以及 3 盏动态跟随最近灯杆的真实 PointLight
- */
-export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
+export function buildNightFloodlightSystem(scene, world, modelSlots, mountainLight) {
   const group = new THREE.Group();
   const nightFxGroup = new THREE.Group();
   nightFxGroup.visible = false;
   group.add(nightFxGroup);
 
   const poles = [];
+  const lampOffset = modelSlots?.propFloodlightParts?.length ? .38 : 1.0;
   const addTrailLights = (trailId, spacingM, startFrac = 0.02, endFrac = 0.98) => {
     const tr = world.trails.find((t) => t.id === trailId);
     if (!tr || !tr.points || tr.points.length < 4) return;
@@ -317,7 +112,7 @@ export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
       const poolZ = b[2] + rz * sideToggle * (hw * 0.25);
       poles.push({
         x: px, y: py, z: pz, yaw,
-        lampX: px + aimX * 1.4, lampY: py + 10.6, lampZ: pz + aimZ * 1.4,
+        lampX: px + aimX * lampOffset, lampY: py + 10.43, lampZ: pz + aimZ * lampOffset,
         poolX, poolY: world.getHeight(poolX, poolZ) + 0.35, poolZ,
         poolRadius: Math.min(34, hw * 1.35),
       });
@@ -332,6 +127,8 @@ export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
   addTrailLights('yangguang', 88, 0.15, 0.95);
   addTrailLights('zone-park', 62, 0.05, 0.95);
 
+  const lightMap = bakeFloodlights(poles);
+  mountainLight.setLights(lightMap);
   const lampMaterials = [];
   const dummy = new THREE.Object3D();
 
@@ -404,58 +201,6 @@ export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
         group.add(m);
       });
     }
-
-    // 夜场专属：柔和暖白雪面照明光池（单 Draw Call InstancedMesh）+ 高杆灯头星芒光晕（Points 单 Draw Call）
-    const poolGeo = new THREE.PlaneGeometry(1, 1);
-    poolGeo.rotateX(-Math.PI / 2);
-    const poolMat = new THREE.MeshBasicMaterial({
-      map: createSnowLightPoolTexture(),
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      opacity: 0.88,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    const poolInst = new THREE.InstancedMesh(poolGeo, poolMat, poles.length);
-    poolInst.frustumCulled = false;
-    const upVec = new THREE.Vector3(0, 1, 0);
-    const nTmp = new THREE.Vector3();
-    const qTmp = new THREE.Quaternion();
-    poles.forEach((p, idx) => {
-      world.getNormal(p.poolX, p.poolZ, nTmp);
-      qTmp.setFromUnitVectors(upVec, nTmp);
-      dummy.position.set(p.poolX, p.poolY, p.poolZ);
-      dummy.quaternion.copy(qTmp);
-      dummy.scale.set(p.poolRadius * 1.9, 1, p.poolRadius * 1.9);
-      dummy.updateMatrix();
-      poolInst.setMatrixAt(idx, dummy.matrix);
-    });
-    poolInst.instanceMatrix.needsUpdate = true;
-    nightFxGroup.add(poolInst);
-
-    const haloPositions = new Float32Array(poles.length * 3);
-    poles.forEach((p, idx) => {
-      haloPositions[idx * 3] = p.lampX;
-      haloPositions[idx * 3 + 1] = p.lampY;
-      haloPositions[idx * 3 + 2] = p.lampZ;
-    });
-    const haloGeo = new THREE.BufferGeometry();
-    haloGeo.setAttribute('position', new THREE.BufferAttribute(haloPositions, 3));
-    const haloPts = new THREE.Points(
-      haloGeo,
-      new THREE.PointsMaterial({
-        map: createGlowSpriteTexture(),
-        size: 7.5,
-        sizeAttenuation: true,
-        transparent: true,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        opacity: 0.92,
-      })
-    );
-    haloPts.frustumCulled = false;
-    nightFxGroup.add(haloPts);
   }
 
   // 2 盏动态真实暖白 PointLight（始终保持 visible=true，仅在日/夜切 intensity 0↔28，彻底消除切夜场时的着色器重编译卡顿！）
@@ -470,6 +215,7 @@ export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
   scene.add(group);
 
   return {
+    air: addResortNight(nightFxGroup,world,poles,lightMap),
     poleCount: poles.length,
     nearLight: 0,
     setNightEnabled(isNight) {
@@ -497,14 +243,16 @@ export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
         if (d2v < d0) { d1 = d0; b1 = b0; d0 = d2v; b0 = i; }
         else if (d2v < d1) { d1 = d2v; b1 = i; }
       }
-      this.nearLight = 1 - THREE.MathUtils.smoothstep(Math.sqrt(d0), 6, 29);
+      this.nearLight = lightMap.sample(px, pz);
       const chosen = [b0, b1];
       for (let k = 0; k < activePointLights.length; k++) {
         const idx = chosen[k];
         if (idx >= 0) {
           const p = poles[idx];
           activePointLights[k].position.set(p.lampX, p.lampY - 0.6, p.lampZ);
-          activePointLights[k].intensity = d0 < 120 * 120 ? 32.0 : 20.0;
+          // Fade out the second light before the pair changes order.
+          const distance = Math.sqrt(k === 0 ? d0 : d1);
+          activePointLights[k].intensity = 23 * (1-THREE.MathUtils.smoothstep(distance,21,54));
         }
       }
     },
@@ -513,7 +261,7 @@ export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
 
 function createCrispStarfield() {
   // 清澈精致夜空星点层（sizeAttenuation=false 像素级细星，带冷蓝/暖金微色差与自然明暗错落，仅 1 Draw Call）
-  const STAR_COUNT = 1150;
+  const STAR_COUNT = 1790;
   const pos = new Float32Array(STAR_COUNT * 3);
   const col = new Float32Array(STAR_COUNT * 3);
   let seed = 4099;
@@ -557,7 +305,7 @@ function createCrispStarfield() {
     new THREE.PointsMaterial({
       map: new THREE.CanvasTexture(c),
       vertexColors: true,
-      size: 2.1,
+      size: 2.35,
       sizeAttenuation: false,
       transparent: true,
       opacity: 0.92,
@@ -565,6 +313,13 @@ function createCrispStarfield() {
       fog: false,
     })
   );
+  pts.material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', [
+      'vec4 mvPosition = vec4(mat3(viewMatrix)*transformed,1.);',
+      'gl_Position = projectionMatrix * mvPosition;',
+      'gl_Position.z = gl_Position.w*.999999;',
+    ].join('\n'));
+  };
   pts.frustumCulled = false;
   pts.visible = false;
   return pts;
@@ -580,15 +335,10 @@ export class AtmosphereController {
     this.sunDirRef = sunDirRef;
     this.getBaseFogDensity = getBaseFogDensity;
     this.floodlights = null;
-    this.skyTextures = new Map();
     this.currentIdx = 0;
-
-    // 构建可热替换贴图的 360° 天空穹顶 + 精致夜空细星点层
-    const initPreset = ATMOSPHERE_PRESETS[0];
-    const initTex = createSkyTexture(initPreset.id, initPreset.sunDir);
-    this.skyTextures.set(initPreset.id, initTex);
-    this.skyMat = new THREE.MeshBasicMaterial({ map: initTex, side: THREE.BackSide, fog: false, depthWrite: false });
-    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(23500, 40, 26), this.skyMat);
+    this.sky = createWinterSky();
+    this.sky.apply(ATMOSPHERE_PRESETS[0]);
+    this.skyMesh = this.sky.mesh;
     this.starfield = createCrispStarfield();
     scene.add(this.skyMesh, this.starfield);
   }
@@ -616,12 +366,7 @@ export class AtmosphereController {
     this.currentIdx = (idx + ATMOSPHERE_PRESETS.length) % ATMOSPHERE_PRESETS.length;
     const p = ATMOSPHERE_PRESETS[this.currentIdx];
 
-    if (!this.skyTextures.has(p.id)) {
-      this.skyTextures.set(p.id, createSkyTexture(p.id, p.sunDir));
-    }
-    this.skyMat.map = this.skyTextures.get(p.id);
-    this.skyMat.needsUpdate = true;
-
+    this.sky.apply(p);
     this.sunDirRef.copy(p.sunDir);
     this.sunLight.color.setHex(p.sunColor);
     this.sunLight.intensity = p.sunIntensity;

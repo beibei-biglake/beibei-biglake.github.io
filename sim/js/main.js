@@ -287,6 +287,7 @@ async function init() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
     renderer.setSize(window.innerWidth, window.innerHeight);
     atmosphere.syncFogDensity();
+    atmosphere.floodlights?.air.setDetail(q.shadows);
     syncShadowActive();
     ui.sbQualityBtn.textContent = `画质: ${q.label}`;
     ui.btnQuality.textContent = q.label;
@@ -326,7 +327,7 @@ async function init() {
   phys.specialZones = zones;
 
   const riderVis = new RiderVisuals(scene, modelSlots);
-  const floodlights = buildNightFloodlightSystem(scene, world, modelSlots);
+  const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
   const ribbon = new TrailRibbon(scene, riderVis.contact, world);
   const spray = new SnowSprayParticles(scene, riderVis.contact, floodlights);
   const camRig = new DualCameraRig(camera);
@@ -335,6 +336,7 @@ async function init() {
   const ghost = new GhostSystem(scene);
 
   atmosphere.attachFloodlights(floodlights);
+  floodlights.air.setDetail(initQ.shadows);
   const npcSkiers = new NpcSkiersSystem(scene, world, modelSlots);
 
   let passportToastTimer = null;
@@ -358,7 +360,9 @@ async function init() {
 
   function syncAtmosphereButtons() {
     const cur = atmosphere.getCurrent();
+    sceneAnim.mountainLight.setMode(cur);
     riderVis.night.value = cur.nightFactor;
+    npcSkiers.setLight(cur.id);
     ribbon.setLight(cur.id);
     spray.setLight(cur.id);
     if (ui.sbAtmoBtn) ui.sbAtmoBtn.textContent = cur.shortLabel;
@@ -900,6 +904,7 @@ async function init() {
   ui.touchBtnJump.addEventListener('pointercancel', endJump);
 
   function resetContact() {
+    npcSkiers.resetEffects();
     ribbon.clear();
     spray.clear();
     riderVis.snapRig(phys);
@@ -1950,6 +1955,8 @@ async function init() {
       }
     }
 
+    atmosphere.sky.update(rawDt);
+    floodlights.air.update(rawDt);
     sceneAnim.updateAnimated(rawDt, elapsedAnim, true);
     renderer.render(scene, camera);
   }

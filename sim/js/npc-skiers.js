@@ -1,3 +1,6 @@
+import { SnowContact } from './snow-contact.js';
+import { blendNpcPose, makeNpcPoses } from './npc-poses.js';
+import { NpcWake } from './npc-wake.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
@@ -139,17 +142,49 @@ function createFallbackNpcMesh(isSki, jacketMat, shared) {
   return body;
 }
 
-function cloneGlbWithJacketColor(template, jacketMat) {
-  const clone = template.clone(true);
-  clone.traverse((obj) => {
-    if (!obj.isMesh || !obj.material) return;
-    obj.castShadow = false;
-    obj.receiveShadow = true;
-    const apply = (m) => (m && m.name === 'NPC_Jacket' ? jacketMat : m);
-    if (Array.isArray(obj.material)) obj.material = obj.material.map(apply);
-    else obj.material = apply(obj.material);
-  });
-  return clone;
+// Use the rest position before morphing, so the stripes turn with the sleeve.
+// The existing two material groups and nine instance colours stay batched.
+function dressSkier(material, isSki, night) {
+  const jacket = material.name==='NPC_Jacket';
+  material.customProgramCacheKey = () => jacket ? 'npc-shell' : 'npc-gear';
+  material.onBeforeCompile = shader => {
+    shader.uniforms.uNpcNight=night;
+    shader.uniforms.uSki={value:isSki ? 1 : 0};
+    shader.vertexShader='varying vec3 npcRest;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>', '#include <begin_vertex>\nnpcRest=position;'
+    );
+    const panels = jacket ? `
+      float arm=abs(mix(npcRest.z-.08,npcRest.x-.165,uSki));
+      float y=npcRest.y+.14*arm;
+      float aa=max(.002,fwidth(y));
+      float contrast=smoothstep(1.284-aa,1.284+aa,y);
+      float stripe=1.-smoothstep(.014-aa,.014+aa,abs(y-1.25));
+      float hem=1.-smoothstep(.82-aa,.82+aa,npcRest.y);
+      vec3 navy=vec3(.015,.044,.096);
+      diffuseColor.rgb=mix(diffuseColor.rgb,navy,.81*max(contrast,hem));
+      diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.94,1.),stripe*.91);
+    ` : `
+      float h=npcRest.y;
+      float x=abs(mix(npcRest.x-.116,npcRest.x-.19,uSki));
+      float aa=max(.002,fwidth(x));
+      if(h>1.45 && diffuseColor.g>.76){
+        float band=1.-smoothstep(.013-aa,.013+aa,abs(x-.062));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.025,.074,.18),band);
+      } else if(h>1.45 && diffuseColor.b>.39){
+        diffuseColor.rgb=mix(vec3(.016,.06,.17),vec3(.13,.8,1.),smoothstep(1.50,1.56,h));
+      } else if(h>.9 && h<1.24 && diffuseColor.g>.086){
+        float side=abs(mix(npcRest.z-.024,npcRest.x-.139,uSki));
+        float v=h-side*.55;
+        float width=max(.003,fwidth(v));
+        float tape=1.-smoothstep(.016-width,.016+width,abs(v-1.040));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.32,.87,.91),tape);
+      }
+    `;
+    shader.fragmentShader='uniform float uNpcNight; uniform float uSki; varying vec3 npcRest;\n'+
+      shader.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n'+panels)
+        .replace('#include <opaque_fragment>',
+          'outgoingLight += diffuseColor.rgb*(.038+.116*uNpcNight);\n#include <opaque_fragment>');
+  };
 }
 
 export class NpcSkiersSystem {
@@ -209,33 +244,13 @@ export class NpcSkiersSystem {
       if (tr.isFeatured && !tr.isPark) this.featuredTables.push(entry);
     }
 
-    // 轻雪花压刃扬尘粒子（40 名 × 4 点 = 160 点，单 Draw Call）
-    this.puffsPerAgent = 4;
-    this.puffCount = NPC_COUNT * this.puffsPerAgent;
-    this.puffPos = new Float32Array(this.puffCount * 3);
-    for (let i = 0; i < this.puffCount; i++) this.puffPos[i * 3 + 1] = -9999;
-    const puffGeo = new THREE.BufferGeometry();
-    puffGeo.setAttribute('position', new THREE.BufferAttribute(this.puffPos, 3));
-    const puffCanvas = document.createElement('canvas');
-    puffCanvas.width = 32; puffCanvas.height = 32;
-    const pctx = puffCanvas.getContext('2d');
-    const pg = pctx.createRadialGradient(16, 16, 1, 16, 16, 15);
-    pg.addColorStop(0, 'rgba(255,255,255,0.88)');
-    pg.addColorStop(0.5, 'rgba(236,246,255,0.45)');
-    pg.addColorStop(1, 'rgba(220,238,255,0)');
-    pctx.fillStyle = pg; pctx.fillRect(0, 0, 32, 32);
-    this.puffs = new THREE.Points(
-      puffGeo,
-      new THREE.PointsMaterial({
-        map: new THREE.CanvasTexture(puffCanvas),
-        size: 1.15,
-        transparent: true,
-        opacity: 0.50,
-        depthWrite: false,
-      })
-    );
-    this.puffs.frustumCulled = false;
-    this.group.add(this.puffs);
+    this.wake = new NpcWake(this.group,NPC_COUNT);
+    this.pose = {morphTargetInfluences:new Float32Array(5)};
+    this.night = {value:0};
+    this.surfaceInput = {
+      pos:new THREE.Vector3(),vel:new THREE.Vector3(),grounded:true,
+      airSpinAngle:0,brakeAmount:0,crashTimer:0,
+    };
 
     // 确定性伪随机，保证每次刷新都有均衡的雪友分布
     let seed = 9091;
@@ -245,7 +260,8 @@ export class NpcSkiersSystem {
     this.useInstancedGlb = hasGlbNpc;
     this.instancedBatches = [];
     this._dummy = new THREE.Object3D();
-    this._euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this._bank = new THREE.Quaternion();
+    this._bankAngles = new THREE.Euler();
 
     const baseTables = this.featuredTables.length ? this.featuredTables : [...this.trailTables.values()];
     for (let i = 0; i < NPC_COUNT; i++) {
@@ -297,6 +313,9 @@ export class NpcSkiersSystem {
         lean: 0,
         hopPhase: rnd() * Math.PI * 2,
         batchSlot: -1,
+        contact: new SnowContact(),
+        pitch: 0, hop: 0, tuck: 0, emit: 0, landing: 0,
+        detail: false,
       });
     }
 
@@ -309,14 +328,17 @@ export class NpcSkiersSystem {
         list.forEach((ag, slotIdx) => { ag.batchSlot = slotIdx; });
 
         const meshes = [];
-        for (const part of parts) {
+        const posedParts = makeNpcPoses(parts,isSkiType,modelSlots);
+        for (const part of posedParts || parts) {
           const mat = part.material ? part.material.clone() : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 });
           if (part.geometry?.attributes?.color) {
             mat.vertexColors = true;
             mat.color?.setHex(0xffffff);
           }
           const isJacket = mat.name === 'NPC_Jacket';
+          dressSkier(mat,isSkiType,this.night);
           const inst = new THREE.InstancedMesh(part.geometry, mat, list.length);
+          inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           inst.castShadow = true;
           inst.receiveShadow = true;
           inst.frustumCulled = false;
@@ -330,7 +352,7 @@ export class NpcSkiersSystem {
           this.group.add(inst);
           meshes.push(inst);
         }
-        this.instancedBatches.push({ list, meshes });
+        this.instancedBatches.push({ list, meshes, animated:Boolean(posedParts) });
       };
       buildTypeBatch(false, modelSlots.npcSnowboardParts);
       buildTypeBatch(true, modelSlots.npcSkiParts);
@@ -340,7 +362,21 @@ export class NpcSkiersSystem {
     this.update(0.016, null);
   }
 
+  setLight(mode) {
+    this.night.value = mode==='night' ? 1 : 0;
+    this.wake.color.value.setHex(mode==='night' ? 0x90aacf : mode==='morning' ? 0xffebd6 : 0xe5f4ff);
+  }
+
+  resetEffects() {
+    this.wake.reset();
+    for (const ag of this.agents) {
+      ag.contact.reset();
+      ag.emit=ag.hop=ag.landing=0;
+    }
+  }
+
   setEnabled(flag) {
+    this.resetEffects();
     this.enabled = Boolean(flag);
     this.group.visible = this.enabled;
   }
@@ -381,6 +417,7 @@ export class NpcSkiersSystem {
    * 立即在玩家所在雪道的前后自然分布一批雪友（用于切道/从索道出站/实机验收瞬间布场，绝不贴脸刷出）
    */
   seedAroundPlayer(phys) {
+    this.resetEffects();
     if (!phys || !this.enabled) return;
     const tr = phys.currentTrail || phys.activeTrail;
     const hostTable = tr ? this.trailTables.get(tr.id) : null;
@@ -512,6 +549,7 @@ export class NpcSkiersSystem {
     if (!this.enabled) return;
     const safeDt = Math.max(0, Math.min(0.05, dt));
     this.elapsed += safeDt;
+    this.wake.update(safeDt);
 
     this.directorAcc += safeDt;
     if (phys && this.directorAcc >= 0.85) {
@@ -573,7 +611,7 @@ export class NpcSkiersSystem {
       const rawLat = ag.laneBias + Math.sin(ph) * ag.swayAmp + ag.avoidOffset + ag.transitionLat;
       // 严格约束在雪道护网安全界内，绝不穿网进树林
       const clampedLat = Math.max(-hw, Math.min(hw, rawLat));
-      const dLatDs = Math.cos(ph) * ag.swayAmp * ag.swayFreq;
+      const dLatDs = clampedLat===rawLat ? Math.cos(ph) * ag.swayAmp * ag.swayFreq : 0;
 
       const wx = s.x + rx * clampedLat;
       const wz = s.z + rz * clampedLat;
@@ -582,58 +620,87 @@ export class NpcSkiersSystem {
         const hWave = Math.sin(this.elapsed * 1.45 + ag.hopPhase);
         if (hWave > 0.88) hopY = ((hWave - 0.88) / 0.12) * 0.55;
       }
-      const wy = this.world.getHeight(wx, wz) + 0.04 + hopY;
+      const height = this.world.snowHeight || this.world.getHeight;
+      const c = ag.contact;
+      const moved = Math.hypot(wx-ag.wx,wz-ag.wz);
+      const fresh = c.fresh || moved>6;
+      if (fresh) ag.emit=ag.hop=ag.landing=0;
+      const vx = fresh || moved < .001 ? s.dx + rx*dLatDs : wx-ag.wx;
+      const vz = fresh || moved < .001 ? s.dz + rz*dLatDs : wz-ag.wz;
+      const yaw = Math.atan2(vx,vz);
+      const diff = yaw-ag.yaw;
+      ag.yaw += Math.atan2(Math.sin(diff),Math.cos(diff))*(fresh ? 1 : 1-Math.exp(-14*safeDt));
 
-      const vx = s.dx + rx * dLatDs;
-      const vz = s.dz + rz * dLatDs;
-      const yaw = Math.atan2(vx, vz);
-      const targetLean = Math.max(-0.56, Math.min(0.56, -dLatDs * ag.style.leanGain));
-      ag.lean += (targetLean - ag.lean) * Math.min(1, safeDt * 9);
+      // Bank into curvature at the apex, not across the fall line at
+      // edge change. v²/R gives a different stance for each skill level.
+      const curvature = -Math.sin(ph)*ag.swayAmp*ag.swayFreq**2/(1+dLatDs*dLatDs)**1.5;
+      const leanTarget = THREE.MathUtils.clamp(Math.atan2(curvature*ag.speed**2*ag.style.leanGain,9.81),-.54,.54);
+      ag.lean += (leanTarget-ag.lean)*(fresh ? 1 : 1-Math.exp(-10*safeDt));
+      const wasNear = ag.detail;
+      ag.detail = (wx-px)**2 + (wz-pz)**2 < 125*125;
+      const landed = !fresh && ag.hop>0 && hopY===0;
+      ag.landing = landed ? 1 : ag.landing*Math.exp(-8*safeDt);
+      const tuck = Math.min(.59,(ag.speed/25)**2)*(1-Math.abs(ag.lean)*1.6);
+      ag.tuck = Math.max(tuck,ag.landing*.82);
+      ag.hop = hopY;
+      ag.pitch = -.16*hopY/.55;
+      ag.wx=wx; ag.wz=wz;
 
-      ag.wx = wx;
-      ag.wy = wy;
-      ag.wz = wz;
-      ag.yaw = yaw;
-      ag.hopPitch = hopY > 0.05 ? -0.14 : 0;
+      if (ag.detail) {
+        if (fresh || !wasNear) c.reset();
+        const rider=this.surfaceInput;
+        rider.pos.set(wx,0,wz);
+        rider.heading=ag.yaw;
+        rider.leanAngle=ag.lean*(1-hopY);
+        rider.boardType=ag.isSki ? 'ski' : 'snowboard';
+        rider.speed=ag.speed;
+        c.update(rider,this.world,safeDt,this.useInstancedGlb);
+        this.wake.follow(ag,safeDt);
+      } else {
+        // Only one height sample for distant silhouettes.
+        c.center.set(wx,height(wx,wz),wz);
+        this.world.getNormal(wx,wz,c.normal);
+        const sin=Math.sin(ag.yaw), cos=Math.cos(ag.yaw);
+        c.forward.set(sin,-(c.normal.x*sin+c.normal.z*cos)/c.normal.y,cos).normalize();
+        c.left.crossVectors(c.normal,c.forward).normalize();
+        c.ground.setFromRotationMatrix(c.basis.makeBasis(c.left,c.normal,c.forward));
+        c.roll=ag.lean*.73;
+        c.lift=.02+Math.abs(c.roll)*(ag.isSki ? .058 : .145);
+        c.fresh=false;
+      }
+      ag.wy=c.center.y+c.lift*c.normal.y+hopY;
 
       if (!this.useInstancedGlb && ag.root) {
-        ag.root.position.set(wx, wy, wz);
-        ag.root.rotation.y = yaw;
-        ag.body.rotation.z = ag.lean;
-        ag.body.rotation.x = ag.hopPitch;
-      }
-
-      // 更新压刃扬雪粒子（高手深压刃扬雪更明显）
-      const spraySpread = 0.25 + Math.abs(ag.lean) * 0.9 * ag.style.sprayScale;
-      const sinY = Math.sin(yaw), cosY = Math.cos(yaw);
-      for (let k = 0; k < this.puffsPerAgent; k++) {
-        const pi = (i * this.puffsPerAgent + k) * 3;
-        const back = 0.65 + k * (0.72 + ag.style.sprayScale * 0.18);
-        const sideKick = (ag.lean >= 0 ? -1 : 1) * (0.18 + k * 0.22 * spraySpread);
-        this.puffPos[pi] = wx - sinY * back + cosY * sideKick;
-        this.puffPos[pi + 1] = wy + 0.16 + k * 0.16 * ag.style.sprayScale;
-        this.puffPos[pi + 2] = wz - cosY * back - sinY * sideKick;
+        ag.root.position.copy(c.center).addScaledVector(c.normal,c.lift);
+        ag.root.position.y+=hopY;
+        ag.root.quaternion.copy(c.ground);
+        ag.body.rotation.set(ag.pitch,0,c.roll);
       }
     }
 
     // 批量回写 4 个 InstancedMesh 矩阵（40 名 Blender 精模单/双板雪友全程仅 4 Draw Calls！）
     if (this.useInstancedGlb) {
       const dummy = this._dummy;
-      const euler = this._euler;
       for (const batch of this.instancedBatches) {
-        for (let k = 0; k < batch.list.length; k++) {
-          const ag = batch.list[k];
-          dummy.position.set(ag.wx, ag.wy - 0.04, ag.wz);
-          euler.set(ag.hopPitch || 0, ag.yaw, ag.lean, 'YXZ');
-          dummy.quaternion.setFromEuler(euler);
-          dummy.scale.set(1, 1, 1);
+        for (let k=0; k<batch.list.length; k++) {
+          const ag=batch.list[k], c=ag.contact;
+          dummy.position.copy(c.center).addScaledVector(c.normal,c.lift);
+          dummy.position.y+=ag.hop;
+          const roll = ag.isSki && batch.animated ? 0 : c.roll;
+          this._bank.setFromEuler(this._bankAngles.set(ag.pitch,0,roll));
+          dummy.quaternion.copy(c.ground).multiply(this._bank);
           dummy.updateMatrix();
-          for (const inst of batch.meshes) inst.setMatrixAt(k, dummy.matrix);
+          if (batch.animated) blendNpcPose(this.pose.morphTargetInfluences,ag.lean,ag.tuck,ag.hop/.42);
+          for (const inst of batch.meshes) {
+            inst.setMatrixAt(k,dummy.matrix);
+            if (batch.animated) inst.setMorphAt(k,this.pose);
+          }
         }
-        for (const inst of batch.meshes) inst.instanceMatrix.needsUpdate = true;
+        for (const inst of batch.meshes) {
+          inst.instanceMatrix.needsUpdate=true;
+          if (batch.animated) inst.morphTexture.needsUpdate=true;
+        }
       }
     }
-
-    this.puffs.geometry.attributes.position.needsUpdate = true;
   }
 }

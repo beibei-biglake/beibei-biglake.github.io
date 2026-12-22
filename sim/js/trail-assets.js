@@ -120,7 +120,7 @@ function createCorduroyTextures() {
 /**
  * 构建全部 6 条核心招牌道 + 主要交汇支道的高精度压雪道面（合并为 1 个 Draw Call！）
  */
-export function buildHighResTrailMeshes(scene, world) {
+export function buildHighResTrailMeshes(scene, world, mountainLight) {
   const { diffTex, normTex } = createCorduroyTextures();
   const group = new THREE.Group();
 
@@ -165,13 +165,14 @@ export function buildHighResTrailMeshes(scene, world) {
         float rnd1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
         float rnd2 = fract(sin(dot(cell, vec2(269.5, 183.3))) * 43758.5453);
         vec3 microN = normalize(vec3((rnd1 - 0.5) * 0.52, 1.0, (rnd2 - 0.5) * 0.52));
-        vec3 sunDir = normalize(vec3(0.86, 0.30, -0.38));
+        vec3 sunDir = uSunVector;
         float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 96.0);
         float distFade = 1.0 - smoothstep(5.0, 34.0, camDistSp);
         gl_FragColor.rgb += vec3(1.0, 0.99, 0.97) * glint * distFade * 0.14 * smoothstep(.1,.7,gl_FragColor.b);
         #include <dithering_fragment>
         `
       );
+    mountainLight.patch(shader,'vSnowWorldPos','piste');
   };
 
   const targetTrails = world.trails.filter((t) => t.isFeatured || t.isBranch);

@@ -513,6 +513,8 @@ kbd {
 /* 右上仪表与操作 */
 .hud-topright {
   position: absolute;
+  /* Above .touch-layer (15). Only the buttons intercept steering. */
+  z-index: 16;
   top: 16px;
   right: 16px;
   display: flex;
@@ -2846,4 +2848,87 @@ body:not(.hud-minimal) .minimap-box {
     color: white;
     text-shadow: 0 1px 3px #152940, 0 0 2px #152940;
   }
+}
+
+/* Expanded controls must leave the two thumb buttons free as well. */
+@media (max-width: 680px), (max-height: 520px) {
+  body:not(.hud-minimal) .hud-topleft .trail-pill { display: none; }
+  body:not(.hud-minimal) .hud-topright {
+    top: 84px;
+    bottom: auto;
+    left: 8px;
+    right: 8px;
+    align-items: center;
+  }
+  body:not(.hud-minimal) .hud-tools {
+    width: min(100%, 370px);
+    max-width: none;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  body:not(.hud-minimal) .hud-topright .tool-btn {
+    padding: 7px 1px;
+    font-size: clamp(10px, 2.85vw, 11px);
+    white-space: nowrap;
+    background: rgba(10, 31, 53, .83);
+  }
+  body:not(.hud-minimal) .hud-compact-bar .tool-btn {
+    min-width: 64px;
+    padding-inline: 8px;
+  }
+  body:not(.hud-minimal) .telemetry-card {
+    position: fixed;
+    bottom: calc(32px + env(safe-area-inset-bottom));
+    left: 50%;
+    transform: translateX(-50%);
+    padding: 6px 12px;
+    gap: 10px;
+  }
+  body:not(.hud-minimal) .speed-box strong { font-size: 24px; }
+  body:not(.hud-minimal) .hud-topleft {
+    left: 50%;
+    bottom: calc(109px + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    align-items: center;
+  }
+  body:not(.hud-minimal) .hud-bottomright {
+    bottom: calc(3px + env(safe-area-inset-bottom));
+    left: 6px;
+    right: 6px;
+    text-align: center;
+  }
+  body:not(.hud-minimal) .attribution { font-size: 9px; line-height: 12px; }
+}
+@media (min-width: 550px) and (max-height: 520px) {
+  body:not(.hud-minimal) .hud-topright {
+    top: auto;
+    bottom: 30px;
+    left: auto;
+    right: 94px;
+    align-items: flex-end;
+  }
+  body:not(.hud-minimal) .hud-tools { width: min(56vw, 360px); }
+  body:not(.hud-minimal) .telemetry-card {
+    left: 12px;
+    transform: none;
+  }
+  body:not(.hud-minimal) .hud-topleft {
+    transform: none;
+    bottom: auto;
+    top: 84px;
+    left: 12px;
+    max-width: 30vw;
+  }
+}
+
+/* Keep the tablet map clickable without intercepting the thumb controls. */
+@media (min-width: 681px) and (min-height: 521px) {
+  body:not(.hud-minimal) .hud:has(.touch-layer:not([hidden])) .hud-topright { right: 96px; }
+  .hud:has(.touch-layer:not([hidden])) .minimap-box { z-index: 16; }
+  body.hud-minimal .hud:has(.touch-layer:not([hidden])) .minimap-box { right: 96px; }
+  body:not(.hud-minimal) .hud:has(.touch-layer:not([hidden])) .minimap-box { left: 96px; }
+}
+@media (max-height: 520px) {
+  .hud:has(.touch-layer:not([hidden])) .minimap-box { display: none; }
 }

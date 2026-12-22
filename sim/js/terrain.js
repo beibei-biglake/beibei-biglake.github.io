@@ -1,3 +1,4 @@
+import { createMountainLight } from './mountain-light.js';
 import { snowHeightSampler } from './snow-contact.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildHighResTrailMeshes, buildSafetyNetting } from './trail-assets.js';
@@ -258,6 +259,7 @@ export function buildBeidahuSceneObjects(
   fallbackCyclesTex.colorSpace = THREE.SRGBColorSpace;
   fallbackCyclesTex.needsUpdate = true;
 
+  const mountainLight = createMountainLight();
   const terrainUniforms = {
     uCyclesLightmap: { value: initialCycles?.lightmapTex || fallbackCyclesTex },
     uAlbedoDetail: { value: initialCycles?.albedoTex || fallbackWhiteTex },
@@ -347,6 +349,7 @@ export function buildBeidahuSceneObjects(
           diffuseColor.rgb *= mix(vec3(1.0), cycCoolBounce * cycGain, cycBorderFade);
         }`
       );
+    mountainLight.patch(shader,'vTerrainWorldPos','terrain');
   };
   terrainMat.customProgramCacheKey = () => 'beidahu-cycles-terrain-v07';
 
@@ -595,8 +598,9 @@ export function buildBeidahuSceneObjects(
               float radialFade = smoothstep(14200.0, 17900.0, length(vRingWorldPos.xz));
               gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, radialFade * 0.92);`
             );
+          mountainLight.patch(shader,'vRingWorldPos','ring');
         };
-        mat.customProgramCacheKey = () => 'beidahu-distant-ring-v07';
+        mat.customProgramCacheKey = () => 'beidahu-distant-ring-v08';
         obj.material = mat;
         obj.castShadow = false;
         obj.receiveShadow = false;
@@ -636,7 +640,7 @@ export function buildBeidahuSceneObjects(
 
   // 2. 全部 6 条核心招牌道高精度压雪道面
   onProgress(68, '铺设 6 条招牌道 2.5m 高精度压雪道面...');
-  const piste = buildHighResTrailMeshes(scene, world);
+  const piste = buildHighResTrailMeshes(scene, world, mountainLight);
   world.snowHeight = snowHeightSampler(world, piste.children[0].geometry, () => chunkSpan/currentTerrainSegs);
 
   // 3. 全线橙红防护拦网 B-Net + 岔口开口 + V 型分流网 + D9 黑道警示门
@@ -1467,6 +1471,7 @@ export function buildBeidahuSceneObjects(
   scene.add(signpostGroup);
 
   return {
+    mountainLight,
     setTerrainQuality,
     getTerrainStats: () => ({
       segsPerChunk: currentTerrainSegs,
@@ -2074,54 +2079,98 @@ function create3DJunctionSignpost(junc, getHeight) {
   const sz = isSplitter ? junc.z + rz * sideSign * 22 + junc.dz * 24 : junc.z + rz * 17 - junc.dz * 12;
   const sy = getHeight(sx, sz);
 
+  // A single sRGB face with a raised rim. Keep the lettering the same size
+  // on short and long signs, taking unused rows off the bottom of the board.
   const c = document.createElement('canvas');
-  c.width = 640; c.height = 384;
+  const rowH=112, width=896;
+  const height=120+rowH*junc.branches.length;
+  c.width=width; c.height=height;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0c1f3a'; ctx.fillRect(0, 0, 640, 384);
-  ctx.strokeStyle = junc.isWarningGate ? '#facc15' : '#38bdf8';
-  ctx.lineWidth = 10; ctx.strokeRect(8, 8, 624, 368);
+  const rect=(x,y,w,h,color)=>{
+    ctx.fillStyle=color;
+    ctx.fillRect(x,y,w,h);
+  };
+  function text(label,x,y,limit,size,color,weight=700) {
+    ctx.fillStyle=color;
+    ctx.font=weight+' '+size+'px "Microsoft YaHei", system-ui, sans-serif';
+    ctx.fillText(label,x,y,limit);
+  }
+  ctx.textBaseline='middle';
+  rect(0,0,width,height,'#142237');
+  rect(4,4,width-8,height-8,'#bed1da');
+  rect(9,9,width-18,height-18,'#09233a');
+  rect(0,0,width,10,'#eaf6ff');
+  rect(16,16,118,80,'#ffcc4e');
+  ctx.textAlign='center';
+  text(junc.code,75,57,102,48,'#09233a',900);
+  ctx.textAlign='left';
+  text(junc.signHeader,159,58,710,38,'#ffffff');
 
-  ctx.fillStyle = '#1e3a5f'; ctx.fillRect(14, 14, 612, 68);
-  ctx.fillStyle = '#fde047'; ctx.font = 'bold 30px "Microsoft YaHei", system-ui, sans-serif';
-  ctx.fillText(`${junc.code} · ${junc.signHeader}`, 28, 58);
-
-  const levelColor = { easy: '#22c55e', intermediate: '#38bdf8', advanced: '#f43f5e', lift: '#a78bfa' };
-  const dirIcon = { straight: '⬇', right: '➡', left: '⬅' };
-
-  junc.branches.forEach((br, idx) => {
-    const y = 104 + idx * 88;
-    ctx.fillStyle = br.recommended ? 'rgba(56, 189, 248, 0.24)' : 'rgba(255, 255, 255, 0.08)';
-    ctx.fillRect(24, y, 592, 74);
-    ctx.fillStyle = levelColor[br.level] || '#38bdf8';
-    ctx.fillRect(24, y, 14, 74);
-    ctx.fillStyle = '#ffffff'; ctx.font = 'bold 31px "Microsoft YaHei", system-ui, sans-serif';
-    ctx.fillText(`${dirIcon[br.dir] || '⬇'} ${br.label}`, 52, y + 34);
-    ctx.fillStyle = '#cbd5e1'; ctx.font = '22px "Microsoft YaHei", system-ui, sans-serif';
-    ctx.fillText(br.dest, 54, y + 63);
+  const levelColor={easy:'#17b36d',intermediate:'#1685eb',advanced:'#e44958',lift:'#8456c7'};
+  junc.branches.forEach((br,i)=>{
+    const y=104+i*rowH;
+    rect(16,y,width-32,rowH-5,br.recommended ? '#125077' : '#123453');
+    const accent=levelColor[br.level] || levelColor.intermediate;
+    rect(16,y,11,rowH-5,accent);
+    ctx.save();
+    ctx.translate(82,y+53);
+    ctx.fillStyle=accent;
+    ctx.beginPath();
+    ctx.arc(0,0,39,0,2*Math.PI);
+    ctx.fill();
+    ctx.rotate(br.dir==='right' ? Math.PI/2 : br.dir==='left' ? -Math.PI/2 : 0);
+    ctx.strokeStyle='#fff';
+    ctx.lineCap=ctx.lineJoin='round';
+    ctx.lineWidth=8;
+    ctx.beginPath();
+    ctx.moveTo(0,21); ctx.lineTo(0,-21);
+    ctx.moveTo(-18,-3); ctx.lineTo(0,-21); ctx.lineTo(18,-3);
+    ctx.stroke();
+    ctx.restore();
+    text(br.label,148,y+33,711,43,'#ffffff',800);
+    text(br.dest,149,y+81,711,27,'#cce6f7',500);
   });
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.anisotropy = 4;
-
-  const postMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-  const pL = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 6.4, 6), postMat);
-  pL.position.set(-4.0, 3.2, -0.32);
-  const pR = pL.clone(); pR.position.x = 4.0;
-  group.add(pL, pR);
-
-  const board = new THREE.Mesh(new THREE.BoxGeometry(10.5, 6.2, 0.35), new THREE.MeshBasicMaterial({ map: tex }));
-  board.position.set(0, 6.2, 0.08);
-  board.castShadow = true;
-  pL.castShadow = true;
-  pR.castShadow = true;
+  const tex=new THREE.CanvasTexture(c);
+  tex.colorSpace=THREE.SRGBColorSpace;
+  tex.anisotropy=8;
+  const postMat=new THREE.MeshStandardMaterial({color:0x43576c,metalness:.22,roughness:.65});
+  for(const x of [-4,4]){
+    const ground=getHeight(sx+rx*x,sz+rz*x)-sy;
+    const h=Math.max(.5,6.9-ground);
+    const post=new THREE.Mesh(new THREE.CylinderGeometry(.185,.25,h,8),postMat);
+    post.position.set(x,6.4-h*.5,-.32);
+    post.castShadow=true;
+    group.add(post);
+  }
+  const boardH=height*10.5/width;
+  const geometry=new THREE.BoxGeometry(10.5,boardH,.46);
+  const {normal,uv}=geometry.attributes;
+  // Reuse the trim pixels on the sides and top instead of stretching text.
+  for(let i=0;i<uv.count;i++){
+    if (normal.getY(i)>.5) uv.setXY(i,.6,.992);
+    else if (Math.abs(normal.getZ(i))<.5) uv.setXY(i,.002,.35);
+  }
+  const board=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({map:tex,toneMapped:false}));
+  board.position.set(0,6.2,.08);
+  board.castShadow=true;
   group.add(board);
 
-  const beaconMat = new THREE.MeshBasicMaterial({
-    color: junc.isWarningGate ? 0xfacc15 : 0x38bdf8,
-    transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide,
+  const beaconMat=new THREE.MeshBasicMaterial({
+    color:0x69d5ff,transparent:true,opacity:.14,depthWrite:false,
   });
-  const beacon = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 1.3, 46, 8, 1, true), beaconMat);
-  beacon.position.set(0, 23, -1.4);
+  beaconMat.onBeforeCompile=shader=>{
+    shader.vertexShader='varying float signal;\n'+shader.vertexShader.replace(
+      '#include <project_vertex>',`
+        #include <project_vertex>
+        signal=smoothstep(20.,115.,-mvPosition.z)*smoothstep(.08,.26,uv.y)*(1.-smoothstep(.26,1.,uv.y));
+      `
+    );
+    shader.fragmentShader='varying float signal;\n'+shader.fragmentShader.replace(
+      '#include <opaque_fragment>','diffuseColor.a*=signal;\n#include <opaque_fragment>'
+    );
+  };
+  const beacon=new THREE.Mesh(new THREE.CylinderGeometry(.32,1.06,40,8,8,true),beaconMat);
+  beacon.position.set(0,20,-1.4);
   group.add(beacon);
 
   group.position.set(sx, sy - 0.4, sz);

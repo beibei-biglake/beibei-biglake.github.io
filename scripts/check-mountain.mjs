@@ -1,0 +1,142 @@
+// Run with node scripts/check-mountain.mjs. No browser or third-party packages.
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import * as T from '../sim/vendor/three.module.min.js';
+import { GLTFLoader } from '../sim/vendor/GLTFLoader.js';
+import { NpcSkiersSystem } from '../sim/js/npc-skiers.js';
+import { blendNpcPose } from '../sim/js/npc-poses.js';
+import { bakeFloodlights } from '../sim/js/mountain-light.js';
+
+const near = (a,b,tol=1e-5)=>assert.ok(Math.abs(a-b)<tol,a+' != '+b);
+const pole={poolX:15,poolZ:-9,poolRadius:22,yaw:.76};
+const map=bakeFloodlights([pole]);
+assert.equal(map.tex.format,T.RedFormat);
+assert.ok(map.sample(15,-9)>.98);
+assert.equal(map.sample(-900,1),0);
+assert.equal(bakeFloodlights([]).sample(0,0),0);
+const double=bakeFloodlights([pole,pole]);
+for (let x=15;x<80;x+=.25) {
+  const value=map.sample(x,-9);
+  assert.ok(value>=0 && value<=1 && value<=double.sample(x,-9)+1e-6);
+  assert.ok(value>=map.sample(x+.25,-9)-.001);
+  near(value,map.sample(30-x,-9));
+}
+const weights=new Float32Array(5);
+for(const lean of [-1,-.21,0,.48,1]) for(const tuck of [0,.5,1]) for(const air of [0,.22,1,1.2]){
+  blendNpcPose(weights,lean,tuck,air);
+  assert.ok(weights.every(w=>w>=0 && w<=1));
+  near(weights.reduce((a,b)=>a+b),1);
+}
+
+const loader=new GLTFLoader();
+const asset=name=>readFile(new URL('../sim/models/'+name,import.meta.url));
+async function model(name){
+  const b=await asset(name+'.glb');
+  const glb=await loader.parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.length),'');
+  glb.scene.updateMatrixWorld(true);
+  return glb.scene;
+}
+async function parts(name){
+  const scene=await model(name), result=[];
+  scene.traverse(o=>{
+    if(o.isMesh) result.push({geometry:o.geometry.clone().applyMatrix4(o.matrixWorld),material:o.material});
+  });
+  return result;
+}
+const slots={
+  riderSki:await model('rider-ski'),
+  riderSnowboard:await model('rider-snowboard'),
+  npcSkiParts:await parts('npc-ski'),
+  npcSnowboardParts:await parts('npc-snowboard'),
+  rigSpec:JSON.parse(await asset('rig-spec.json')),
+};
+function poseSource(){
+  const values=[];
+  for(const scene of [slots.riderSki,slots.riderSnowboard]){
+    scene.updateMatrixWorld(true);
+    scene.traverse(o=>{if(o.isBone) values.push(...o.matrixWorld.elements)});
+  }
+  return values;
+}
+const rest=poseSource();
+// A raised and sloped surface exposes use of the old, buried heightfield.
+const hill=(x,z)=>10+.06*x-.21*z;
+const trail={
+  id:'d14-qingyun',isFeatured:true,halfWidth:20,
+  points:Array.from({length:241},(_,i)=>[0,hill(0,5*i),5*i]),
+};
+const world={
+  trails:[trail],getHeight:hill,snowHeight:(x,z)=>hill(x,z)+.38,
+  getNormal:(x,z,out)=>out.set(-.06,1,.21).normalize(),
+};
+const player={currentTrail:trail,pos:new T.Vector3(0,hill(0,250),250)};
+const system=new NpcSkiersSystem(new T.Scene(),world,slots);
+assert.deepEqual(rest,poseSource());
+assert.equal(system.agents.length,40);
+assert.equal(system.instancedBatches.length,2);
+for (const batch of system.instancedBatches) {
+  assert.equal(batch.meshes.length,2);
+  assert.ok(batch.animated);
+  for (const mesh of batch.meshes) {
+    const {position,normal}=mesh.geometry.morphAttributes;
+    assert.equal(position.length,5);
+    for(const attr of [...position,...normal]) assert.ok(attr.array.every(Number.isFinite));
+    assert.notDeepEqual(position[1].array,position[2].array);
+    assert.notDeepEqual(position[0].array,position[3].array);
+    assert.notDeepEqual(position[0].array,position[4].array);
+    assert.ok(mesh.morphTexture.image.data.every(Number.isFinite));
+  }
+}
+system.seedAroundPlayer(player);
+let wakes=0, airborne=0;
+const m=new T.Matrix4(), v=new T.Vector3();
+for (let frame=0;frame<240;frame++){
+  player.pos.z+=.25;
+  system.update(1/60,player);
+  const local=system.agents.filter(a=>a.detail);
+  assert.equal(system.wake.shadows.count,local.length);
+  if(system.wake.points.visible) wakes++;
+  for(const a of local){
+    const c=a.contact;
+    near(c.center.y,world.snowHeight(a.wx,a.wz));
+    near(c.forward.dot(c.normal),0);
+    near(c.ground.length(),1);
+    if(a.hop>0) airborne++;
+  }
+  for (const batch of system.instancedBatches){
+    const mesh=batch.meshes[0];
+    assert.ok(mesh.instanceMatrix.array.every(Number.isFinite));
+    assert.ok(mesh.morphTexture.image.data.every(Number.isFinite));
+    // Grounded boards should rest on one edge, including in the middle of a turn.
+    const base=mesh.geometry.attributes.position;
+    const poses=mesh.geometry.morphAttributes.position;
+    for(const a of batch.list){
+      if(!a.detail || a.hop>0) continue;
+      mesh.getMatrixAt(a.batchSlot,m);
+      mesh.getMorphAt(a.batchSlot,{morphTargetInfluences:weights});
+      let min=Infinity;
+      for(let i=0;i<base.count;i++){
+        if(base.getY(i)>.001) continue;
+        v.set(0,0,0);
+        for(let j=0;j<5;j++){
+          v.x+=poses[j].getX(i)*weights[j];
+          v.y+=poses[j].getY(i)*weights[j];
+          v.z+=poses[j].getZ(i)*weights[j];
+        }
+        v.applyMatrix4(m);
+        min=Math.min(min,v.y-world.snowHeight(v.x,v.z));
+      }
+      near(min,0,.032);
+    }
+  }
+}
+assert.ok(wakes>100 && airborne>0);
+assert.deepEqual(rest,poseSource());
+system.setEnabled(false);
+assert.equal(system.wake.points.visible,false);
+assert.equal(system.wake.shadows.count,0);
+assert.ok(system.wake.life.every(t=>!t));
+const fallback=new NpcSkiersSystem(new T.Scene(),world);
+fallback.seedAroundPlayer(player);
+assert.ok(fallback.agents.every(a=>a.root.position.toArray().every(Number.isFinite)));
+console.log('Mountain OK: light falloff, 40 riders, 4 batches, 5 poses, board contact, jumps and reset.');
