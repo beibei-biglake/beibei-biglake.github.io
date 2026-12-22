@@ -1,3 +1,4 @@
+import { loadGranite } from './crag-material.js';
 import { loadTurnMap } from './snow-surface.js';
 import { loadForestTextures } from './forest-crowns.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -144,8 +145,9 @@ function prepareDistantMountainsScene(root) {
   return root;
 }
 
-export async function loadOptionalModelSlots(basePath = './models') {
+export async function loadOptionalModelSlots(basePath = './models', surveyedRange = false) {
   const textures=loadForestTextures();
+  const granite=loadGranite();
   const turns=loadTurnMap(basePath);
   let manifest = {};
   let rigSpec = null;
@@ -168,6 +170,7 @@ export async function loadOptionalModelSlots(basePath = './models') {
     'birch1',
     'birch2',
     'deciduous1',
+    'ledges',
     'liftTower',
     'liftCabin',
     'liftStation',
@@ -178,7 +181,7 @@ export async function loadOptionalModelSlots(basePath = './models') {
     'landmarkChalet',
     'landmarkLodge',
     'landmarkQingyunStone',
-    'distantMountains',
+    ...(surveyedRange ? [] : ['distantMountains']),
     'npcSnowboard',
     'npcSki',
     'landmarkNanlouMonument',
@@ -190,7 +193,7 @@ export async function loadOptionalModelSlots(basePath = './models') {
   const loadedNames = keys.filter((k) => Boolean(raw[k])).map((k) => manifest[k]);
 
   return {
-    loadedNames, forestTextures:await textures, turnMap:await turns,
+    loadedNames, ledges:raw.ledges, granite:await granite, forestTextures:await textures, turnMap:await turns,
     rigSpec,
     riderSnowboard: raw.riderSnowboard ? prepareRiggedRiderScene(raw.riderSnowboard, 1.72) : null,
     riderSki: raw.riderSki ? prepareRiggedRiderScene(raw.riderSki, 1.72) : null,

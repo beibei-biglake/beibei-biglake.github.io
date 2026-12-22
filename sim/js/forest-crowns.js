@@ -15,38 +15,43 @@ export async function loadForestTextures() {
 export const speciesTable=[0,0,0,1,1,2,2,3,3,4];
 
 export function distantForest(world,trees,atlas,light,ranges) {
-  const random=forestRandom(10975);
-  const anchor=[],shape=[],slope=[];
-  const grad=new THREE.Vector3();
-  function add(x,y,z,type,scale,height,angle,isStand) {
-    anchor.push(x,y,z,type);
+  const random=forestRandom(10975),variation=forestRandom(9026);
+  const half=world.manifest.worldSizeM/2,margin=20,step=14.45;
+  const maxTrees=trees.length+Math.ceil((2*half-2*margin)/step)**2;
+  const anchor=new Float32Array(maxTrees*4),shape=new Float32Array(maxTrees*4);
+  const slope=new Float32Array(maxTrees*2);
+  let count=0;
+  const surface=world.renderHeight||world.getHeight;
+  function add(x,y,z,type,scale,height,angle,isStand){
+    const i=count*4;
+    anchor[i]=x;anchor[i+1]=y;anchor[i+2]=z;anchor[i+3]=type;
     if(isStand){
-      world.getNormal(x,z,grad);
-      slope.push(-grad.x/grad.y,-grad.z/grad.y);
-    }else slope.push(0,0);
-    shape.push(Math.cos(angle)*scale,Math.sin(angle)*scale,height,random(.82,1.10));
+      slope[count*2]=(surface(x+4,z)-surface(x-4,z))*.125;
+      slope[count*2+1]=(surface(x,z+4)-surface(x,z-4))*.125;
+    }
+    shape[i]=Math.cos(angle)*scale;shape[i+1]=Math.sin(angle)*scale;
+    shape[i+2]=height;shape[i+3]=variation(.78,1.11);
+    count++;
   }
-  for (const t of trees) add(t.x,t.y,t.z,t.species,t.width,t.height,t.angle,false);
+  for(const t of trees)add(t.x,surface(t.x,t.z)-.12,t.z,t.species,t.width,t.height,t.angle,false);
 
-  // Secondary stands add depth beyond the navigable, collision-tested trees.
-  // Grow only outside the groomed corridors. Vary spacing on two scales and
-  // leave natural clearings along the ridge. Never spawn a collider here.
-  const half=world.manifest.worldSizeM/2-20;
-  const step=17, stride=world.splatSize-1, data=world.splatData;
-  const texel=stride/world.manifest.worldSizeM;
-  const sample=(x,z)=>4*(Math.round((x+half+20)*texel)+world.splatSize*Math.round((z+half+20)*texel));
-  for(let row=-half;row<half;row+=step) {
-    for(let col=-half;col<half;col+=step){
-      const x=col+random(-7,7),z=row+random(-7,7);
-      const k=sample(x,z);
-      if(data[k]>5 || data[k+3]>199 || data[k+2]>118) continue;
-      const chance=.57+.26*Math.sin(.013*x+.007*z)*Math.sin(.022*z)+.27*Math.sin(.056*x-.021*z);
-      if(random()>chance)continue;
-      const y=world.getHeight(x,z);
-      if(y<517 || y>1330+random(-70,41))continue;
-      const sc=random(.52,1.02);
-      const type=5+Math.floor(random(0,3));
-      add(x,y-.2,z,type,sc,sc*random(.84,1.17),random(0,Math.PI*2),true);
+  // The terrain bake and the secondary stands share the same tree cover
+  // and spruce concentration. Keep the shade of a clearing as it recedes.
+  const woods=world.woods, stride=woods?.channels||4;
+  const grid=woods?.width||world.splatSize;
+  const texel=(grid-1)/(2*half);
+  for(let row=-half+margin;row<half-margin;row+=step){
+    for(let col=-half+margin;col<half-margin;col+=step){
+      const x=col+random(-6,6),z=row+random(-6,6);
+      const k=stride*(Math.round((x+half)*texel)+grid*Math.round((z+half)*texel));
+      const density=woods ? woods.data[k]/255 : world.splatData[k+3]>180?0:.61;
+      const opening=Math.sin((x+z)*.017)*Math.cos(x*.028-z*.011);
+      if(random()>density*(.894+.189*opening))continue;
+      const y=surface(x,z);
+      const conifer=woods ? woods.data[k+2]/255 : .51;
+      const type=random()<.32 ? 7 : random()<conifer ? 6 : 5;
+      const size=random(.641,1.044)*(1-.179*THREE.MathUtils.smoothstep(y,1180,1440));
+      add(x,y-.39,z,type,size,size*random(.85,1.24),random(0,Math.PI*2),true);
     }
   }
 
@@ -55,13 +60,13 @@ export function distantForest(world,trees,atlas,light,ranges) {
   for(const face of [0,1]) corners.push(-.5,0,face, .5,0,face, -.5,1,face, .5,1,face);
   geo.setAttribute('position',new THREE.Float32BufferAttribute(corners,3));
   geo.setIndex([0,1,2,2,1,3,4,5,6,6,5,7]);
-  geo.setAttribute('anchor',new THREE.InstancedBufferAttribute(new Float32Array(anchor),4));
-  geo.setAttribute('shape',new THREE.InstancedBufferAttribute(new Float32Array(shape),4));
-  geo.setAttribute('slope',new THREE.InstancedBufferAttribute(new Float32Array(slope),2));
-  geo.instanceCount=anchor.length/4;
+  geo.setAttribute('anchor',new THREE.InstancedBufferAttribute(anchor.subarray(0,count*4),4));
+  geo.setAttribute('shape',new THREE.InstancedBufferAttribute(shape.subarray(0,count*4),4));
+  geo.setAttribute('slope',new THREE.InstancedBufferAttribute(slope.subarray(0,count*2),2));
+  geo.instanceCount=count;
   const mat=new THREE.ShaderMaterial({
     uniforms:{
-      uCrowns:{value:atlas}, uRanges:ranges,
+      uCrowns:{value:atlas}, uRanges:ranges, uHorizon:light.uHorizon,
       uDawn:light.uDawn, uNight:light.uNight, uSunVector:light.uSunVector,
     },
     side:THREE.DoubleSide, toneMapped:false, transparent:true, depthWrite:true, forceSinglePass:true,
@@ -70,6 +75,9 @@ export function distantForest(world,trees,atlas,light,ranges) {
       attribute vec2 slope;
       uniform vec4 uRanges;
       uniform vec3 uSunVector;
+      uniform sampler2D uHorizon;
+      uniform float uDawn;
+      varying vec2 vLight;
       varying vec2 vTex;
       varying vec4 vFog;
       varying vec3 vCover;
@@ -79,7 +87,8 @@ export function distantForest(world,trees,atlas,light,ranges) {
         vec3 delta=cameraPosition-anchor.xyz;
         float d=length(delta);
         float enter=stand?smoothstep(98.,218.,d):smoothstep(uRanges.z,uRanges.w,d);
-        float leave=1.-smoothstep(1100.,2360.,d);
+        float sightRange=uRanges.x>40.?1.:uRanges.x>30.?.86:uRanges.x>20.?.66:.48;
+        float leave=1.-smoothstep(2660.,5480.,d/sightRange);
         if(enter*leave<.001){
           gl_Position=vec4(0.,0.,2.,1.);
           return;
@@ -94,7 +103,7 @@ export function distantForest(world,trees,atlas,light,ranges) {
         }
         vec3 p=anchor.xyz;
         p.xz+=position.x*(stand ? 28. : 14.)*plane;
-        p.y+=dot(p.xz-anchor.xz,slope);
+        p.y+=dot(p.xz-anchor.xz,clamp(slope,vec2(-.79),vec2(.79)));
         float high=position.y*22.-2.;
         p.y+=high*shape.z;
         p.xz+=sin(anchor.zx*vec2(.618,.317)+anchor.xz*.24)*pow(max(high,0.)/17.,2.)*1.12;
@@ -102,13 +111,17 @@ export function distantForest(world,trees,atlas,light,ranges) {
         vCover=vec3(enter*leave,type,smoothstep(.11,.43,face));
         vec3 sight=delta/max(d,.01);
         float sun=dot(uSunVector,sight);
-        // Favour the milky distant valley colour over the dark needle colour.
+        vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
+        vec3 shade=textureLod(uHorizon,vec2(anchor.x,-anchor.z)/8192.+.5,1.).rgb;
+        vLight.x=mix(shade.r,shade.g,uDawn)*max(0.,dot(n,uSunVector));
+        vLight.y=smoothstep(668.,1252.,anchor.y+162.*slope.y+48.*sin(anchor.x*.021));
         vFog=vec4(smoothstep(280.,3300.,d),shape.w*(.86+.13*sun),
           1.-smoothstep(650.,1250.,anchor.y),smoothstep(215.,660.,d));
         gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
       uniform sampler2D uCrowns;
+      varying vec2 vLight;
       uniform float uDawn,uNight;
       varying vec2 vTex;
       varying vec4 vFog;
@@ -117,18 +130,26 @@ export function distantForest(world,trees,atlas,light,ranges) {
         float screen=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
         vec4 c=texture2D(uCrowns,vTex);
         float cutoff=vCover.y<2.5 || vCover.y>4.5 ? .065:.17;
-        float cover=smoothstep(cutoff,cutoff+.51,c.a)*vCover.z;
+        float cover=smoothstep(cutoff,cutoff+.41,c.a)*vCover.z;
+        if(vCover.y>4.5)cover=smoothstep(.032,.47,c.a)*vCover.z;
         if(vCover.y>4.5)cover*=vCover.x;
         else if(screen>vCover.x)discard;
         if(cover<.052)discard;
         vec3 foliage=clamp(c.rgb/max(.18,c.a),vec3(.084),vec3(.98))*vFog.y;
-        vec3 sun=mix(vec3(.94,.98,1.04),vec3(1.04,.86,.92),uDawn);
-        vec3 air=mix(vec3(.62,.74,.84),vec3(.88,.73,.73),uDawn);
-        air=mix(air,vec3(.145,.225,.356),uNight);
-        vec3 ink=mix(sun,vec3(.17,.24,.39),uNight);
-        foliage=mix(foliage,vec3(.245,.306,.363),vFog.w*.59);
-        vec3 result=mix(ink*foliage,air,.08+.045*vFog.z+.29*vFog.x);
-        gl_FragColor=vec4(result,cover*(1.-.22*vFog.w));
+        float pine=step(5.5,vCover.y)*(1.-step(6.5,vCover.y));
+        float whorl=fract(vTex.y*2.);
+        vec3 twig=mix(vec3(.435,.348,.319),vec3(.129,.239,.219),pine);
+        vec3 cold=mix(twig,vec3(.752,.815,.873),vLight.y*(1.-pine*.31));
+        float solar=pow(max(.0,vLight.x),.72);
+        vec3 light=mix(vec3(.602,.728,.877),vec3(.926,.758,.759),uDawn);
+        vec3 lit=(light*.827+solar*mix(vec3(.986,.782,.517),vec3(1.,.574,.28),uDawn));
+        vec3 ink=mix(lit,vec3(.153,.227,.363),uNight);
+        float shine=(.63+.67*smoothstep(.11,.75,whorl))*vFog.y;
+        foliage=mix(foliage,cold*shine,vFog.w*.64);
+        vec3 air=mix(vec3(.612,.746,.877),vec3(.952,.711,.662),uDawn);
+        air=mix(air,vec3(.117,.202,.337),uNight);
+        vec3 result=mix(ink*foliage,air,.046+.089*vFog.z+.263*vFog.x);
+        gl_FragColor=vec4(result,cover*(1.-.078*vFog.x));
       }`,
   });
   const mesh=new THREE.Mesh(geo,mat);

@@ -65,10 +65,14 @@ function forestTexture() {
   return tex;
 }
 
-export function createMountainLight() {
+export function createMountainLight(horizonImage) {
+  const horizon=horizonImage ? new THREE.Texture(horizonImage):
+    new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);
+  horizon.needsUpdate=true;
   const uniforms = {
     uPisteLighting:{value:null},
     uLightFrame:{value:new THREE.Vector4()},
+    uHorizon:{value:horizon},
     uWoods:{value:forestTexture()},
     uNight:{value:0}, uDawn:{value:0},
     uSunVector:{value:new THREE.Vector3(.86,.3,-.38).normalize()},
@@ -86,43 +90,66 @@ export function createMountainLight() {
     },
     patch(shader,pos,zone) {
       Object.assign(shader.uniforms,uniforms);
-      const terrain = zone !== 'piste', lit = zone !== 'ring';
+      const lit = zone !== 'ring';
       shader.fragmentShader = `
-        uniform sampler2D uPisteLighting, uWoods;
+        uniform sampler2D uPisteLighting, uWoods, uHorizon;
         uniform vec4 uLightFrame;
         uniform float uNight, uDawn;
         uniform vec3 uSunVector;
       ` + shader.fragmentShader;
-      if (terrain) {
-        shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
-          float rangeM = length(cameraPosition-${pos});
-          float farM = smoothstep(350.,2700.,rangeM);
-          // Avoid tinting the overhead map or painting over its marked trails.
-          farM *= 1.-smoothstep(1800.,3700.,cameraPosition.y);
-          if (farM>.001) {
-            vec2 q = ${pos}.xz;
-            float bands = texture2D(uWoods,q/78000.).r;
-            float groves = texture2D(uWoods,q/12600.).r;
-            float canopy = texture2D(uWoods,q/2450.).r;
-            float woods = .43*bands+.32*groves+.25*canopy;
-            float ice = smoothstep(870.,1270.,${pos}.y+(woods-.5)*330.);
-            vec3 forest = mix(vec3(.145,.225,.33),vec3(.55,.64,.75),smoothstep(.22,.77,woods));
-            vec3 frost = mix(forest,vec3(.91,.955,1.),ice*.84);
-            diffuseColor.rgb *= mix(vec3(1.),frost,farM);
-          }
-          #include <roughnessmap_fragment>
-        `);
-        shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `
-          #include <fog_fragment>
-          // A valley inversion fades out on the ridgeline. Use output-space
-          // colours like the Three.js fog chunk immediately above.
-          float low = 1.-smoothstep(490.,990.,${pos}.y);
-          float mist = (.105+.19*low+.085*uDawn)*farM*(1.-smoothstep(9000.,15000.,rangeM));
-          vec3 air = mix(vec3(.68,.814,.935),vec3(1.,.79,.72),uDawn);
-          air = mix(air,vec3(.19,.30,.49),uNight);
-          gl_FragColor.rgb = mix(gl_FragColor.rgb,air,mist);
-        `);
-      }
+      // Cover, tree shadows and the aerial perspective use the same world
+      // coordinates for the piste mesh, the landscape and the horizon.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <roughnessmap_fragment>', `
+        vec3 site=${pos};
+        float rangeM=length(cameraPosition-site);
+        float farM=smoothstep(110.,1670.,rangeM);
+        float overview=1.-smoothstep(2100.,4200.,cameraPosition.y);
+        float edge=max(abs(site.x),abs(site.z));
+        vec3 skyVis=texture2D(uHorizon,vec2(site.x,-site.z)/8192.+.5).rgb;
+        float occluded=(1.-mix(skyVis.r,skyVis.g,uDawn))*(1.-uNight);
+        occluded*=smoothstep(0.,75.,4096.-edge)*(.42+.58*farM)*overview;
+        float enclosed=(1.-skyVis.b)*smoothstep(0.,230.,4096.-edge);
+        #ifdef RANGE_PROFILE
+          vec3 rangeTexel=texture2D(uRange,vec2(site.x,-site.z)/36360.+.5).rgb;
+          float blocking=1.-mix(diffuseColor.r,diffuseColor.g,uDawn);
+          occluded=blocking*smoothstep(4096.,4220.,edge)*(1.-uNight)*overview;
+        #endif
+        if(edge>3670.){
+          float farForest=smoothstep(3670.,4130.,edge);
+          vec2 q=site.xz;
+          float band=texture2D(uWoods,q/63000.).r;
+          float grove=texture2D(uWoods,q/17100.).r;
+          float canopy=texture2D(uWoods,q/2160.).r;
+          float patches=.38*band+.29*grove+.33*canopy;
+          #ifdef RANGE_PROFILE
+            patches=mix(patches,rangeTexel.b,.56*smoothstep(4096.,4670.,edge));
+          #endif
+          float rime=smoothstep(846.,1320.,site.y+(patches-.5)*318.);
+          vec3 trees=mix(vec3(.063,.087,.093),vec3(.248,.233,.214),smoothstep(.17,.82,patches));
+          vec3 distant=mix(trees,vec3(.63,.707,.757),rime*(.55+.37*patches));
+          diffuseColor.rgb=mix(diffuseColor.rgb,distant,farForest);
+        }
+        #include <roughnessmap_fragment>
+      `);
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        // Ray visibility is independent of local grade. Tint the shaded
+        // slopes toward sky blue while keeping local snow texture readable.
+        vec3 shade=mix(vec3(.47,.606,.801),vec3(.456,.558,.824),uDawn);
+        outgoingLight*=mix(vec3(1.),shade,occluded);
+        outgoingLight*=1.-enclosed*(.09+.194*farM);
+        #include <opaque_fragment>
+      `);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <fog_fragment>', `
+        #include <fog_fragment>
+        // Low valleys fill with cool air. Keep the top of a ridge more
+        // legible than its base, even when two ranges overlap on screen.
+        float floorMist=1.-smoothstep(480.,1030.,site.y);
+        float coverM=(.092+.185*floorMist+.065*uDawn)*farM;
+        coverM*=overview*(1.-smoothstep(7100.,14300.,rangeM));
+        vec3 air=mix(vec3(.58,.727,.867),vec3(.952,.711,.662),uDawn);
+        air=mix(air,vec3(.117,.202,.337),uNight);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,air,coverM);
+      `);
       if (lit) {
         shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
           if (uNight>.5) {

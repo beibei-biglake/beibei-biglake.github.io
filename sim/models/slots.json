@@ -6,6 +6,7 @@
   "birch1": null,
   "birch2": null,
   "deciduous1": null,
+  "ledges": "granite-ledges.glb",
   "liftTower": "lift-tower.glb",
   "liftCabin": "lift-cabin.glb",
   "liftStation": "lift-station.glb",

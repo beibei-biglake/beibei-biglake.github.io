@@ -313,7 +313,7 @@ async function init() {
   setProgress(50, `加载 Blender 精模、18km 外围群山环与 ${initQ.texRes.toUpperCase()} Cycles 光追贴图…`);
   const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 4);
   const [modelSlots, initialCyclesTex] = await Promise.all([
-    loadOptionalModelSlots('./models'),
+    loadOptionalModelSlots('./models', !!(world.range && world.rangeNormal)),
     loadCyclesTerrainTextures('../data/sim/beidahu', initQ.texRes, maxAniso),
   ]);
   sceneAnim = buildBeidahuSceneObjects(scene, world, setProgress, modelSlots, {

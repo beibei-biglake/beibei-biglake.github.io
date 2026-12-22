@@ -41,13 +41,15 @@ export function snowHeightSampler(world, geometry, gridStep) {
 }
 
 export function terrainHeight(world,x,z,step,half=world.manifest.worldSizeM/2){
+  const sample=world.renderHeight||world.getHeight;
   const x0 = Math.floor((x + half) / step) * step - half;
   const z0 = Math.floor((z + half) / step) * step - half;
   const u = (x - x0) / step, w = (z - z0) / step;
-  const bY = world.getHeight(x0 + step, z0), cY = world.getHeight(x0, z0 + step);
-  return u + w <= 1
-    ? world.getHeight(x0, z0) * (1-u-w) + bY*u + cY*w
-    : world.getHeight(x0+step, z0+step) * (u+w-1) + bY*(1-w) + cY*(1-u);
+  const bY = sample(x0 + step, z0), cY = sample(x0, z0 + step);
+  const original=u + w <= 1
+    ? sample(x0, z0) * (1-u-w) + bY*u + cY*w
+    : sample(x0+step, z0+step) * (u+w-1) + bY*(1-w) + cY*(1-u);
+  return step===8 && world.banks ? world.banks.altitude(x,z,original) : original;
 }
 
 const up = new THREE.Vector3(0, 1, 0);

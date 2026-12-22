@@ -13,6 +13,8 @@ export function readWorld() {
     liftsData:JSON.parse(read('lifts.json')),
     treeBuf:trees.buffer.slice(trees.byteOffset,trees.byteOffset+trees.byteLength),
     hmPixels:decodePng(read('heightmap.png')),
+    relief:decodePng(read('relief.png')),
+    woods:decodePng(read('woods.png')),
     normPixels:decodePng(read('normalmap.png')),
     splatPixels:decodePng(read('splatmap.png')),
   });

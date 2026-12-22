@@ -1,3 +1,4 @@
+import { terrainHeight } from './snow-contact.js';
 import { createForestFloor, fitTreeBase } from './forest-floor.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { growTree, TREE_SPECIES, forestRandom } from './rime-trees.js';
@@ -26,6 +27,11 @@ export function collectTrees(world) {
     const k=i*5;
     plant(world.trees[k],world.trees[k+1],world.trees[k+2],world.trees[k+3],world.trees[k+4],true);
   }
+  function footing(x,z){
+    const h=(x,z)=>terrainHeight(world,x,z,8);
+    const grade=Math.hypot(h(x+3,z)-h(x-3,z),h(x,z+3)-h(x,z-3))/6;
+    return grade<.855 && world.getNormal(x,z).y>.759;
+  }
   const random=forestRandom(20261221);
   const landmarks=world.manifest.landmarks || [];
   const base=landmarks.find(p=>p.id==='olympic-lodge');
@@ -43,11 +49,23 @@ export function collectTrees(world) {
         for(const sign of [-1,1])for(let r=0;r<rows;r++){
           const side=sign*(tr.halfWidth+7.2+8.2*r+random(0,5.8));
           const distance=offset+random(-.39,.39)*step;
-          const x=a[0]+dx*distance-dz*side, z=a[2]+dz*distance+dx*side;
+          let x=a[0]+dx*distance-dz*side, z=a[2]+dz*distance+dx*side;
           if (world.getSurfaceInfo(x,z).piste>.04)continue;
           if (world.junctions.some(j=>(x-j.x)**2+(z-j.z)**2<784))continue;
           const scale=random(0,.28)+(r===0 ? .88 : .96),angle=random(0,Math.PI*2);
           if(base && (x-base.x-36)**2+(z-base.z+28)**2<23**2)continue;
+          // Seed decorative rows on the bench above a cut, never halfway
+          // up its vertical face. Do not touch the recorded collider layer.
+          if(!footing(x,z)){
+            let moved=false;
+            for(const shift of [9,16,26,35]){
+              const bx=x-Math.sign(side)*dz*shift,bz=z+Math.sign(side)*dx*shift;
+              if(!footing(bx,bz) || world.getSurfaceInfo(bx,bz).corridor>.68)continue;
+              if(base && (bx-base.x-36)**2+(bz-base.z+28)**2<23**2)continue;
+              x=bx;z=bz;moved=true;break;
+            }
+            if(!moved)continue;
+          }
           plant(x,world.getHeight(x,z),z,scale,angle,false);
         }
       }

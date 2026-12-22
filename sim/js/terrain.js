@@ -1,3 +1,7 @@
+import { surveyBanks, refineBankMesh } from './rock-banks.js';
+import { createOutcrops } from './outcrops.js';
+import { patchCliff } from './crag-material.js';
+import { addFoothills } from './foothills.js';
 import { createLiftSystem } from './lift-system.js';
 import { plazaLight } from './resort-light.js';
 import { addTerminal, cabinPaint } from './lift-terminal.js';
@@ -38,7 +42,7 @@ function getImagePixels(img) {
 
 export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
   onProgress(10, '读取全山 2049 高精地形、6 条招牌道与 70 条全山拓扑...');
-  const [manifest, trailsData, liftsData, treeBuf, hmImg, normImg, splatImg] = await Promise.all([
+  const [manifest, trailsData, liftsData, treeBuf, hmImg, normImg, splatImg, reliefImg, woodsImg, horizonImg, rangeImg, rangeNormal] = await Promise.all([
     fetch(`${baseUrl}/manifest.json`).then((r) => r.json()),
     fetch(`${baseUrl}/trails.json`).then((r) => r.json()),
     fetch(`${baseUrl}/lifts.json`).then((r) => r.json()),
@@ -46,6 +50,11 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
     loadImage(`${baseUrl}/heightmap.png`),
     loadImage(`${baseUrl}/normalmap.png`),
     loadImage(`${baseUrl}/splatmap.png`),
+    loadImage(`${baseUrl}/relief.png`).catch(()=>null),
+    loadImage(`${baseUrl}/woods.png`).catch(()=>null),
+    loadImage(`${baseUrl}/horizon.webp`).catch(()=>null),
+    loadImage(`${baseUrl}/range.png`).catch(()=>null),
+    loadImage(`${baseUrl}/range-normal.webp`).catch(()=>null),
   ]);
 
   onProgress(42, '解码 2049×2049 RG16 真实高程场与烘焙山脊 AO...');
@@ -53,12 +62,15 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
   const normPixels = getImagePixels(normImg);
   const splatPixels = getImagePixels(splatImg);
 
-  const world = assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,normPixels,splatPixels});
-  return Object.assign(world,{baseUrl,normImg,splatImg});
+  const woods = woodsImg && getImagePixels(woodsImg);
+  const relief = reliefImg && getImagePixels(reliefImg);
+  const world = assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,normPixels,splatPixels,relief,woods});
+  const range=rangeImg?.width===2048 && rangeImg?.height===168 ? getImagePixels(rangeImg):null;
+  return Object.assign(world,{baseUrl,normImg,splatImg,horizonImg,range,rangeNormal});
 }
 
 // Keep the world sampling code common to the game and the offline route checks.
-export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,normPixels,splatPixels}) {
+export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,normPixels,splatPixels,relief,woods}) {
   const hmSize = manifest.heightmapSize;
   const normSize = normPixels.width;
   const splatSize = manifest.splatmapSize;
@@ -74,7 +86,7 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     heights[i] = minElev + (u16 / 65535) * elevRange;
   }
 
-  function getHeight(x, z) {
+  function sample(grid, x, z) {
     const u = ((x + halfWorld) / worldSize) * (hmSize - 1);
     const v = ((z + halfWorld) / worldSize) * (hmSize - 1);
     const ix = Math.max(0, Math.min(hmSize - 2, Math.floor(u)));
@@ -83,10 +95,29 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     const fz = Math.max(0, Math.min(1, v - iz));
     const i00 = iz * hmSize + ix;
     return (
-      (heights[i00] + (heights[i00 + 1] - heights[i00]) * fx) * (1 - fz) +
-      (heights[i00 + hmSize] + (heights[i00 + hmSize + 1] - heights[i00 + hmSize]) * fx) * fz
+      (grid[i00] + (grid[i00 + 1] - grid[i00]) * fx) * (1 - fz) +
+      (grid[i00 + hmSize] + (grid[i00 + hmSize + 1] - grid[i00 + hmSize]) * fx) * fz
     );
   }
+
+  // The erosion map covers every other sample, matching the highest mesh
+  // tier. Expand it once so all four tiers use the same continuous surface.
+  let renderHeights=heights;
+  if(relief && relief.width*2-1===hmSize && relief.width===relief.height){
+    const n=relief.width, stride=relief.channels||4;
+    const field=relief.data;
+    renderHeights=heights.slice();
+    for(let j=0;j<hmSize;j++){
+      const row=(j>>1)*n, next=row+(j&1)*n;
+      for(let i=0;i<hmSize;i++){
+        const a=i>>1,b=a+(i&1);
+        const r=field[(row+a)*stride]+field[(row+b)*stride]+field[(next+a)*stride]+field[(next+b)*stride];
+        renderHeights[j*hmSize+i]+=(r-512)/32;
+      }
+    }
+  }
+  const getHeight=(x,z)=>sample(heights,x,z);
+  const renderHeight=(x,z)=>sample(renderHeights,x,z);
 
   function getNormal(x, z, out = new THREE.Vector3()) {
     const eps = 2.5;
@@ -166,7 +197,7 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     lifts: liftsData.lifts,
     trees,
     treeCount,
-    heights,
+    heights, renderHeights, renderHeight, woods,
     hmSize,
     normSize,
     normData: normPixels.data,
@@ -184,14 +215,6 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
   buildFullMountainTopology(world);
   return world;
 }
-
-// V0.85 实拍东北暖灰褐混交冬林 + 71 条耀眼白雪道提亮曲线（通透自然不发脏发黑）
-const ALPINE_WINTER_LIFT_GLSL = `
-vec3 liftAlpineWinter(vec3 cLin) {
-  vec3 g = pow(clamp(cLin, 0.0, 1.0), vec3(0.70));
-  return mix(vec3(0.32, 0.29, 0.27), vec3(1.01, 1.01, 1.03), g);
-}
-`;
 
 export function loadCyclesTerrainTextures(baseUrl, texRes = '4k', maxAniso = 8) {
   const resTag = texRes === '4k' ? '4k' : '2k';
@@ -215,9 +238,9 @@ export function loadCyclesTerrainTextures(baseUrl, texRes = '4k', maxAniso = 8) 
     });
 
   return Promise.all([
-    loadTex(`mountain-normal-${resTag}.webp`, THREE.NoColorSpace, 8),
-    loadTex(`mountain-lightmap-cycles-${resTag}.webp`, THREE.SRGBColorSpace, 4),
-    loadTex(`mountain-albedo-detail-${resTag}.webp`, THREE.SRGBColorSpace, 8),
+    loadTex(`winter-normal-${resTag}.webp`, THREE.NoColorSpace, 8),
+    loadTex(`canopy-gi-${resTag}.webp`, THREE.SRGBColorSpace, 4),
+    loadTex(`winter-cover-${resTag}.webp`, THREE.SRGBColorSpace, 8),
   ]).then(([normalTex, lightmapTex, albedoTex]) => ({
     resTag,
     normalTex,
@@ -233,7 +256,7 @@ export function buildBeidahuSceneObjects(
   modelSlots = null,
   terrainOpts = {}
 ) {
-  const { manifest, normImg, getHeight, getNormal, heights, hmSize, normData, normSize, splatData, splatSize } = world;
+  const { manifest, normImg, getHeight, getNormal, renderHeights:heights, hmSize, normData, normSize, splatData, splatSize } = world;
   const worldSize = manifest.worldSizeM;
   const halfWorld = worldSize * 0.5;
   const initialSegs = terrainOpts.terrainSegs || 128;
@@ -257,7 +280,7 @@ export function buildBeidahuSceneObjects(
   fallbackCyclesTex.colorSpace = THREE.SRGBColorSpace;
   fallbackCyclesTex.needsUpdate = true;
 
-  const mountainLight = createMountainLight();
+  const mountainLight = createMountainLight(world.horizonImg);
   const terrainUniforms = {
     uCyclesLightmap: { value: initialCycles?.lightmapTex || fallbackCyclesTex },
     uAlbedoDetail: { value: initialCycles?.albedoTex || fallbackWhiteTex },
@@ -270,7 +293,7 @@ export function buildBeidahuSceneObjects(
     roughness: 0.86,
     metalness: 0.02,
     normalMap: initialCycles?.normalTex || fallbackNormTex,
-    normalScale: new THREE.Vector2(initialCycles?.normalTex ? 1.25 : 1.5, initialCycles?.normalTex ? 1.25 : 1.5),
+    normalScale: new THREE.Vector2(.87,.87),
     flatShading: false,
   });
 
@@ -303,28 +326,20 @@ export function buildBeidahuSceneObjects(
         uniform float uUseCyclesTex;
         uniform float uCyclesMix;
         varying vec3 vTerrainWorldPos;
-        varying vec2 vTerrainWorldUv;
-        ${ALPINE_WINTER_LIFT_GLSL}`
+        varying vec2 vTerrainWorldUv;`
       )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
         vec3 nearSnowCol=diffuseColor.rgb;
         if (uUseCyclesTex > 0.5) {
-          // 2. 4K/2K 林海+71条雪道+32°裸岩底色，经统一晴冬曲线提亮为明快雾凇蓝白
-          vec3 rawAlbedo = texture2D(uAlbedoDetail, vTerrainWorldUv).rgb;
-          vec3 alpineAlbedo = liftAlpineWinter(rawAlbedo);
-
-          // 近景（<160m）平滑淡出宏观测绘林色、保留清透道外雪面与 3D 树木护栏；中远景及沙盘鸟瞰全量展示 71 条雪道与雾凇林海
+          vec3 crown = texture2D(uAlbedoDetail, vTerrainWorldUv).rgb;
           float camDist = length(cameraPosition - vTerrainWorldPos);
-          float distBlend = smoothstep(55.0, 210.0, camDist);
-          // 靠核心区 4096m 外缘 550m 内始终切到 alpineAlbedo，确保与 18km 外围群山环色温 100% 无缝衔接
-          float edgeDist = min(4096.0 - abs(vTerrainWorldPos.x), 4096.0 - abs(vTerrainWorldPos.z));
-          float edgeForce = 1.0 - smoothstep(0.0, 560.0, edgeDist);
-          float albWeight = clamp(max(distBlend, edgeForce), 0.16, 1.0);
-          diffuseColor.rgb = mix(nearSnowCol, alpineAlbedo, albWeight);
-        } else {
-          diffuseColor.rgb = nearSnowCol;
+          float cover = smoothstep(68.,247.,camDist);
+          float edgeDist = 4096.-max(abs(vTerrainWorldPos.x),abs(vTerrainWorldPos.z));
+          cover = max(cover,1.-smoothstep(0.,356.,edgeDist));
+          // Preserve continuous white ski runs on the map and high views.
+          diffuseColor.rgb = mix(nearSnowCol,crown,cover);
         }
 
         if (uCyclesMix > 0.01) {
@@ -341,10 +356,11 @@ export function buildBeidahuSceneObjects(
           diffuseColor.rgb *= mix(vec3(1.0), cycCoolBounce * cycGain, cycBorderFade);
         }`
       );
+    patchCliff(shader,modelSlots?.granite);
     snow.patch(shader);
     mountainLight.patch(shader,'vTerrainWorldPos','terrain');
   };
-  terrainMat.customProgramCacheKey = () => 'beidahu-cycles-terrain-v08';
+  terrainMat.customProgramCacheKey = () => modelSlots?.granite ? 'granite-v3' : 'beidahu-watershed-v1';
 
   // 高速内联采样构建 8×8 均匀分块地形（0 T-Junction 裂缝，支持实时按画质档重切 128/64/48/32 细分）
   const CHUNKS = 8;
@@ -382,6 +398,7 @@ export function buildBeidahuSceneObjects(
       child.geometry?.dispose();
     }
 
+    world.banks=surveyBanks(world,segs);
     const vertsPerRow = segs + 1;
     const gridVertCount = vertsPerRow * vertsPerRow;
     const needSkirt = segs < 128; // 极致档 128×8=1024 与 18km 外围环山逐顶点咬合；中低档加 18m 外缘裙边防任何缝隙
@@ -536,12 +553,13 @@ export function buildBeidahuSceneObjects(
         geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
         geo.setIndex(new THREE.BufferAttribute(finalIndices, 1));
+        refineBankMesh(geo,world.banks,cx,cz);
         geo.computeBoundingSphere();
 
         const mesh = new THREE.Mesh(geo, terrainMat);
         mesh.receiveShadow = true;
         terrainGroup.add(mesh);
-        totalTris += finalIndices.length / 3;
+        totalTris += geo.index.count / 3;
       }
     }
 
@@ -552,56 +570,7 @@ export function buildBeidahuSceneObjects(
   rebuildTerrainChunks(initialSegs);
   scene.add(terrainGroup);
 
-  // 1b. 18km 360° 真实连绵外围群山环（世界原点绝对坐标挂载，共用晴冬提亮曲线 + 外缘天空柔和消融）
-  let distantRingTriangles = 0;
-  if (modelSlots?.distantMountains) {
-    const ringRoot = modelSlots.distantMountains;
-    ringRoot.position.set(0, 0, 0);
-    ringRoot.rotation.set(0, 0, 0);
-    ringRoot.scale.set(1, 1, 1);
-    ringRoot.traverse((obj) => {
-      if (obj.isMesh && obj.geometry) {
-        if (obj.geometry.index) distantRingTriangles += obj.geometry.index.count / 3;
-        else if (obj.geometry.attributes.position) distantRingTriangles += obj.geometry.attributes.position.count / 3;
-        const mat = new THREE.MeshStandardMaterial({
-          vertexColors: true,
-          roughness: 0.90,
-          metalness: 0.02,
-          flatShading: false,
-        });
-        mat.onBeforeCompile = (shader) => {
-          shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nvarying vec3 vRingWorldPos;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRingWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-          shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', `#include <common>\nvarying vec3 vRingWorldPos;\n${ALPINE_WINTER_LIFT_GLSL}`)
-            .replace(
-              '#include <color_fragment>',
-              `#include <color_fragment>
-              // 与核心区 4096m 暖灰褐东北混交冬林边界自然融合，远峰高海拔覆盖纯净冬雪
-              float ringLum = dot(diffuseColor.rgb, vec3(0.30, 0.50, 0.20));
-              vec3 warmForest = mix(vec3(0.44, 0.40, 0.37), vec3(0.90, 0.93, 0.97), smoothstep(0.14, 0.56, ringLum));
-              float farSnowBoost = smoothstep(820.0, 1260.0, vRingWorldPos.y) * smoothstep(4200.0, 7400.0, length(vRingWorldPos.xz));
-              diffuseColor.rgb = mix(warmForest, vec3(0.94, 0.96, 1.00), farSnowBoost * 0.42);`
-            )
-            .replace(
-              '#include <fog_fragment>',
-              `#include <fog_fragment>
-              // 14.5km -> 18km 外缘平滑融入冬日淡蓝天际，杜绝圆盘硬边
-              float radialFade = smoothstep(14200.0, 17900.0, length(vRingWorldPos.xz));
-              gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, radialFade * 0.92);`
-            );
-          mountainLight.patch(shader,'vRingWorldPos','ring');
-        };
-        mat.customProgramCacheKey = () => 'beidahu-distant-ring-v08';
-        obj.material = mat;
-        obj.castShadow = false;
-        obj.receiveShadow = false;
-        obj.frustumCulled = false;
-      }
-    });
-    scene.add(ringRoot);
-  }
+  const distantRingTriangles=addFoothills(scene,world,modelSlots,mountainLight);
 
   let texLoadEpoch = 0;
   async function setTerrainQuality(segs, texRes = '4k') {
@@ -618,7 +587,7 @@ export function buildBeidahuSceneObjects(
     currentTerrainTexRes = resTag;
     if (pack.normalTex) {
       terrainMat.normalMap = pack.normalTex;
-      terrainMat.normalScale.set(resTag === '4k' ? 1.25 : 1.12, resTag === '4k' ? 1.25 : 1.12);
+      terrainMat.normalScale.setScalar(resTag === '4k' ? .87 : .75);
       terrainMat.needsUpdate = true;
     }
     if (pack.lightmapTex) {
@@ -645,6 +614,7 @@ export function buildBeidahuSceneObjects(
   // Use the actual camera distance for fine branches, including photo mode.
   onProgress(82,'布置雾凇、白桦和山坡林带…');
   const dummy = new THREE.Object3D();
+  const outcrops=createOutcrops(scene,world,modelSlots,mountainLight,()=>currentTerrainSegs);
   const forest=createWinterForest(scene,world,modelSlots,mountainLight.uniforms,()=>currentTerrainSegs);
 
   onProgress(88,'架设山地索道、回转轮和吊厢…');
@@ -932,7 +902,7 @@ export function buildBeidahuSceneObjects(
   scene.add(signpostGroup);
 
   return {
-    mountainLight, forest, snow, lifts,
+    mountainLight, forest, snow, lifts, outcrops,
     setTerrainQuality,
     getTerrainStats: () => ({
       segsPerChunk: currentTerrainSegs,
