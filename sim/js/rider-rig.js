@@ -114,6 +114,97 @@ function buildCounterSnowboardCarve(neutral, carve) {
   return out;
 }
 
+// The two bundled rigs have identity rest rotations in board space. Solve
+// the knee along its anatomical bend plane, keeping the boot on the binding.
+// Non-standard skeletons use the original world-space foot lock below.
+function makeLegSolver(foot, hips, board, target, isSki) {
+  const shin = foot.parent, thigh = shin?.parent;
+  if (!hips || hips.parent !== board || thigh?.parent !== hips ||
+      ![thigh,shin,foot,hips].every(b => Math.abs(b.quaternion.w) > .9999)) return null;
+  const upper = shin.position.clone(), lower = foot.position.clone();
+  const a = upper.length(), b = lower.length();
+  const u = upper.clone().normalize(), v = lower.clone().normalize();
+  const pole = upper.clone(), axis = new THREE.Vector3(), knee = new THREE.Vector3();
+  const shinDir = new THREE.Vector3(), q = new THREE.Quaternion();
+  const cuff=new THREE.Vector3(), edgeRot=new THREE.Quaternion(), localZ=new THREE.Vector3(0,0,1);
+  const bindingX = Math.sign(target.x)*.154;
+  return (lean, roll=0) => {
+    edgeRot.setFromAxisAngle(localZ,roll);
+    cuff.copy(target);
+    cuff.x-=bindingX;
+    cuff.applyQuaternion(edgeRot);
+    cuff.x+=bindingX;
+    axis.copy(cuff).sub(hips.position).sub(thigh.position);
+    const d = THREE.MathUtils.clamp(axis.length(), Math.abs(a-b)+.001, a+b-.0001);
+    axis.normalize();
+    const along = (a*a-b*b+d*d)/(2*d);
+    pole.copy(upper);
+    if (isSki) pole.x -= lean*.105;
+    else pole.z += lean*.03;
+    pole.addScaledVector(axis,-pole.dot(axis)).normalize();
+    knee.copy(axis).multiplyScalar(along).addScaledVector(pole,Math.sqrt(Math.max(0,a*a-along*along)));
+    shinDir.copy(axis).multiplyScalar(d).sub(knee).normalize();
+    thigh.quaternion.setFromUnitVectors(u,knee.normalize());
+    q.setFromUnitVectors(v,shinDir);
+    shin.quaternion.copy(thigh.quaternion).invert().multiply(q);
+    foot.quaternion.copy(q).invert().multiply(edgeRot);
+    shin.position.copy(upper);
+    foot.position.copy(lower);
+  };
+}
+
+// Apply the last few degrees of shoulder / wrist rotation in board space.
+// Only the bundled rigs have these glove and pole dimensions. No changes to
+// forearm lengths and no dependence on the camera or the slope orientation.
+function makeReachSolver(bones, joint, end, offset) {
+  const origin = new THREE.Vector3(), actual = origin.clone(), target = origin.clone();
+  const parent = new THREE.Quaternion(), turn = parent.clone(), goal = parent.clone();
+  function toBoard(point, bone) {
+    for (let b = bone; b && b !== bones.board_root; b = b.parent) {
+      point.applyQuaternion(b.quaternion).add(b.position);
+    }
+    return point;
+  }
+  return (x, y, z, weight, poleLength = 0) => {
+    if (weight <= .001) return;
+    toBoard(origin.set(0,0,0), joint);
+    toBoard(actual.copy(offset), end).sub(origin);
+    if (poleLength) {
+      const dy = Math.max(-poleLength*.92, y - origin.y);
+      target.set(x, dy, -Math.sqrt(Math.max(.01, poleLength*poleLength-x*x-dy*dy)));
+    } else target.set(x,y,z).sub(origin);
+    parent.identity();
+    for (let b = joint.parent; b && b !== bones.board_root; b = b.parent) parent.premultiply(b.quaternion);
+    parent.invert();
+    actual.applyQuaternion(parent).normalize();
+    target.applyQuaternion(parent).normalize();
+    turn.setFromUnitVectors(actual, target);
+    goal.copy(turn).multiply(joint.quaternion);
+    joint.quaternion.slerp(goal, weight);
+  };
+}
+
+function makeArmFinisher(rig) {
+  const b = rig.bones;
+  if (!b.board_root || !b.upper_arm_R || !b.hand_L || !b.hand_R ||
+      rig.skinnedMesh?.skeleton.bones.length !== 37 || rig.skinnedMesh.geometry.attributes.uv) return null;
+  if (!rig.isSki) {
+    const grab = makeReachSolver(b, b.upper_arm_R, b.hand_R, new THREE.Vector3());
+    return () => grab(.166, .144, -.046, THREE.MathUtils.smoothstep(rig.smGrab, .25, .96));
+  }
+  // Tip offsets in each glove's rest frame (rider-ski.glb).
+  const poles = [new THREE.Vector3(.084,-.978,-.852), new THREE.Vector3(-.329,-.88,-.852)];
+  const aim = poles.map((p, i) => makeReachSolver(b, i ? b.hand_R : b.hand_L, i ? b.hand_R : b.hand_L, p));
+  return unweight => {
+    for (let i = 0; i < 2; i++) {
+      const side = i ? -1 : 1;
+      const inside = Math.max(0, -side * rig.smLean);
+      const y = .072 + .14*inside + .12*rig.smTuck + .09*unweight;
+      aim[i](side*(.145 + .18*inside), y, 0, 1-rig.smAir, poles[i].length());
+    }
+  };
+}
+
 export class RiderRigController {
   constructor(rigRoot, modelKey, rigSpec) {
     this.root = rigRoot;
@@ -143,9 +234,12 @@ export class RiderRigController {
         rigRoot.updateWorldMatrix(true, true);
         const locks = [footL, footR].map((foot) => {
           const local = board.worldToLocal(foot.getWorldPosition(new THREE.Vector3()));
-          return { foot, local, scratch: local.clone() };
+          const solve = makeLegSolver(foot, this.bones.hips, board, local, this.isSki);
+          return { foot, local, solve, scratch: local.clone() };
         });
-        this.applyFootLock = () => {
+        this.applyFootLock = locks.every(l => l.solve) ? () => {
+          for (const l of locks) l.solve(this.smLean,this.edgeAngle);
+        } : () => {
           rigRoot.updateWorldMatrix(true, true);
           for (const { foot, local, scratch } of locks) {
             board.localToWorld(scratch.copy(local));
@@ -158,6 +252,7 @@ export class RiderRigController {
       }
     }
 
+    this.finishArms = makeArmFinisher(this);
     const spec = rigSpec?.models?.[modelKey];
     const rawPoses = spec?.poses || {};
     this.neutral = parsePoseMap(rawPoses.neutral);
@@ -203,6 +298,7 @@ export class RiderRigController {
     this.smLean = 0;
     this.smTuck = 0;
     this.smBrake = 0;
+    this.brakeSide = 1;
     this.smAir = 0;
     this.smGrab = 0;
     this.landSquash = 0;
@@ -217,6 +313,7 @@ export class RiderRigController {
 
   snapFromPhysics(phys) {
     const lean = Math.max(-1, Math.min(1, phys.leanAngle * 1.95));
+    this.edgeAngle = 0;
     this.spLean.snap(lean);
     this.spTuck.snap(phys.tuckAmount || 0);
     this.spBrake.snap(phys.brakeAmount || 0);
@@ -232,10 +329,13 @@ export class RiderRigController {
     this.prevGrounded = Boolean(phys.grounded);
     this.prevSpeed = phys.speed || 0;
     this.prevPoseQuats.clear();
+    this.prevLeanSign = Math.sign(lean);
+    this.brakeSide = this.prevLeanSign || 1;
+    this.prevVy = 0;
     this.update(1 / 60, phys);
   }
 
-  update(dt, phys) {
+  update(dt, phys, contact) {
     if (!this.ready) return;
     const safeDt = Math.max(0.001, Math.min(0.05, dt || 1 / 60));
     this.time += safeDt;
@@ -245,6 +345,7 @@ export class RiderRigController {
     this.smLean = Math.max(-1.08, Math.min(1.08, this.spLean.step(targetLean, safeDt)));
     this.smTuck = Math.max(0, Math.min(1, this.spTuck.step(phys.tuckAmount || 0, safeDt)));
     this.smBrake = Math.max(0, Math.min(1, this.spBrake.step(phys.brakeAmount || 0, safeDt)));
+    if (contact) this.brakeSide = contact.side;
     this.smAir = Math.max(0, Math.min(1, this.spAir.step(phys.grounded ? 0 : 1, safeDt)));
     this.smGrab = Math.max(0, Math.min(1, this.spGrab.step(phys.isGrabbing ? 1 : 0, safeDt)));
 
@@ -261,7 +362,7 @@ export class RiderRigController {
     // 3. 落地多关节弹性吸震缓冲（Impact Compression + Follow-through）
     if (!this.prevGrounded && phys.grounded) {
       const impact = Math.max(0.32, Math.min(1.0, Math.abs(this.prevVy) / 8.0));
-      this.spSquash.v += impact * 10.5;
+      this.spSquash.v += (contact?.impact || impact) * 25;
     }
     this.prevGrounded = Boolean(phys.grounded);
     this.prevVy = phys.vel?.y || 0;
@@ -301,7 +402,15 @@ export class RiderRigController {
     const upperTuckW = Math.min(1.0, Math.max(this.smTuck, this.landSquash * 0.52));
 
     const breathe = Math.sin(this.time * (2.5 + speedFactor * 2.1));
-    const unweightRise = smUnweight * 0.056;
+    const unweightRise = smUnweight * 0.074;
+    const heel = Math.max(0, this.smLean) * (1-this.smAir);
+    const toe = Math.max(0, -this.smLean) * (1-this.smAir);
+    const drive = (1-this.smTuck*.76) * (1-this.smBrake*.7);
+    const settle = this.landSquash * (1-this.smAir);
+    const airTime = phys.airTime || 0;
+    const open = Math.min(1, Math.max(0, (airTime-.22)*3)) * this.smAir * (1-this.smGrab);
+    const speedFold = THREE.MathUtils.smoothstep(speed, 12, 24) * (1-absLean) * (1-this.smAir) * (1-this.smBrake);
+    const fold = speedFold*(1-this.smTuck);
     const spineSplit = 1 / Math.max(1, this.spineBones.length);
     const neckSplit = 1 / Math.max(1, this.neckBones.length);
 
@@ -359,27 +468,38 @@ export class RiderRigController {
 
       // 精细滑雪生物力学微动叠加
       if (name === 'hips') {
-        _vTmp.y += unweightRise + terrainRipple + breathe * 0.007;
+        _vTmp.y += unweightRise + terrainRipple + breathe * .007 - .046*fold - .07*settle;
+        if (!this.isSki) {
+          // Heel edge sits lower and farther back. On toes, lead with the hips.
+          _vTmp.x += (-.042*heel + .069*toe)*drive;
+          _vTmp.y -= (.074*heel + .041*toe)*drive + .042*this.smGrab;
+          _vTmp.z += (.052*toe + .026*heel)*drive + .038*fold;
+        } else {
+          _vTmp.y -= absLean*.048*drive;
+          _vTmp.x -= this.smLean*.063*drive;
+          _vTmp.z += .039*absLean;
+        }
         if (this.smBrake > 0.01) {
           _vTmp.z -= this.smBrake * 0.055;
           _vTmp.y -= this.smBrake * 0.028;
         }
-        if (this.smAir > 0.01 && (phys.airTime || 0) < 0.14) {
-          _vTmp.y += 0.04 * this.smAir;
-        }
+        _vTmp.y += .040*this.smAir*(1-THREE.MathUtils.smoothstep(airTime,0,.16)) + .055*open;
       } else if (isSpine) {
         // 多节柔性脊柱平滑分摊：弯心反拧（Counter-rotation）+ 呼吸 + 落地前倾 + 擦网避让微倾 + 抓板俯身
         const counterRot = -this.smLean * 0.14 * spineSplit;
-        const brakeTwist = this.smBrake * (this.smLean >= 0 ? -0.30 : 0.30) * spineSplit;
+        const brakeTwist = this.smBrake * this.brakeSide * 0.32 * spineSplit;
         const grabPitch = this.grabPose ? 0 : this.smGrab * 0.36 * spineSplit;
         const landPitch = this.landSquash * 0.18 * spineSplit;
         const recoilLean = -smRecoil * 0.22 * spineSplit;
-        _eTmp.set((breathe * 0.024 + landPitch + grabPitch), counterRot + brakeTwist, recoilLean);
+        const angulation = this.isSki ? -this.smLean*.20 : (-heel*.37+toe*.17)*drive;
+        _eTmp.set(breathe*.009 + landPitch + grabPitch + fold*.18*spineSplit,
+          counterRot + brakeTwist - (this.isSki ? 0 : .20*drive*spineSplit),
+          recoilLean + (angulation-(this.isSki ? 0 : .14*fold))*spineSplit);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (name === 'chest') {
         const counterRot = -this.smLean * 0.10;
-        const brakeCounter = this.smBrake * (this.smLean >= 0 ? -0.22 : 0.22);
+        const brakeCounter = this.smBrake * this.brakeSide * 0.20;
         const grabTwist = this.grabPose ? 0 : this.smGrab * 0.24;
         _eTmp.set(breathe * 0.02, counterRot + brakeCounter + grabTwist, 0);
         _qAdd.setFromEuler(_eTmp);
@@ -391,7 +511,8 @@ export class RiderRigController {
       } else if (name === 'head') {
         const headShare = this.neckBones.length > 0 ? 0.55 : 1.0;
         const lookX = -this.smTuck * 0.09 + this.smAir * 0.10;
-        _eTmp.set(lookX, smLookY * headShare, -this.smLean * 0.06);
+        const ahead = this.isSki ? 0 : -.57 + .14*this.smAir;
+        _eTmp.set(lookX, ahead+smLookY*headShare, -this.smLean*.16);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (isArm) {
@@ -409,6 +530,15 @@ export class RiderRigController {
           }
         } else if (name.startsWith('upper_arm_')) {
           ax += sway;
+          if (!this.isSki) {
+            // Lead hand reaches in on toes, trailing hand balances on heels.
+            const reach = (isL ? toe : heel)*drive;
+            ax += sgn*(reach*.40 - (isL ? heel : toe)*drive*.64 + .24*settle - .37*open);
+            ay += (isL ? .21 : .29)*absLean*drive;
+            az -= .18*fold + .15*reach;
+          } else {
+            az -= sgn*.14*absLean;
+          }
           // 擦碰侧手臂收拢护胸，另一侧自然展开维持平衡
           if ((smRecoil < -0.05 && isL) || (smRecoil > 0.05 && !isL)) {
             ax += 0.36 * absRecoil;
@@ -434,9 +564,13 @@ export class RiderRigController {
           }
         } else if (name.startsWith('forearm_')) {
           ax += sway * 0.6;
-          if (!this.grabPose && this.smGrab > 0.02 && name === 'forearm_R') {
-            ax += 0.42 * this.smGrab;
-          }
+          if (!this.isSki) az += fold*.44 + settle*.33;
+          if (!this.grabPose && name === 'forearm_R') ax += .42*this.smGrab;
+        } else if (this.isSki && name.startsWith('hand_')) {
+          // Reduce excessive lateral pole travel while carving.
+          az -= sgn*.37*absLean;
+          ax += .15*absLean;
+
         } else if (name.startsWith('fingers_')) {
           ax += (this.smGrab * 0.45 + absLean * 0.12);
         }
@@ -468,6 +602,7 @@ export class RiderRigController {
     }
 
     // 全部 37 骨融合完毕后执行脚部防漂移锁定，确保过渡全周期雪鞋与雪板严丝合缝零穿地
+    this.finishArms?.(smUnweight);
     if (this.applyFootLock) {
       this.applyFootLock();
     }

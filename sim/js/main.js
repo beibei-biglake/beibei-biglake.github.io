@@ -326,13 +326,14 @@ async function init() {
   phys.specialZones = zones;
 
   const riderVis = new RiderVisuals(scene, modelSlots);
-  const ribbon = new TrailRibbon(scene);
-  const spray = new SnowSprayParticles(scene, 420);
+  const floodlights = buildNightFloodlightSystem(scene, world, modelSlots);
+  const ribbon = new TrailRibbon(scene, riderVis.contact, world);
+  const spray = new SnowSprayParticles(scene, riderVis.contact, floodlights);
   const camRig = new DualCameraRig(camera);
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
   const ghost = new GhostSystem(scene);
-  const floodlights = buildNightFloodlightSystem(scene, world, modelSlots);
+
   atmosphere.attachFloodlights(floodlights);
   const npcSkiers = new NpcSkiersSystem(scene, world, modelSlots);
 
@@ -357,6 +358,9 @@ async function init() {
 
   function syncAtmosphereButtons() {
     const cur = atmosphere.getCurrent();
+    riderVis.night.value = cur.nightFactor;
+    ribbon.setLight(cur.id);
+    spray.setLight(cur.id);
     if (ui.sbAtmoBtn) ui.sbAtmoBtn.textContent = cur.shortLabel;
     if (ui.btnAtmoQuick) ui.btnAtmoQuick.textContent = cur.shortLabel;
     if (ui.btnAtmoFull) ui.btnAtmoFull.textContent = cur.label;
@@ -367,6 +371,7 @@ async function init() {
     syncAtmosphereButtons();
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
+    spray.syncPool();
     if (state === 'photo') updatePhotoModeMeta();
     renderer.render(scene, camera);
     return p.id;
@@ -376,6 +381,7 @@ async function init() {
     syncAtmosphereButtons();
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
+    spray.syncPool();
     if (state === 'photo') updatePhotoModeMeta();
     renderer.render(scene, camera);
     return p.id;
@@ -588,6 +594,7 @@ async function init() {
     phys.activeMission = null;
     zones.resetRun();
     ribbon.clear();
+    spray.clear();
     finishShown = false;
     latestShareToken = null;
 
@@ -637,6 +644,7 @@ async function init() {
     phys.activeMission = mission;
     zones.resetRun();
     ribbon.clear();
+    spray.clear();
     finishShown = false;
     latestShareToken = null;
 
@@ -649,6 +657,7 @@ async function init() {
     }
 
     npcSkiers.seedAroundPlayer(phys);
+    riderVis.snapRig(phys);
     riderVis.update(phys, world);
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
@@ -890,10 +899,17 @@ async function init() {
   ui.touchBtnJump.addEventListener('pointerup', endJump);
   ui.touchBtnJump.addEventListener('pointercancel', endJump);
 
+  function resetContact() {
+    ribbon.clear();
+    spray.clear();
+    riderVis.snapRig(phys);
+  }
+
   function toggleBoard() {
     const next = phys.boardType === 'snowboard' ? 'ski' : 'snowboard';
     phys.setBoardType(next);
     riderVis.setBoardType(next);
+    resetContact();
     const lbl = next === 'snowboard' ? '🏂 单板' : '🎿 双板';
     ui.btnBoardToggle.textContent = lbl;
     ui.sbBoardBtn.textContent = lbl;
@@ -948,7 +964,7 @@ async function init() {
     if (e.code === 'KeyH') { e.preventDefault(); setMinimalHud(!minimalHud); return; }
     if (e.code === 'KeyV') { e.preventDefault(); cycleCamPreset(); return; }
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
-    if (e.code === 'KeyR') { e.preventDefault(); phys.rewindToLastJunction(); ribbon.clear(); camRig.snap(phys); return; }
+    if (e.code === 'KeyR') { e.preventDefault(); phys.rewindToLastJunction(); resetContact(); camRig.snap(phys); return; }
     if (e.code === 'KeyY') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
     if (e.code === 'Space') { e.preventDefault(); jumpQueued = true; return; }
     const action = keyMap[e.code];
@@ -1024,7 +1040,7 @@ async function init() {
   });
   ui.btnCam.addEventListener('click', toggleCamera);
   ui.btnBoardToggle.addEventListener('click', toggleBoard);
-  ui.btnRewind.addEventListener('click', () => { phys.rewindToLastJunction(); ribbon.clear(); camRig.snap(phys); });
+  ui.btnRewind.addEventListener('click', () => { phys.rewindToLastJunction(); resetContact(); camRig.snap(phys); });
   ui.btnMap.addEventListener('click', toggleFullMap);
   ui.btnMapExpand.addEventListener('click', toggleFullMap);
   ui.btnFullmapClose.addEventListener('click', toggleFullMap);
@@ -1904,7 +1920,7 @@ async function init() {
           camRig.triggerShake(ev.intensity, ev.shakeSec || 0.16);
           audio.triggerCollision(ev.type, ev.intensity);
           // 碰撞瞬间追加一波剧烈侧向雪浪喷溅反馈
-          spray.update(0.03, phys, QUALITY_TIERS[qualityIdx].particleScale * 1.8);
+          spray.collision = Math.max(spray.collision, ev.intensity || 0.7);
         }
         jumpQueued = false;
         acc -= FIXED_DT;

@@ -471,8 +471,10 @@ export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
 
   return {
     poleCount: poles.length,
+    nearLight: 0,
     setNightEnabled(isNight) {
       nightFxGroup.visible = isNight;
+      this.nearLight = 0;
       for (const m of lampMaterials) {
         if (m.emissive) {
           m.emissive.setHex(isNight ? 0xfff0cc : 0x000000);
@@ -495,6 +497,7 @@ export function buildNightFloodlightSystem(scene, world, modelSlots = null) {
         if (d2v < d0) { d1 = d0; b1 = b0; d0 = d2v; b0 = i; }
         else if (d2v < d1) { d1 = d2v; b1 = i; }
       }
+      this.nearLight = 1 - THREE.MathUtils.smoothstep(Math.sqrt(d0), 6, 29);
       const chosen = [b0, b1];
       for (let k = 0; k < activePointLights.length; k++) {
         const idx = chosen[k];

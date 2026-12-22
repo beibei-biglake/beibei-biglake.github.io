@@ -40,16 +40,18 @@ function createCorduroyTextures() {
   dctx.fillStyle = '#ffffff';
   dctx.fillRect(0, 0, size, size);
 
-  // V0.85 真实白天被滑过的北大湖压雪道面：将规则压雪条纹收柔 ~40%，叠加自然交错刻滑雪痕与细碎雪粒凹凸
+  // Keep wear patches periodic at the texture seams. Bake them once on the CPU.
+  const tau = Math.PI * 2;
+  const wear = (u, v) => .67 + .21*Math.cos(tau*(u*2+v)) + .12*Math.sin(tau*(u-3*v));
   const imgDiff = dctx.createImageData(size, size);
   const dd = imgDiff.data;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const fx = x / size;
       const fy = y / size;
-      const rib = Math.sin(fx * Math.PI * 2 * 20);
+      const rib = Math.sin(fx * tau * 20) * wear(fx, fy);
       const broad = Math.sin(fx * Math.PI * 2 * 2) * 0.10;
-      const chopped = Math.sin(fx * 37 + fy * 19) * Math.cos(fx * 23 - fy * 31) * 0.14;
+      const chopped = Math.sin(tau*(fx*6+fy*3)) * Math.cos(tau*(fx*4-fy*5)) * 0.18;
       const shade = Math.max(0, Math.min(1, 0.66 + rib * 0.14 + broad + chopped));
       const r = Math.round(234 + shade * 21);
       const g = Math.round(241 + shade * 14);
@@ -87,10 +89,10 @@ function createCorduroyTextures() {
   const data = imgData.data;
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      // 柔和约 40% 的压雪细棱 + 自然碎雪微凹凸法线
-      const groove = Math.cos((x / size) * Math.PI * 2 * 20) * 0.22;
-      const choppedX = Math.cos((x / size) * 43 + (y / size) * 29) * 0.11;
-      const choppedY = Math.sin((y / size) * 37 - (x / size) * 23) * 0.08;
+      const u = x/size, v = y/size;
+      const groove = Math.cos(u * tau * 20) * .21 * wear(u,v);
+      const choppedX = Math.cos(tau*(u*7+v*5)) * .105;
+      const choppedY = Math.sin(tau*(v*6-u*4)) * .10;
       const nx = Math.max(-0.45, Math.min(0.45, groove + choppedX));
       const ny = choppedY;
       const nz = Math.sqrt(Math.max(0.5, 1 - nx * nx - ny * ny));
@@ -125,12 +127,13 @@ export function buildHighResTrailMeshes(scene, world) {
   const trailMat = new THREE.MeshStandardMaterial({
     map: diffTex,
     normalMap: normTex,
-    normalScale: new THREE.Vector2(0.40, 0.40),
+    normalScale: new THREE.Vector2(0.26, 0.29),
     vertexColors: true,
     roughness: 0.62,
     metalness: 0.01,
     polygonOffset: true,
-    polygonOffsetFactor: -3,
+    // A large slope bias occludes decals on the snow in the low chase camera.
+    polygonOffsetFactor: -0.6,
     polygonOffsetUnits: -3,
   });
 
@@ -149,14 +152,14 @@ export function buildHighResTrailMeshes(scene, world) {
         `
         #include <normal_fragment_maps>
         float camDistNorm = length(cameraPosition - vSnowWorldPos);
-        float cordFade = 1.0 - smoothstep(28.0, 92.0, camDistNorm);
+        float cordFade = 1.0 - smoothstep(11.0, 53.0, camDistNorm);
         normal = normalize(mix(nonPerturbedNormal, normal, cordFade));
         `
       )
       .replace(
         '#include <dithering_fragment>',
         `
-        float camDistSp = length(cameraPosition - vSnowWorldPos);
+        float camDistSp = camDistNorm;
         vec3 sViewDir = normalize(cameraPosition - vSnowWorldPos);
         vec2 cell = floor(vSnowWorldPos.xz * 78.0);
         float rnd1 = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
@@ -165,7 +168,7 @@ export function buildHighResTrailMeshes(scene, world) {
         vec3 sunDir = normalize(vec3(0.86, 0.30, -0.38));
         float glint = pow(max(dot(reflect(-sunDir, microN), sViewDir), 0.0), 96.0);
         float distFade = 1.0 - smoothstep(5.0, 34.0, camDistSp);
-        gl_FragColor.rgb += vec3(1.0, 0.99, 0.97) * glint * distFade * 0.22;
+        gl_FragColor.rgb += vec3(1.0, 0.99, 0.97) * glint * distFade * 0.14 * smoothstep(.1,.7,gl_FragColor.b);
         #include <dithering_fragment>
         `
       );

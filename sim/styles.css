@@ -2810,3 +2810,40 @@ body:not(.hud-minimal) .minimap-box {
 .tw-center.is-blind-cue {
   border-color: rgba(125, 211, 252, 0.56);
 }
+
+/* In portrait the bottom corners are already occupied by the touch buttons. */
+@media (max-width: 680px) {
+  body.hud-minimal .hud-topright {
+    top: 84px;
+    bottom: auto;
+    left: 6px;
+    right: 6px;
+    align-items: center;
+  }
+  body.hud-minimal .hud-compact-bar { gap: 4px; }
+  body.hud-minimal .hud-compact-bar .tool-btn {
+    padding: 8px clamp(4px, 1.7vw, 10px);
+    font-size: clamp(10px, 3vw, 12px);
+    white-space: nowrap;
+  }
+  body.hud-minimal .hud-banner,
+  body.hud-minimal .passport-toast { top: 127px; }
+  body.hud-minimal .hud-minimal-pill {
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: calc(33px + env(safe-area-inset-bottom));
+    white-space: nowrap;
+  }
+  body.hud-minimal .hud-bottomright {
+    left: 6px;
+    right: 6px;
+    bottom: calc(3px + env(safe-area-inset-bottom));
+    text-align: center;
+  }
+  body.hud-minimal .attribution {
+    font-size: 9px;
+    line-height: 12px;
+    color: white;
+    text-shadow: 0 1px 3px #152940, 0 0 2px #152940;
+  }
+}

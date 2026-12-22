@@ -1,9 +1,11 @@
+import { fitBoards } from './rider-boards.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { RiderRigController } from './rider-rig.js';
 
-/**
- * V0.7 19骨骼物理实时动作滑手 + 贴地双缘凹槽雪痕 + 软云雾双层雪浪粒子 + 压低电影追尾机位 + 程序化雪声风声
- */
+import { SnowContact } from './snow-contact.js';
+import { contactShade, finishGear } from './rider-finish.js';
+export { TrailRibbon } from './snow-tracks.js';
+export { SnowSprayParticles } from './snow-spray.js';
 
 export class RiderVisuals {
   constructor(scene, modelSlots = null) {
@@ -13,14 +15,9 @@ export class RiderVisuals {
     this.hasCustomSnowboard = Boolean(modelSlots?.riderSnowboard);
     this.hasCustomSki = Boolean(modelSlots?.riderSki);
 
-    // 脚下极柔和接触暗影（与 2048 实时软阴影叠合增强脚底接地感）
-    const shGeo = new THREE.CircleGeometry(0.95, 16);
-    shGeo.rotateX(-Math.PI / 2);
-    this.blobShadow = new THREE.Mesh(
-      shGeo,
-      new THREE.MeshBasicMaterial({ color: 0x1e3a5f, transparent: true, opacity: 0.14, depthWrite: false })
-    );
-    this.blobShadow.position.y = 0.06;
+    this.contact = new SnowContact();
+    this.night = { value: 0 };
+    this.blobShadow = contactShade();
     scene.add(this.blobShadow);
 
     this.customSnowboardGroup = new THREE.Group();
@@ -35,6 +32,10 @@ export class RiderVisuals {
       this.customSkiGroup.add(modelSlots.riderSki);
       this.skiRig = new RiderRigController(modelSlots.riderSki, 'rider-ski', modelSlots.rigSpec);
     }
+    fitBoards(this.snowboardRig, this.night);
+    fitBoards(this.skiRig, this.night);
+    finishGear(this.snowboardRig, this.night);
+    finishGear(this.skiRig, this.night);
     this.leanGroup.add(this.customSnowboardGroup, this.customSkiGroup);
 
     // V0.4 升级版关节屈膝风格化低模滑手（珊瑚红连帽雪服 + 护目镜 + 屈膝双腿 + 张臂平衡 + 双色涂装单板）
@@ -155,6 +156,7 @@ export class RiderVisuals {
   }
 
   snapRig(phys) {
+    this.contact.reset();
     if (this.snowboardRig?.ready) this.snowboardRig.snapFromPhysics(phys);
     if (this.skiRig?.ready) this.skiRig.snapFromPhysics(phys);
   }
@@ -173,18 +175,24 @@ export class RiderVisuals {
   }
 
   update(phys, world, dt = 1 / 60) {
-    this.root.position.set(phys.pos.x, phys.pos.y + 0.27, phys.pos.z);
-    // 搓雪横板刹停时略微偏转板身，增强雪板切雪手感
-    const skidYaw = (phys.brakeAmount || 0) * (phys.leanAngle >= 0 ? 0.36 : -0.36);
-    this.root.rotation.y = phys.heading + phys.airSpinAngle + skidYaw;
-
+    const c = this.contact;
+    c.update(phys, world, dt, Boolean(this.skiRig?.decks));
+    this.root.position.copy(c.center).addScaledVector(c.normal, c.lift);
+    this.root.position.y += c.air;
+    this.root.quaternion.copy(c.ground);
     const activeRig = this.currentBoard === 'ski' ? this.skiRig : this.snowboardRig;
     if (activeRig?.ready) {
-      // 绑骨精模：由 19 根骨骼驱动真实屈膝/扭转/抱团/张臂动作，根节点仅施加真实雪板立刃倾角
-      this.leanGroup.rotation.z = phys.leanAngle * 0.62;
-      this.leanGroup.rotation.x = phys.grounded ? 0 : (phys.isGrabbing ? 0.14 : -0.10);
-      if (phys.crashTimer > 0) this.leanGroup.rotation.z = 1.05;
-      activeRig.update(dt, phys);
+      // Separate ski roll lets both inside edges touch the same tangent plane.
+      const articulated = activeRig.decks && phys.grounded;
+      this.leanGroup.rotation.z = articulated ? 0 : c.roll;
+      activeRig.edgeAngle = articulated ? c.roll : 0;
+      if (activeRig.decks) {
+        for (const ski of activeRig.decks) ski.rotation.z = activeRig.edgeAngle;
+      }
+      const flight = Math.min(1, c.air * 2.8);
+      this.leanGroup.rotation.x = flight * (phys.isGrabbing ? 0.21 : THREE.MathUtils.clamp(-phys.vel.y*0.03, -0.18, 0.20));
+      this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.05,c.fall);
+      activeRig.update(dt, phys, c);
     } else {
       // 降级占位低模动作
       this.leanGroup.rotation.z = phys.leanAngle * 1.15;
@@ -195,380 +203,14 @@ export class RiderVisuals {
         this.armL.rotation.z = phys.leanAngle * 0.75;
         this.armR.rotation.z = phys.leanAngle * 0.75;
       }
-      if (phys.crashTimer > 0) this.leanGroup.rotation.z = 1.15;
+      this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.15,c.fall);
     }
 
-    const gy = world.getHeight(phys.pos.x, phys.pos.z);
-    const airH = Math.max(0, phys.pos.y - gy);
-    this.blobShadow.position.set(phys.pos.x, gy + 0.29, phys.pos.z);
-    const s = Math.max(0.4, 1.0 - airH * 0.08);
-    this.blobShadow.scale.set(s, s, s);
-  }
-}
-
-/**
- * V0.8 立体深压双缘凹槽雪痕（明快受光雪脊 + 鲜明冰蓝凹槽阴影，拉近概念图压刃雪轨质感）
- */
-function createGrooveTexture() {
-  const w = 128, h = 64;
-  const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  const ctx = c.getContext('2d');
-  const g = ctx.createLinearGradient(0, 0, w, 0);
-  g.addColorStop(0.0, 'rgba(255,255,255,0)');
-  g.addColorStop(0.12, 'rgba(255,255,255,0.68)'); // 受光压起雪脊高光
-  g.addColorStop(0.26, 'rgba(90,144,202,0.84)');  // 左压刃深冰蓝凹槽影
-  g.addColorStop(0.50, 'rgba(134,178,224,0.48)'); // 凹槽内底冷雪影
-  g.addColorStop(0.74, 'rgba(84,138,198,0.86)');  // 右压刃深冰蓝凹槽影
-  g.addColorStop(0.88, 'rgba(255,255,255,0.68)'); // 右受光雪脊高光
-  g.addColorStop(1.0, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, w, h);
-  const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  return tex;
-}
-
-export class TrailRibbon {
-  constructor(scene, maxSegments = 360) {
-    this.maxSegments = maxSegments;
-    this.lastPos = new THREE.Vector3(1e9, 0, 1e9);
-    this.lastBoard = 'snowboard';
-    const grooveTex = createGrooveTexture();
-
-    const makeTrackMesh = () => {
-      const verts = new Float32Array((maxSegments + 1) * 2 * 3);
-      const uvs = new Float32Array((maxSegments + 1) * 2 * 2);
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
-      geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-      const idx = [];
-      for (let i = 0; i < maxSegments; i++) {
-        const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-        idx.push(a, c, b, b, c, d);
-      }
-      geo.setIndex(idx);
-      geo.setDrawRange(0, 0);
-      const mat = new THREE.MeshBasicMaterial({
-        map: grooveTex,
-        transparent: true,
-        opacity: 0.88,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-        polygonOffset: true,
-        polygonOffsetFactor: -4,
-        polygonOffsetUnits: -4,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.frustumCulled = false;
-      scene.add(mesh);
-      return { mesh, points: [], vCursor: 0 };
-    };
-
-    this.trackA = makeTrackMesh();
-    this.trackB = makeTrackMesh();
-  }
-
-  clear() {
-    this.trackA.points.length = 0;
-    this.trackB.points.length = 0;
-    this.lastPos.set(1e9, 0, 1e9);
-    this.trackA.mesh.geometry.setDrawRange(0, 0);
-    this.trackB.mesh.geometry.setDrawRange(0, 0);
-  }
-
-  _pushTrackPoint(track, lx, y, lz, rx, rz, stepDist) {
-    track.vCursor += stepDist * 0.4;
-    track.points.push([lx, y, lz, rx, y, rz, track.vCursor]);
-    if (track.points.length > this.maxSegments + 1) track.points.shift();
-    const posArr = track.mesh.geometry.attributes.position.array;
-    const uvArr = track.mesh.geometry.attributes.uv.array;
-    for (let i = 0; i < track.points.length; i++) {
-      const p = track.points[i];
-      const o = i * 6;
-      posArr[o] = p[0]; posArr[o + 1] = p[1]; posArr[o + 2] = p[2];
-      posArr[o + 3] = p[3]; posArr[o + 4] = p[4]; posArr[o + 5] = p[5];
-      const uo = i * 4;
-      uvArr[uo] = 0; uvArr[uo + 1] = p[6];
-      uvArr[uo + 2] = 1; uvArr[uo + 3] = p[6];
-    }
-    track.mesh.geometry.attributes.position.needsUpdate = true;
-    track.mesh.geometry.attributes.uv.needsUpdate = true;
-    track.mesh.geometry.setDrawRange(0, Math.max(0, track.points.length - 1) * 6);
-  }
-
-  update(phys) {
-    if (!phys.grounded || phys.crashTimer > 0) {
-      this.lastPos.set(1e9, 0, 1e9);
-      return;
-    }
-    if (phys.boardType !== this.lastBoard) {
-      this.lastBoard = phys.boardType;
-      this.clear();
-    }
-    const dist = phys.pos.distanceTo(this.lastPos);
-    if (dist < 1.0) return;
-    if (dist > 30) this.clear();
-    this.lastPos.copy(phys.pos);
-
-    const rx = -Math.cos(phys.heading);
-    const rz = Math.sin(phys.heading);
-    const y = phys.pos.y + 0.295;
-
-    if (phys.boardType === 'snowboard') {
-      const hw = 0.30 + phys.carveIntensity * 0.18;
-      this._pushTrackPoint(this.trackA, phys.pos.x - rx * hw, y, phys.pos.z - rz * hw, phys.pos.x + rx * hw, phys.pos.z + rz * hw, dist);
-      this.trackB.mesh.geometry.setDrawRange(0, 0);
-    } else {
-      const sep = 0.27, hw = 0.135;
-      const cxL = phys.pos.x - rx * sep, czL = phys.pos.z - rz * sep;
-      const cxR = phys.pos.x + rx * sep, czR = phys.pos.z + rz * sep;
-      this._pushTrackPoint(this.trackA, cxL - rx * hw, y, czL - rz * hw, cxL + rx * hw, czL + rz * hw, dist);
-      this._pushTrackPoint(this.trackB, cxR - rx * hw, y, czR - rz * hw, cxR + rx * hw, czR + rz * hw, dist);
-    }
-  }
-}
-
-/**
- * V0.4 软云雾径向贴图双层雪浪粒子（彻底干掉硬方块雪粒！）
- */
-function createSoftPuffTexture() {
-  const s = 64;
-  const c = document.createElement('canvas');
-  c.width = s; c.height = s;
-  const ctx = c.getContext('2d');
-  const drawBlob = (cx, cy, r, alpha) => {
-    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-    g.addColorStop(0, `rgba(255,255,255,${alpha})`);
-    g.addColorStop(0.45, `rgba(236,246,255,${alpha * 0.65})`);
-    g.addColorStop(1, 'rgba(220,238,255,0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.fill();
-  };
-  drawBlob(32, 32, 26, 0.85);
-  drawBlob(24, 30, 16, 0.55);
-  drawBlob(40, 34, 15, 0.5);
-  drawBlob(32, 24, 14, 0.48);
-  return new THREE.CanvasTexture(c);
-}
-
-function createSnowShardTexture() {
-  const s = 48;
-  const c = document.createElement('canvas');
-  c.width = s; c.height = s;
-  const ctx = c.getContext('2d');
-  // 细腻高反差飞溅雪晶星点（明亮核心 + 柔和微羽化边缘，杜绝近景多边形大块感）
-  const g = ctx.createRadialGradient(24, 24, 1, 24, 24, 21);
-  g.addColorStop(0.0, 'rgba(255,255,255,1.0)');
-  g.addColorStop(0.32, 'rgba(246,252,255,0.92)');
-  g.addColorStop(0.68, 'rgba(210,236,255,0.38)');
-  g.addColorStop(1.0, 'rgba(190,224,252,0.0)');
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(24, 24, 21, 0, Math.PI * 2);
-  ctx.fill();
-  // 微小冰晶棱角高光点
-  ctx.fillStyle = 'rgba(255,255,255,0.95)';
-  ctx.beginPath();
-  ctx.moveTo(24, 9); ctx.lineTo(29, 20); ctx.lineTo(39, 24);
-  ctx.lineTo(29, 28); ctx.lineTo(24, 39); ctx.lineTo(19, 28);
-  ctx.lineTo(9, 24); ctx.lineTo(19, 20);
-  ctx.closePath();
-  ctx.fill();
-  return new THREE.CanvasTexture(c);
-}
-
-export class SnowSprayParticles {
-  constructor(scene, maxCount = 380) {
-    this.maxCount = maxCount;
-    this.cursor = 0;
-    this.positions = new Float32Array(maxCount * 3);
-    this.vels = new Float32Array(maxCount * 3);
-    this.life = new Float32Array(maxCount);
-    this.maxLife = new Float32Array(maxCount);
-
-    // 第 2 层：高反差细碎飞溅雪晶
-    this.sparkCount = 260;
-    this.sparkCursor = 0;
-    this.sparkPos = new Float32Array(this.sparkCount * 3);
-    this.sparkVel = new Float32Array(this.sparkCount * 3);
-    this.sparkLife = new Float32Array(this.sparkCount);
-
-    // 第 3 层：清脆抛物线飞溅小雪块（压刃/搓雪时呈扇形甩出）
-    this.chunkCount = 150;
-    this.chunkCursor = 0;
-    this.chunkPos = new Float32Array(this.chunkCount * 3);
-    this.chunkVel = new Float32Array(this.chunkCount * 3);
-    this.chunkLife = new Float32Array(this.chunkCount);
-
-    for (let i = 0; i < maxCount; i++) this.positions[i * 3 + 1] = -9999;
-    for (let i = 0; i < this.sparkCount; i++) this.sparkPos[i * 3 + 1] = -9999;
-    for (let i = 0; i < this.chunkCount; i++) this.chunkPos[i * 3 + 1] = -9999;
-
-    const puffTex = createSoftPuffTexture();
-    const shardTex = createSnowShardTexture();
-
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(this.positions, 3));
-    this.points = new THREE.Points(
-      geo,
-      new THREE.PointsMaterial({
-        map: puffTex,
-        color: 0xf8fcff,
-        size: 0.88,
-        transparent: true,
-        opacity: 0.56,
-        depthWrite: false,
-      })
-    );
-    this.points.frustumCulled = false;
-
-    const sGeo = new THREE.BufferGeometry();
-    sGeo.setAttribute('position', new THREE.BufferAttribute(this.sparkPos, 3));
-    this.sparks = new THREE.Points(
-      sGeo,
-      new THREE.PointsMaterial({
-        map: shardTex,
-        color: 0xffffff,
-        size: 0.11,
-        transparent: true,
-        opacity: 0.92,
-        depthWrite: false,
-      })
-    );
-    this.sparks.frustumCulled = false;
-
-    const cGeo = new THREE.BufferGeometry();
-    cGeo.setAttribute('position', new THREE.BufferAttribute(this.chunkPos, 3));
-    this.chunks = new THREE.Points(
-      cGeo,
-      new THREE.PointsMaterial({
-        map: shardTex,
-        color: 0xf2f9ff,
-        size: 0.165,
-        transparent: true,
-        opacity: 0.86,
-        depthWrite: false,
-      })
-    );
-    this.chunks.frustumCulled = false;
-
-    scene.add(this.points, this.sparks, this.chunks);
-  }
-
-  emitPuff(x, y, z, vx, vy, vz, lifeSec) {
-    const i = this.cursor;
-    this.cursor = (this.cursor + 1) % this.maxCount;
-    const o = i * 3;
-    this.positions[o] = x; this.positions[o + 1] = y; this.positions[o + 2] = z;
-    this.vels[o] = vx; this.vels[o + 1] = vy; this.vels[o + 2] = vz;
-    this.life[i] = lifeSec;
-    this.maxLife[i] = lifeSec;
-  }
-
-  emitSpark(x, y, z, vx, vy, vz) {
-    const i = this.sparkCursor;
-    this.sparkCursor = (this.sparkCursor + 1) % this.sparkCount;
-    const o = i * 3;
-    this.sparkPos[o] = x; this.sparkPos[o + 1] = y; this.sparkPos[o + 2] = z;
-    this.sparkVel[o] = vx; this.sparkVel[o + 1] = vy; this.sparkVel[o + 2] = vz;
-    this.sparkLife[i] = 0.38 + Math.random() * 0.36;
-  }
-
-  emitChunk(x, y, z, vx, vy, vz) {
-    const i = this.chunkCursor;
-    this.chunkCursor = (this.chunkCursor + 1) % this.chunkCount;
-    const o = i * 3;
-    this.chunkPos[o] = x; this.chunkPos[o + 1] = y; this.chunkPos[o + 2] = z;
-    this.chunkVel[o] = vx; this.chunkVel[o + 1] = vy; this.chunkVel[o + 2] = vz;
-    this.chunkLife[i] = 0.45 + Math.random() * 0.35;
-  }
-
-  update(dt, phys, densityScale = 1.0) {
-    const sprayPower = Math.max(phys.carveIntensity || 0, (phys.brakeAmount || 0) * 1.15);
-    if (phys.grounded && phys.speed > 2.5 && sprayPower > 0.08) {
-      const baseCnt = phys.inPowderZone ? 12 : 6;
-      const count = Math.max(1, Math.ceil(sprayPower * baseCnt * densityScale));
-      const backX = -Math.sin(phys.heading);
-      const backZ = -Math.cos(phys.heading);
-      const rightX = -Math.cos(phys.heading);
-      const rightZ = Math.sin(phys.heading);
-      const carveSide = phys.leanAngle >= 0 ? -1 : 1; // 压刃外侧扇形炸出雪浪与雪晶！
-      const loftBoost = phys.inPowderZone ? 1.65 : 1.0;
-
-      for (let k = 0; k < count; k++) {
-        const fan = 0.55 + Math.random() * 0.95;
-        const px = phys.pos.x + rightX * carveSide * (0.24 + Math.random() * 0.46) + backX * (0.35 + Math.random() * 0.65);
-        const pz = phys.pos.z + rightZ * carveSide * (0.24 + Math.random() * 0.46) + backZ * (0.35 + Math.random() * 0.65);
-        this.emitPuff(
-          px, phys.pos.y + 0.16 + Math.random() * 0.22, pz,
-          backX * (1.2 + Math.random() * 2.2) + rightX * carveSide * (1.6 + Math.random() * 2.6) * fan,
-          (0.8 + Math.random() * 1.65) * loftBoost,
-          backZ * (1.2 + Math.random() * 2.2) + rightZ * carveSide * (1.6 + Math.random() * 2.6) * fan,
-          0.38 + Math.random() * 0.30
-        );
-        // 清脆飞溅雪晶扇形抛物线喷射
-        this.emitSpark(
-          px, phys.pos.y + 0.24 + Math.random() * 0.15, pz,
-          backX * (2.0 + Math.random() * 4.0) + rightX * carveSide * (2.6 + Math.random() * 4.4) * fan,
-          (1.8 + Math.random() * 2.9) * loftBoost,
-          backZ * (2.0 + Math.random() * 4.0) + rightZ * carveSide * (2.6 + Math.random() * 4.4) * fan
-        );
-        if (k % 2 === 0 && sprayPower > 0.22) {
-          this.emitChunk(
-            px, phys.pos.y + 0.22, pz,
-            backX * (1.6 + Math.random() * 3.2) + rightX * carveSide * (2.2 + Math.random() * 3.8) * fan,
-            (2.2 + Math.random() * 2.8) * loftBoost,
-            backZ * (1.6 + Math.random() * 3.2) + rightZ * carveSide * (2.2 + Math.random() * 3.8) * fan
-          );
-        }
-      }
-    }
-
-    for (let i = 0; i < this.maxCount; i++) {
-      if (this.life[i] <= 0) continue;
-      this.life[i] -= dt;
-      const o = i * 3;
-      if (this.life[i] <= 0) this.positions[o + 1] = -9999;
-      else {
-        this.vels[o] *= 1 - 1.8 * dt;
-        this.vels[o + 1] -= 4.4 * dt;
-        this.vels[o + 2] *= 1 - 1.8 * dt;
-        this.positions[o] += this.vels[o] * dt;
-        this.positions[o + 1] += this.vels[o + 1] * dt;
-        this.positions[o + 2] += this.vels[o + 2] * dt;
-      }
-    }
-    for (let i = 0; i < this.sparkCount; i++) {
-      if (this.sparkLife[i] <= 0) continue;
-      this.sparkLife[i] -= dt;
-      const o = i * 3;
-      if (this.sparkLife[i] <= 0) this.sparkPos[o + 1] = -9999;
-      else {
-        this.sparkVel[o + 1] -= 11.2 * dt;
-        this.sparkPos[o] += this.sparkVel[o] * dt;
-        this.sparkPos[o + 1] += this.sparkVel[o + 1] * dt;
-        this.sparkPos[o + 2] += this.sparkVel[o + 2] * dt;
-      }
-    }
-    for (let i = 0; i < this.chunkCount; i++) {
-      if (this.chunkLife[i] <= 0) continue;
-      this.chunkLife[i] -= dt;
-      const o = i * 3;
-      if (this.chunkLife[i] <= 0) this.chunkPos[o + 1] = -9999;
-      else {
-        this.chunkVel[o + 1] -= 13.5 * dt;
-        this.chunkPos[o] += this.chunkVel[o] * dt;
-        this.chunkPos[o + 1] += this.chunkVel[o + 1] * dt;
-        this.chunkPos[o + 2] += this.chunkVel[o + 2] * dt;
-      }
-    }
-    this.points.geometry.attributes.position.needsUpdate = true;
-    this.sparks.geometry.attributes.position.needsUpdate = true;
-    this.chunks.geometry.attributes.position.needsUpdate = true;
+    const shadow = this.blobShadow;
+    shadow.position.copy(c.center).addScaledVector(c.normal,0.012);
+    shadow.quaternion.copy(c.ground);
+    shadow.scale.set((this.currentBoard==='ski' ? .96 : .72)+c.air*.25, 1, 2.35+c.air*.1);
+    shadow.material.uniforms.opacity.value = .46 / (1+2.4*c.air);
   }
 }
 
@@ -576,7 +218,7 @@ export class SnowSprayParticles {
  * V0.8 电影感近低追尾机位（V 键支持切换：电影近景 / 标准 / 远景）+ 高位斜俯视相机
  */
 const CHASE_PRESETS = [
-  { id: 'close', label: '近景', distBase: 4.15, distSpd: 0.055, distMax: 1.25, hBase: 1.62, hSpd: 0.018, hMax: 0.42, lookAhead: 24, lookY: 1.25, sideShift: 1.35, fovBase: 54, fovAdd: 9 },
+  { id: 'close', label: '近景', distBase: 4.48, distSpd: 0.032, distMax: 0.78, hBase: 1.96, hSpd: 0.013, hMax: 0.36, lookAhead: 8, lookY: 1.14, sideShift: 1.58, fovBase: 52, fovAdd: 9 },
   { id: 'standard', label: '标准', distBase: 5.95, distSpd: 0.085, distMax: 2.0, hBase: 2.25, hSpd: 0.028, hMax: 0.68, lookAhead: 26, lookY: 1.48, sideShift: 0.95, fovBase: 58, fovAdd: 10 },
   { id: 'wide', label: '远景', distBase: 8.2, distSpd: 0.11, distMax: 2.6, hBase: 3.05, hSpd: 0.036, hMax: 0.85, lookAhead: 28, lookY: 1.65, sideShift: 0.55, fovBase: 62, fovAdd: 11 },
 ];
@@ -585,9 +227,15 @@ export class DualCameraRig {
   constructor(camera) {
     this.camera = camera;
     this.mode = 'chase';
-    this.presetIdx = 0; // 默认电影近低机位，主角占画面 ~22–26%
+    this.presetIdx = 0; // 默认电影近低机位
     this.curPos = new THREE.Vector3();
     this.curLook = new THREE.Vector3();
+    this.lastRider = new THREE.Vector3();
+    this.desiredPos = new THREE.Vector3();
+    this.desiredLook = new THREE.Vector3();
+    this.landing = 0;
+    this.onSnow = true;
+    this.lastVy = 0;
     this.curRoll = 0;
     this.curSide = 0;
     this.shakeTimer = 0;
@@ -627,6 +275,9 @@ export class DualCameraRig {
     this.initialized = false;
     this.curRoll = 0;
     this.curSide = 0;
+    this.landing = 0;
+    this.onSnow = phys.grounded;
+    this.lastRider.copy(phys.pos);
     this.update(0.016, phys, world || phys?.world || null);
   }
 
@@ -644,26 +295,33 @@ export class DualCameraRig {
     }
     const rightX = -dirZ, rightZ = dirX;
 
-    const desiredPos = new THREE.Vector3();
-    const desiredLook = new THREE.Vector3();
+    const desiredPos = this.desiredPos, desiredLook = this.desiredLook;
+    const close = this.mode === 'chase' && this.presetIdx === 0;
+    const ski = phys.boardType === 'ski';
+    this.landing *= Math.exp(-10*dt);
+    if (!this.onSnow && phys.grounded) this.landing = Math.min(1,Math.abs(this.lastVy)/7);
+    this.onSnow = phys.grounded;
+    this.lastVy = phys.vel.y;
     const p = CHASE_PRESETS[this.presetIdx];
 
     if (this.mode === 'chase') {
-      // 压弯时丝滑向弯外侧移构图，突出主角侧影、压刃张力与扑面雪浪
-      const targetSide = -phys.leanAngle * p.sideShift;
-      this.curSide += (targetSide - this.curSide) * (1 - Math.exp(-5.5 * dt));
-
-      const distBack = p.distBase + Math.min(p.distMax, phys.speed * p.distSpd);
+      // Three-quarter framing shows the back binding even on a straight run.
+      // On portrait screens reserve room for the jump button and the board tail.
+      const portrait = close ? 1 - THREE.MathUtils.smoothstep(this.camera.aspect, .48, 1.05) : 0;
+      const offset = close && !ski ? -1.36 * (1 - Math.min(1,Math.abs(phys.leanAngle)*1.45)) : 0;
+      const targetSide = (offset + phys.leanAngle*p.sideShift)*(1-.32*portrait);
+      this.curSide += (targetSide-this.curSide)*(this.initialized ? 1-Math.exp(-6.5*dt) : 1);
+      const distBack = p.distBase + portrait*.63 + Math.min(p.distMax, phys.speed * p.distSpd);
       const heightUp = p.hBase + Math.min(p.hMax, phys.speed * p.hSpd);
       desiredPos.set(
         phys.pos.x - dirX * distBack + rightX * this.curSide,
         phys.pos.y + heightUp,
         phys.pos.z - dirZ * distBack + rightZ * this.curSide
       );
-      const lookShift = phys.leanAngle * 1.65;
+      const lookShift = close ? -this.curSide*.98 - phys.leanAngle*.62 : -phys.leanAngle*.95;
       desiredLook.set(
         phys.pos.x + dirX * p.lookAhead + rightX * lookShift,
-        phys.pos.y + p.lookY,
+        phys.pos.y + p.lookY - .33*portrait,
         phys.pos.z + dirZ * p.lookAhead + rightZ * lookShift
       );
     } else {
@@ -672,10 +330,35 @@ export class DualCameraRig {
     }
 
     if (world) {
-      const camGround = world.getHeight(desiredPos.x, desiredPos.z);
+      const camGround = (world.snowHeight || world.getHeight)(desiredPos.x, desiredPos.z);
       if (desiredPos.y < camGround + 1.35) desiredPos.y = camGround + 1.35;
     }
 
+    if (close) {
+      // Cap framing errors at crests: keep a little horizon above the rider.
+      const yd = desiredPos.y - phys.pos.y;
+      desiredLook.y -= Math.max(0,yd-2.34)*2.03;
+      // A raised terrain triangle under the camera can push a skier at a
+      // convex crest up into the HUD. Limit downward pitch using the rendered
+      // rider height and the actual view distance, not the physics grid.
+      if (phys.grounded && world?.snowHeight) {
+        const focus = world.snowHeight(phys.pos.x, phys.pos.z) + .77;
+        const range = Math.hypot(desiredPos.x-phys.pos.x, desiredPos.z-phys.pos.z);
+        const ahead = Math.hypot(desiredPos.x-desiredLook.x, desiredPos.z-desiredLook.z);
+        const minPitch = Math.atan2(focus-desiredPos.y,range) + .095;
+        desiredLook.y = Math.max(desiredLook.y, desiredPos.y + Math.tan(minPitch)*ahead);
+      }
+      if (this.initialized) {
+        const dx = (phys.pos.x-this.lastRider.x)*.82, dz = (phys.pos.z-this.lastRider.z)*.82;
+        this.curPos.x+=dx; this.curPos.z+=dz;
+        this.curLook.x+=dx; this.curLook.z+=dz;
+        if (phys.grounded) {
+          const dy = (phys.pos.y-this.lastRider.y)*.82;
+          this.curPos.y+=dy; this.curLook.y+=dy;
+        }
+      }
+    }
+    this.lastRider.copy(phys.pos);
     if (!this.initialized) {
       this.curPos.copy(desiredPos);
       this.curLook.copy(desiredLook);
@@ -686,6 +369,7 @@ export class DualCameraRig {
     }
 
     this.camera.position.copy(this.curPos);
+    if (this.mode==='chase') this.camera.position.y -= .112*this.landing;
     this.camera.lookAt(this.curLook);
 
     // V0.85 高速实拍轻微雪面微颠簸 + 擦网/撞网短暂镜头震动反馈（0.16–0.26s）

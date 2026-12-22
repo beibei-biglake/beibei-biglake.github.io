@@ -1,3 +1,4 @@
+import { snowHeightSampler } from './snow-contact.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { buildHighResTrailMeshes, buildSafetyNetting } from './trail-assets.js';
 import { MAJOR_LIFT_EXITS, formatTrailInfo } from './trail-format.js';
@@ -635,7 +636,8 @@ export function buildBeidahuSceneObjects(
 
   // 2. 全部 6 条核心招牌道高精度压雪道面
   onProgress(68, '铺设 6 条招牌道 2.5m 高精度压雪道面...');
-  buildHighResTrailMeshes(scene, world);
+  const piste = buildHighResTrailMeshes(scene, world);
+  world.snowHeight = snowHeightSampler(world, piste.children[0].geometry, () => chunkSpan/currentTerrainSegs);
 
   // 3. 全线橙红防护拦网 B-Net + 岔口开口 + V 型分流网 + D9 黑道警示门
   onProgress(76, '架设全 6 条招牌道防护拦网与岔口分流网...');
