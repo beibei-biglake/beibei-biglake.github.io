@@ -176,8 +176,20 @@ const ui = {
 };
 
 function setProgress(pct, text) {
-  ui.loadingFill.style.width = `${pct}%`;
+  pct=Math.round(pct);
+  ui.loadingFill.style.width=pct+'%';
+  $('loading-number').textContent=pct+'%';
+  $('loading-bar').setAttribute('aria-valuenow',String(pct));
   if (text) ui.loadingStatus.textContent = text;
+}
+
+function cannotStart(reason,err){
+  ui.loading.hidden=false;
+  ui.loadingStatus.textContent=reason;
+  ui.loadingMeta.textContent=err?.message||'请检查网络连接后再试。';
+  $('loading-bar').hidden=$('loading-number').hidden=true;
+  $('loading-retry').hidden=false;
+  $('loading-retry').onclick=()=>window.location.reload();
 }
 
 function formatTime(sec) {
@@ -207,8 +219,7 @@ async function init() {
   try {
     renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   } catch (err) {
-    ui.loadingStatus.textContent = '当前浏览器不支持 WebGL，请使用新版 Chrome / Edge / Safari 体验。';
-    ui.loadingMeta.textContent = err.message;
+    cannotStart('当前浏览器无法开启 3D 画面，请使用支持 WebGL 的浏览器。',err);
     return;
   }
 
@@ -308,23 +319,35 @@ async function init() {
 
   const camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.65, 26000);
 
-  let world;
-  try {
-    world = await loadBeidahuWorld('../data/sim/beidahu', setProgress);
-  } catch (err) {
-    ui.loadingStatus.textContent = `地形数据加载失败：${err.message}`;
+  const initQ=QUALITY_TIERS[qualityIdx];
+  const maxAniso=Math.min(8,renderer.capabilities.getMaxAnisotropy?.()||4);
+  const stages=[0,0,0,0];
+  let stopped=false;
+  const mark=(k,ratio)=>{
+    if(stopped)return;
+    stages[k]=ratio;
+    const [land,kits,surface,air]=stages;
+    const pct=3+land*23+kits*25+surface*11+air*6;
+    setProgress(pct,land<1?'读取山脊与雪道…':kits<1?'装配滑手、雪具和缆车…':
+      surface<1?'铺设压雪纹理…':air<1?'准备天空和云影…':'布置雪场…');
+  };
+  const complete=k=>v=>{mark(k,1);return v};
+  let world,modelSlots,initialCyclesTex;
+  try{
+    const land=loadBeidahuWorld('../data/sim/beidahu',ratio=>mark(0,ratio));
+    const hasRing=land.then(w=>!!(w.range&&w.rangeNormal));
+    [world,modelSlots,initialCyclesTex]=await Promise.all([
+      land,loadOptionalModelSlots('./models',hasRing,ratio=>mark(1,ratio)),
+      loadCyclesTerrainTextures('../data/sim/beidahu',initQ.texRes,maxAniso).then(complete(2)),
+      Promise.resolve(atmosphere.sky.ready).then(complete(3)),
+    ]);
+  }catch(err){
+    stopped=true;
+    cannotStart('雪场资源加载失败',err);
     return;
   }
-
-  ui.hudAttr.textContent = world.manifest.attribution;
-  const initQ = QUALITY_TIERS[qualityIdx];
-  setProgress(50, `加载 Blender 精模、18km 外围群山环与 ${initQ.texRes.toUpperCase()} Cycles 光追贴图…`);
-  const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy?.() || 4);
-  const [modelSlots, initialCyclesTex] = await Promise.all([
-    loadOptionalModelSlots('./models', !!(world.range && world.rangeNormal)),
-    loadCyclesTerrainTextures('../data/sim/beidahu', initQ.texRes, maxAniso),
-    atmosphere.sky.ready,
-  ]);
+  ui.hudAttr.textContent=world.manifest.attribution;
+  await new Promise(requestAnimationFrame);
   sceneAnim = buildBeidahuSceneObjects(scene, world, setProgress, modelSlots, {
     terrainSegs: initQ.terrainSegs,
     weather: atmosphere.sky.uniforms,
@@ -332,7 +355,8 @@ async function init() {
     maxAniso,
   });
 
-  setProgress(97, '初始化全山 3D 沙盘、粉雪公园与幽灵车系统...');
+  setProgress(97,'准备滑行和雪场漫游…');
+  await new Promise(requestAnimationFrame);
   const zones = new SpecialZonesSystem(scene, world);
   const phys = new SkiPhysics(world);
   phys.specialZones = zones;
@@ -355,6 +379,10 @@ async function init() {
     npcSkiers.proximity?.sync(camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     riderShadow.draw(renderer,camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     renderer.render(scene,camera);
+    if(!ui.loading.hidden){
+      setProgress(100,'准备就绪');
+      ui.loading.hidden=true;
+    }
   }
   const spray = new SnowSprayParticles(skierFX,riderVis.contact,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
   const camRig = new DualCameraRig(camera);
@@ -1396,8 +1424,7 @@ async function init() {
   });
 
   // 直达挑战、乘车、指定雪道和地图优先于默认的雪场漫游
-  setProgress(100, '准备就绪！');
-  ui.loading.hidden = true;
+  setProgress(99,'准备第一帧画面…');
   pendingChallenger=parseChallengerFromHash()||(params.get('challenge')==='park'?parkChallenger(world):null);
   if(params.get('board')==='ski'&&phys.boardType!=='ski')toggleBoard();
 
@@ -2356,4 +2383,4 @@ async function init() {
   requestAnimationFrame(frame);
 }
 
-init();
+init().catch(err=>{cannotStart('雪场初始化失败',err);console.error(err)});

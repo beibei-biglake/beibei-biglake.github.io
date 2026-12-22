@@ -145,21 +145,20 @@ function prepareDistantMountainsScene(root) {
   return root;
 }
 
-export async function loadOptionalModelSlots(basePath = './models', surveyedRange = false) {
+export async function loadOptionalModelSlots(basePath='./models',surveyedRange=false,progress=()=>{}){
+  // Start GLBs and the ski rig without waiting for the elevation tiles.
+  // Only the legacy mountain ring depends on the available height data.
+  const needsRing=Promise.resolve(surveyedRange).then(v=>!v,()=>false);
   const textures=loadForestTextures();
   const granite=loadGranite();
   const turns=loadTurnMap(basePath);
   let manifest = {};
-  let rigSpec = null;
   try {
-    const mRes = await fetch(`${basePath}/slots.json`, { cache: 'no-cache' });
-    if (mRes?.ok) manifest = await mRes.json();
-    const specFile = manifest.rigSpec || 'rig-spec.json';
-    const rRes = await fetch(`${basePath}/${specFile}`, { cache: 'no-cache' }).catch(() => null);
-    if (rRes?.ok) rigSpec = await rRes.json();
-  } catch {
-    manifest = {};
-  }
+    const response=await fetch(basePath+'/slots.json',{cache:'no-cache'});
+    if(response.ok)manifest=await response.json();
+  } catch {}
+  const binding=fetch(basePath+'/'+(manifest.rigSpec||'rig-spec.json'),{cache:'no-cache'})
+    .then(r=>r.ok?r.json():null).catch(()=>null);
 
   const resolveUrl = (file) => (typeof file === 'string' && file.trim() ? `${basePath}/${file.trim()}` : null);
   const keys = [
@@ -179,14 +178,20 @@ export async function loadOptionalModelSlots(basePath = './models', surveyedRang
     'landmarkChalet',
     'landmarkLodge',
     'landmarkQingyunStone',
-    ...(surveyedRange ? [] : ['distantMountains']),
+    'distantMountains',
     'npcSnowboard',
     'npcSki',
     'landmarkNanlouMonument',
     'propFloodlight',
   ];
 
-  const loaded = await Promise.all(keys.map((k) => tryLoadGlb(resolveUrl(manifest[k]))));
+  let ready=0;
+  const loaded=await Promise.all(keys.map(async key=>{
+    const model=key==='distantMountains'&&!(await needsRing)?null:await tryLoadGlb(resolveUrl(manifest[key]));
+    progress(++ready/keys.length);
+    return model;
+  }));
+  const rigSpec=await binding;
   const raw = Object.fromEntries(keys.map((k, i) => [k, loaded[i]]));
   const loadedNames = keys.filter((k) => Boolean(raw[k])).map((k) => manifest[k]);
 

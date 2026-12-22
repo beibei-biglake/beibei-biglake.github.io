@@ -52,7 +52,9 @@ function getImagePixels(img) {
 }
 
 export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
-  onProgress(10, '读取全山 2049 高精地形、6 条招牌道与 70 条全山拓扑...');
+  let loaded=0;
+  onProgress(0);
+  const mark=item=>item.then(value=>{onProgress(++loaded/12);return value});
   const [manifest, trailsData, liftsData, treeBuf, hmImg, normImg, splatImg, reliefImg, woodsImg, horizonImg, rangeImg, rangeNormal] = await Promise.all([
     fetch(`${baseUrl}/manifest.json`).then((r) => r.json()),
     fetch(`${baseUrl}/trails.json`).then((r) => r.json()),
@@ -66,9 +68,8 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
     loadImage(`${baseUrl}/horizon.webp`).catch(()=>null),
     loadImage(`${baseUrl}/range.png`).catch(()=>null),
     loadImage(`${baseUrl}/range-normal.webp`).catch(()=>null),
-  ]);
+  ].map(mark));
 
-  onProgress(42, '解码 2049×2049 RG16 真实高程场与烘焙山脊 AO...');
   const hmPixels = getImagePixels(hmImg);
   const normPixels = getImagePixels(normImg);
   const splatPixels = getImagePixels(splatImg);
@@ -275,7 +276,7 @@ export function buildBeidahuSceneObjects(
   const initialCycles = terrainOpts.cyclesTextures || null;
   const maxAniso = terrainOpts.maxAniso || 8;
 
-  onProgress(56, '构建 8×8 高密雪山网格与 Cycles 4K 离线光追材质...');
+  onProgress(71,'铺设山坡与雪面…');
   const terrainGroup = new THREE.Group();
 
   const fallbackNormTex = new THREE.Texture(normImg);
@@ -416,10 +417,17 @@ export function buildBeidahuSceneObjects(
     const gridVertCount = vertsPerRow * vertsPerRow;
     const needSkirt = segs < 128; // 极致档 128×8=1024 与 18km 外围环山逐顶点咬合；中低档加 18m 外缘裙边防任何缝隙
     const invSegs = 1 / segs;
+    // The 32, 64 and 128 tiers land exactly on pixels of the 4 m grid.
+    // Use exact differences of the neighbours at those interior points.
+    // Keep the bilinear stencil for 48 segments and the whole outer rim.
+    const stride=hmMax/(segs*CHUNKS);
+    const aligned=Number.isInteger(stride)&&worldSize/hmMax>=2.5;
+    const factor=2.5*hmMax/worldSize;
 
     // 预建共用网格索引（64 块结构相同）
     const baseIdxCount = segs * segs * 6;
-    const baseIndices = new Uint32Array(baseIdxCount);
+    const Index=gridVertCount+2*vertsPerRow<65535?Uint16Array:Uint32Array;
+    const baseIndices = new Index(baseIdxCount);
     let ii = 0;
     for (let iz = 0; iz < segs; iz++) {
       const row0 = iz * vertsPerRow;
@@ -434,6 +442,7 @@ export function buildBeidahuSceneObjects(
       }
     }
 
+    const regularIndex=new THREE.BufferAttribute(baseIndices,1);
     let totalTris = 0;
     for (let cz = 0; cz < CHUNKS; cz++) {
       for (let cx = 0; cx < CHUNKS; cx++) {
@@ -456,6 +465,8 @@ export function buildBeidahuSceneObjects(
         let vi = 0;
         for (let iz = 0; iz <= segs; iz++) {
           const wz = z0 + iz * invSegs * chunkSpan;
+          const row=(cz*segs+iz)*stride;
+          const direct=aligned&&row>0&&row<hmMax;
           const vUv = 0.5 - wz * invWorld; // +V 朝北，严格对齐 Cycles 4K 贴图与 OpenGL 切线法线
           const ngz = Math.max(0, Math.min(normMax, ((wz + halfWorld) * invWorld * normMax + 0.5) | 0));
           const sgz = Math.max(0, Math.min(splatMax, ((wz + halfWorld) * invWorld * splatMax + 0.5) | 0));
@@ -464,14 +475,19 @@ export function buildBeidahuSceneObjects(
 
           for (let ix = 0; ix <= segs; ix++) {
             const wx = x0 + ix * invSegs * chunkSpan;
-            const wy = sampleHeightFast(wx, wz);
-
-            const hL = sampleHeightFast(wx - 2.5, wz);
-            const hR = sampleHeightFast(wx + 2.5, wz);
-            const hU = sampleHeightFast(wx, wz - 2.5);
-            const hD = sampleHeightFast(wx, wz + 2.5);
-            let nx = hL - hR, ny = 5.0, nz = hU - hD;
-            const invLen = 1 / Math.hypot(nx, ny, nz);
+            const col=(cx*segs+ix)*stride;
+            let wy,nx,nz,ny=5;
+            if(direct&&col>0&&col<hmMax){
+              const i=row*hmSize+col;
+              wy=heights[i];
+              nx=(heights[i-1]-heights[i+1])*factor;
+              nz=(heights[i-hmSize]-heights[i+hmSize])*factor;
+            }else{
+              wy=sampleHeightFast(wx,wz);
+              nx=sampleHeightFast(wx-2.5,wz)-sampleHeightFast(wx+2.5,wz);
+              nz=sampleHeightFast(wx,wz-2.5)-sampleHeightFast(wx,wz+2.5);
+            }
+            const invLen=1/Math.sqrt(nx*nx+25+nz*nz);
             nx *= invLen; ny *= invLen; nz *= invLen;
 
             const ngx = Math.max(0, Math.min(normMax, ((wx + halfWorld) * invWorld * normMax + 0.5) | 0));
@@ -522,7 +538,7 @@ export function buildBeidahuSceneObjects(
         let finalIndices;
         if (borderEdges > 0) {
           const skirtIdxCount = borderEdges * segs * 6;
-          finalIndices = new Uint32Array(baseIdxCount + skirtIdxCount);
+          finalIndices = new Index(baseIdxCount + skirtIdxCount);
           finalIndices.set(baseIndices, 0);
           let skIdx = baseIdxCount;
           let skVert = gridVertCount;
@@ -565,7 +581,7 @@ export function buildBeidahuSceneObjects(
         geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
         geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-        geo.setIndex(new THREE.BufferAttribute(finalIndices, 1));
+        geo.setIndex(finalIndices===baseIndices?regularIndex:new THREE.BufferAttribute(finalIndices,1));
         refineBankMesh(geo,world.banks,cx,cz);
         cutPlatforms(geo,world.terrainCuts.filter(st=>st.stationX>x0-platformReach&&st.stationX<x0+chunkSpan+platformReach&&
           st.stationZ>z0-platformReach&&st.stationZ<z0+chunkSpan+platformReach));
@@ -620,7 +636,7 @@ export function buildBeidahuSceneObjects(
     }
   }
 
-  onProgress(68,'雕刻雪道边缘与压雪纹理…');
+  onProgress(75,'铺设雪道与压雪纹理…');
   const piste=buildHighResTrailMeshes(scene,world,mountainLight,snow);
   world.snowHeight = snowHeightSampler(world, piste.children[0].geometry, () => chunkSpan/currentTerrainSegs);
 
@@ -640,7 +656,7 @@ export function buildBeidahuSceneObjects(
   const forest=createWinterForest(scene,world,modelSlots,mountainLight.uniforms,()=>currentTerrainSegs,lifts.routes);
 
   // 6. 北大湖两大山顶实景打卡广场（大顶子山 1200M 顶门 + 南楼山 1404.8M 主峰）+ 山脚地标与终点拱门
-  onProgress(93, '搭建北大湖山顶打卡标志物（海拔牌、顶门咖啡、雪狐、测风旗）...');
+  onProgress(93,'点亮山顶小屋与雪道灯光…');
   const landmarkGroup = new THREE.Group();
   const animatedFlags = [];
   const lmMap = Object.fromEntries((manifest.landmarks || []).map((l) => [l.id, l]));

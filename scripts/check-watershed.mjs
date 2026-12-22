@@ -20,13 +20,22 @@ assert.ok(changed>world.heights.length*.55 && maxChange>4);
 console.log(changed,'changed samples, max visual offset',maxChange,'m');
 world.banks=surveyBanks(world,128);
 console.log('Refined cells',world.banks.count);
+// Erosion must not disturb marked routes. Prove this on the original
+// surface AND after cutting the stations and the village into both sides.
+// check-platforms and check-village independently raycast those meshes.
 const stock={getHeight:world.getHeight,manifest:world.manifest};
+const uncut={...world,terrainCuts:[]};
+const platforms={...stock,terrainCuts:world.terrainCuts};
+let excavated=0;
 let samples=0;
 function locked(x,z){
   assert.equal(world.renderHeight(x,z),world.getHeight(x,z),'Unprotected point '+[x,z]);
   for(const step of [8,16,1024/48,32]){
-    const a=terrainHeight(stock,x,z,step),b=terrainHeight(world,x,z,step);
-    assert.equal(a,b,'Terrain offset at '+[x,z,step]);
+    const a=terrainHeight(stock,x,z,step);
+    assert.equal(a,terrainHeight(uncut,x,z,step),'Uncut terrain offset at '+[x,z,step]);
+    const expected=terrainHeight(platforms,x,z,step);
+    if(expected!==a)excavated++;
+    assert.equal(expected,terrainHeight(world,x,z,step),'Platform offset at '+[x,z,step]);
   }
   samples++;
 }
@@ -48,7 +57,8 @@ const powder=world.manifest.powderZone;
 for(let i=0;i<360;i++){
   locked(powder.center[0]+Math.cos(i)*powder.radiusX,powder.center[2]+Math.sin(i)*powder.radiusZ);
 }
-console.log(samples,'protected locations × 4 tiers, all original heights');
+assert.ok(excavated>0);
+console.log(samples,'protected locations × 4 tiers,',excavated,'platform cuts. No additional erosion.');
 const image=decodePng(readFileSync(new URL('../data/sim/beidahu/range.png',import.meta.url)));
 const range=makeRange(world,image);
 let vertices=0,triangles=0;

@@ -15,4 +15,4 @@
 2. Blender 5.3 后台运行 cycles.py 生成光照，再分别加 -- preview 和 -- preview ring 渲染两张预览。
 3. Python 运行 pack.py 生成 WebP 并校验环山索引、四边高度及图片尺寸。
 
-数据来源沿用项目 manifest。核心区 AWS Terrain Tiles Terrarium z14，外围 z11（9 张瓦片，约 55 米地面像素），雪道 © OpenStreetMap contributors / OpenSkiMap (ODbL)。环山与核心同一局部投影。保留站点数据署名。
+数据来源沿用项目 manifest。核心区 AWS Terrain Tiles Terrarium z14，当前外围 `range.png` 使用 `foothills.py` 烘焙的 z12（36 张瓦片）。备用的 `distant-mountains.glb` 采用旧版 z11（9 张瓦片），雪道 © OpenStreetMap contributors / OpenSkiMap (ODbL)。环山与核心同一局部投影。保留站点数据署名。

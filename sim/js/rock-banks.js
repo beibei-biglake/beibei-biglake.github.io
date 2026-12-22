@@ -181,7 +181,7 @@ export function refineBankMesh(geo,banks,cx,cz){
     return {name,size,dst};
   });
   const [pos,norm]=attrs.map(s=>s.dst);
-  const indices=new Uint32Array(faces*3);
+  const indices=count+extra<65535?new Uint16Array(faces*3):new Uint32Array(faces*3);
   let k=count,o=0;
   const tri=(a,b,c)=>{indices[o++]=a;indices[o++]=b;indices[o++]=c};
   // Fan only the triangle sharing a subdivided edge. Preserve its plane
