@@ -1,3 +1,4 @@
+import {loadWeather,weatherUniforms,cloudColour,layer} from './weather-volume.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 // Colours are specified in sRGB, converted to linear values by THREE.Color.
@@ -19,6 +20,14 @@ export function createWinterSky() {
     sun: {value:new THREE.Vector3()},
     atlas: {value:atlas},
     drift: {value:0},
+    uSlab:{value:null}, uCloudNoise:{value:null},
+    uPathLight:{value:null}, uCirrus:{value:null},
+    uWeatherOffset:{value:new THREE.Vector2()},
+    uIceOffset:{value:new THREE.Vector2()},
+    uCloudEddy:{value:new THREE.Vector2()},
+    uMistOffset:{value:new THREE.Vector2()},
+    uAirField:{value:null},
+    uCloudSteps:{value:0},
     dawn: {value:0},
     night: {value:0},
   };
@@ -39,6 +48,7 @@ export function createWinterSky() {
       varying vec2 vUv;
       varying vec3 vRay;
       uniform sampler2D atlas;
+      ${weatherUniforms}
       uniform vec3 sky[7], sun;
       uniform float drift, dawn, night;
       void main() {
@@ -48,31 +58,49 @@ export function createWinterSky() {
         float forward = max(0.,mu);
         float side = pow(forward,4.);
         float hot = max(0.,1.-mu);
-        float altitude = (vUv.y-.5)*4.;
-        // Project the two wind layers onto the spherical horizon.
-        vec3 weather = texture2D(atlas,vec2(vUv.x+drift,altitude)).rgb;
-        float high = texture2D(atlas,vec2(vUv.x+.12+drift*2.,altitude*.8)).b;
-        float fade = smoothstep(.036,.147,altitude)*(1.-smoothstep(.72,1.,altitude));
-        float density = smoothstep(.022,.96,weather.r);
-        float coverage = density*fade*(.75+.13*dawn-.52*night);
-        float light = smoothstep(.14,.91,weather.g/max(.08,weather.r));
-        float edge = smoothstep(.05,.45,density)*(1.-smoothstep(.46,.99,density));
-        vec3 color = mix(sky[0],sky[1],smoothstep(-.025,.18,y));
-        color = mix(color,sky[2],smoothstep(.07,.50,y));
-        color = mix(color,sky[3],smoothstep(.36,1.,y));
-        color = mix(color,sky[6],(.17+.22*dawn)*side);
-        color += sky[6]*(.18+.30*dawn)*exp(-hot*19.);
-        high *= smoothstep(.053,.18,altitude)*(1.-smoothstep(.80,1.20,altitude));
-        color = mix(color,sky[5],high*(.17+.11*dawn-.105*night));
-        vec3 cloud = mix(sky[4],sky[5],light);
-        cloud += sky[6]*(.23*side+.10*dawn)*edge;
-        color = mix(color,cloud,coverage);
+        vec3 color=mix(sky[0],sky[1],smoothstep(-.025,.18,y));
+        color=mix(color,sky[2],smoothstep(.07,.50,y));
+        color=mix(color,sky[3],smoothstep(.36,1.,y));
+        color=mix(color,sky[6],(.17+.22*dawn)*side);
+        color+=sky[6]*((.18+.30*dawn)*exp(-hot*19.));
+        float coverage=0.;
+        ${cloudColour}
+        if(uCloudSteps<=0){
+          float altitude = (vUv.y-.5)*4.;
+          vec3 weather = texture2D(atlas,vec2(vUv.x+drift,altitude)).rgb;
+          float high = texture2D(atlas,vec2(vUv.x+.12+drift*2.,altitude*.8)).b;
+          float fade = smoothstep(.036,.147,altitude)*(1.-smoothstep(.72,1.,altitude));
+          float density = smoothstep(.022,.96,weather.r);
+          coverage = density*fade*(.75+.13*dawn-.52*night);
+          float light = smoothstep(.14,.91,weather.g/max(.08,weather.r));
+          float edge = smoothstep(.05,.45,density)*(1.-smoothstep(.46,.99,density));
+          high *= smoothstep(.053,.18,altitude)*(1.-smoothstep(.80,1.20,altitude));
+          color = mix(color,sky[5],high*(.17+.11*dawn-.105*night));
+          vec3 cloud = mix(sky[4],sky[5],light);
+          cloud += sky[6]*(.23*side+.10*dawn)*edge;
+          color = mix(color,cloud,coverage);
+        }
         // A short bloom and a small disc, attenuated behind dense cloud.
         float radius = mix(.011,.018,night);
         float disc = 1.-smoothstep(radius*.83,radius*1.18,sqrt(2.*hot));
-        float through = 1.-coverage*.85;
-        color += sky[6]*(.41*exp(-hot*210.) + .72*exp(-hot*1700.))*through;
-        color = mix(color,mix(vec3(1.,.99,.92),vec3(.91,.966,1.),night),disc*through);
+        float through=max(.04,1.-coverage*(.82+.59*night));
+        color += sky[6]*((.45-.31*night)*exp(-hot*135.) + (.68-.41*night)*exp(-hot*1070.))*through;
+        vec3 surface=vec3(1.,.993,.934);
+        if(disc>.001 && night>.5){
+          // Project onto a sphere for the lit limb, dark maria and highlands.
+          vec3 right=normalize(cross(sun,vec3(0.,1.,0.)));
+          vec2 uv=vec2(dot(dir,right),dot(dir,cross(right,sun)))/radius;
+          vec3 moon=vec3(uv,sqrt(max(0.,1.-dot(uv,uv))));
+          float lit=max(0.,dot(moon,normalize(vec3(.426,.255,1.))));
+          float relief=.75;
+          if(uCloudSteps>0){
+            float sea=textureLod(uCloudNoise,.42+moon*.172,0.).r;
+            float dust=textureLod(uCloudNoise,moon*.46,0.).r;
+            relief=.77+.18*smoothstep(.29,.63,sea)+.18*dust;
+          }
+          surface=vec3(.887,.954,1.)*relief*(.457+.59*sqrt(lit));
+        }
+        color=mix(color,surface,disc*through);
         gl_FragColor = vec4(color,1.);
         #include <colorspace_fragment>
         // Keep the shallow night gradients clean at 8-bit output.
@@ -83,8 +111,25 @@ export function createWinterSky() {
   const mesh = new THREE.Mesh(new THREE.SphereGeometry(1,96,48),material);
   mesh.frustumCulled = false;
   mesh.renderOrder = 8;
+  let detail=0,volume,ready;
+  function install(field){
+    volume=field;
+    uniforms.uAirField.value=field.projection;
+    uniforms.uSlab.value=field.slab;
+    uniforms.uCloudNoise.value=field.detail;
+    uniforms.uPathLight.value=field.air;
+    uniforms.uCirrus.value=field.veil;
+    uniforms.uCloudSteps.value=detail;
+    return field;
+  }
   return {
-    mesh,
+    mesh,uniforms,
+    get ready(){return ready},
+    quality(segments){
+      detail=segments>=128?40:segments>=64?26:segments>=48?17:0;
+      if(detail&&!ready)ready=loadWeather().then(install).catch(()=>null);
+      uniforms.uCloudSteps.value=volume ? detail : 0;
+    },
     apply(preset) {
       palette[preset.id].forEach((hex,i)=>colours[i].setHex(hex));
       uniforms.sun.value.copy(preset.sunDir);
@@ -93,6 +138,16 @@ export function createWinterSky() {
     },
     update(dt) {
       uniforms.drift.value = (uniforms.drift.value+dt*.000105)%1;
+      // Different altitude bands shear in the wind. Wrap each independent
+      // UV field on its own period to avoid any visible jump during long runs.
+      function advect(offset,vx,vz,span){
+        offset.x=(offset.x-dt*vx/span)%1;
+        offset.y=(offset.y-dt*vz/span)%1;
+      }
+      advect(uniforms.uWeatherOffset.value,9.36,3.67,layer.period);
+      advect(uniforms.uCloudEddy.value,1.18,-.976,layer.period/10);
+      advect(uniforms.uIceOffset.value,11.56,3.18,38100);
+      advect(uniforms.uMistOffset.value,2.38,.74,2900);
     },
   };
 }

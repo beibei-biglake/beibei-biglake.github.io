@@ -287,6 +287,7 @@ async function init() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, q.dprCap));
     renderer.setSize(window.innerWidth, window.innerHeight);
     atmosphere.syncFogDensity();
+    atmosphere.sky.quality(q.terrainSegs);
     atmosphere.floodlights?.air.setDetail(q.shadows);
     syncShadowActive();
     imprints?.setQuality(q.terrainSegs);
@@ -315,9 +316,11 @@ async function init() {
   const [modelSlots, initialCyclesTex] = await Promise.all([
     loadOptionalModelSlots('./models', !!(world.range && world.rangeNormal)),
     loadCyclesTerrainTextures('../data/sim/beidahu', initQ.texRes, maxAniso),
+    atmosphere.sky.ready,
   ]);
   sceneAnim = buildBeidahuSceneObjects(scene, world, setProgress, modelSlots, {
     terrainSegs: initQ.terrainSegs,
+    weather: atmosphere.sky.uniforms,
     cyclesTextures: initialCyclesTex,
     maxAniso,
   });

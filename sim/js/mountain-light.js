@@ -1,3 +1,4 @@
+import {mountainAir,airUniforms} from './mountain-air.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 // A single red channel over the lit part of the resort. Splat on the XZ
@@ -65,7 +66,7 @@ function forestTexture() {
   return tex;
 }
 
-export function createMountainLight(horizonImage) {
+export function createMountainLight(horizonImage,weather) {
   const horizon=horizonImage ? new THREE.Texture(horizonImage):
     new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1);
   horizon.needsUpdate=true;
@@ -74,6 +75,7 @@ export function createMountainLight(horizonImage) {
     uLightFrame:{value:new THREE.Vector4()},
     uHorizon:{value:horizon},
     uWoods:{value:forestTexture()},
+    ...airUniforms(weather),
     uNight:{value:0}, uDawn:{value:0},
     uSunVector:{value:new THREE.Vector3(.86,.3,-.38).normalize()},
   };
@@ -96,6 +98,7 @@ export function createMountainLight(horizonImage) {
         uniform vec4 uLightFrame;
         uniform float uNight, uDawn;
         uniform vec3 uSunVector;
+        ${mountainAir}
       ` + shader.fragmentShader;
       // Cover, tree shadows and the aerial perspective use the same world
       // coordinates for the piste mesh, the landscape and the horizon.
@@ -136,6 +139,9 @@ export function createMountainLight(horizonImage) {
         // slopes toward sky blue while keeping local snow texture readable.
         vec3 shade=mix(vec3(.47,.606,.801),vec3(.456,.558,.824),uDawn);
         outgoingLight*=mix(vec3(1.),shade,occluded);
+        float driftShade=cloudShadow(site)*overview*(1.-.78*occluded);
+        vec3 cloudTint=mix(vec3(.688,.805,.953),vec3(.739,.779,.934),uDawn);
+        outgoingLight*=mix(vec3(1.),cloudTint,driftShade*(.68+.32*farM));
         outgoingLight*=1.-enclosed*(.09+.194*farM);
         #include <opaque_fragment>
       `);
@@ -148,7 +154,10 @@ export function createMountainLight(horizonImage) {
         coverM*=overview*(1.-smoothstep(7100.,14300.,rangeM));
         vec3 air=mix(vec3(.58,.727,.867),vec3(.952,.711,.662),uDawn);
         air=mix(air,vec3(.117,.202,.337),uNight);
+        if(uCloudSteps>0)coverM*=1.-.283*floorMist;
         gl_FragColor.rgb=mix(gl_FragColor.rgb,air,coverM);
+        vec4 inversion=valleyAir(site,rangeM);
+        gl_FragColor.rgb=mix(gl_FragColor.rgb,inversion.rgb,inversion.a);
       `);
       if (lit) {
         shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `

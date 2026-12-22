@@ -1,3 +1,4 @@
+import {immerse} from './mountain-air.js';
 import { surveyBanks, refineBankMesh } from './rock-banks.js';
 import { createOutcrops } from './outcrops.js';
 import { patchCliff } from './crag-material.js';
@@ -280,7 +281,7 @@ export function buildBeidahuSceneObjects(
   fallbackCyclesTex.colorSpace = THREE.SRGBColorSpace;
   fallbackCyclesTex.needsUpdate = true;
 
-  const mountainLight = createMountainLight(world.horizonImg);
+  const mountainLight = createMountainLight(world.horizonImg,terrainOpts.weather);
   const terrainUniforms = {
     uCyclesLightmap: { value: initialCycles?.lightmapTex || fallbackCyclesTex },
     uAlbedoDetail: { value: initialCycles?.albedoTex || fallbackWhiteTex },
@@ -887,6 +888,8 @@ export function buildBeidahuSceneObjects(
   finishArch.rotation.y = Math.atan2(endPt[0] - endPrev[0], endPt[2] - endPrev[2]);
   landmarkGroup.add(finishArch);
 
+  immerse(landmarkGroup,mountainLight.uniforms);
+  immerse(lifts.group,mountainLight.uniforms);
   scene.add(landmarkGroup);
   for(const cluster of snow.pools.entries)snow.pools.bake(cluster);
 
@@ -899,6 +902,7 @@ export function buildBeidahuSceneObjects(
     signpostGroup.add(signObj.group);
     if (signObj.beacon) beacons.push(signObj.beacon);
   }
+  immerse(signpostGroup,mountainLight.uniforms);
   scene.add(signpostGroup);
 
   return {

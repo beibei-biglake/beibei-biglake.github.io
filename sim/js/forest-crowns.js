@@ -1,3 +1,4 @@
+import {mountainAir,airUniforms} from './mountain-air.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { forestRandom } from './rime-trees.js';
 
@@ -66,6 +67,7 @@ export function distantForest(world,trees,atlas,light,ranges) {
   geo.instanceCount=count;
   const mat=new THREE.ShaderMaterial({
     uniforms:{
+      ...airUniforms(light),
       uCrowns:{value:atlas}, uRanges:ranges, uHorizon:light.uHorizon,
       uDawn:light.uDawn, uNight:light.uNight, uSunVector:light.uSunVector,
     },
@@ -76,8 +78,11 @@ export function distantForest(world,trees,atlas,light,ranges) {
       uniform vec4 uRanges;
       uniform vec3 uSunVector;
       uniform sampler2D uHorizon;
-      uniform float uDawn;
+      uniform float uDawn,uNight;
+      #define CROWN_RANGE
+      ${mountainAir}
       varying vec2 vLight;
+      varying vec4 vIce;
       varying vec2 vTex;
       varying vec4 vFog;
       varying vec3 vCover;
@@ -114,6 +119,8 @@ export function distantForest(world,trees,atlas,light,ranges) {
         vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
         vec3 shade=textureLod(uHorizon,vec2(anchor.x,-anchor.z)/8192.+.5,1.).rgb;
         vLight.x=mix(shade.r,shade.g,uDawn)*max(0.,dot(n,uSunVector));
+        vLight.x*=1.-cloudShadow(anchor.xyz)*.407;
+        vIce=valleyAir(anchor.xyz,d);
         vLight.y=smoothstep(668.,1252.,anchor.y+162.*slope.y+48.*sin(anchor.x*.021));
         vFog=vec4(smoothstep(280.,3300.,d),shape.w*(.86+.13*sun),
           1.-smoothstep(650.,1250.,anchor.y),smoothstep(215.,660.,d));
@@ -122,6 +129,7 @@ export function distantForest(world,trees,atlas,light,ranges) {
     fragmentShader:`
       uniform sampler2D uCrowns;
       varying vec2 vLight;
+      varying vec4 vIce;
       uniform float uDawn,uNight;
       varying vec2 vTex;
       varying vec4 vFog;
@@ -149,6 +157,7 @@ export function distantForest(world,trees,atlas,light,ranges) {
         vec3 air=mix(vec3(.612,.746,.877),vec3(.952,.711,.662),uDawn);
         air=mix(air,vec3(.117,.202,.337),uNight);
         vec3 result=mix(ink*foliage,air,.046+.089*vFog.z+.263*vFog.x);
+        result=mix(result,vIce.rgb,vIce.a);
         gl_FragColor=vec4(result,cover*(1.-.078*vFog.x));
       }`,
   });

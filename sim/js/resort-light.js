@@ -131,6 +131,7 @@ export function windowMaterial(uniforms) {
         reflection+=vec3(1.,.8,.6)*sun*(1.-uNight)*1.3;
         reflection+=frost*vec3(.29,.33,.37)*(.55-.36*uNight);
         float opacity=mix(.44,.13,uNight)+.41*fresnel+.088*air+.13*frost;
+        opacity*=1.-smoothstep(215.,649.,distance(cameraPosition,point));
         gl_FragColor=vec4(reflection,min(.97,opacity));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

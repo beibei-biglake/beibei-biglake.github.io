@@ -1,3 +1,4 @@
+import {layer} from './weather-volume.js';
 import { addResortNight } from './resort-night.js';
 import { bakeFloodlights } from './mountain-light.js';
 import { createWinterSky } from './winter-sky.js';
@@ -259,7 +260,7 @@ export function buildNightFloodlightSystem(scene, world, modelSlots, mountainLig
   };
 }
 
-function createCrispStarfield() {
+function createCrispStarfield(sky) {
   // 清澈精致夜空星点层（sizeAttenuation=false 像素级细星，带冷蓝/暖金微色差与自然明暗错落，仅 1 Draw Call）
   const STAR_COUNT = 1790;
   const pos = new Float32Array(STAR_COUNT * 3);
@@ -276,7 +277,7 @@ function createCrispStarfield() {
     pos[i * 3 + 1] = Math.sin(elev) * R;
     pos[i * 3 + 2] = Math.cos(elev) * Math.sin(theta) * R;
 
-    const mag = 0.34 + Math.pow(rnd(), 1.8) * 0.66;
+    const mag = 0.26 + Math.pow(rnd(), 2.31) * 0.74;
     const tint = rnd();
     const r = (tint < 0.22 ? 1.0 : tint > 0.75 ? 0.80 : 0.94) * mag;
     const g = (tint < 0.22 ? 0.91 : tint > 0.75 ? 0.90 : 0.97) * mag;
@@ -305,7 +306,7 @@ function createCrispStarfield() {
     new THREE.PointsMaterial({
       map: new THREE.CanvasTexture(c),
       vertexColors: true,
-      size: 2.35,
+      size: 2.75,
       sizeAttenuation: false,
       transparent: true,
       opacity: 0.92,
@@ -314,11 +315,41 @@ function createCrispStarfield() {
     })
   );
   pts.material.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', [
-      'vec4 mvPosition = vec4(mat3(viewMatrix)*transformed,1.);',
-      'gl_Position = projectionMatrix * mvPosition;',
-      'gl_Position.z = gl_Position.w*.999999;',
-    ].join('\n'));
+    const {uSlab,uWeatherOffset,uCloudSteps,sun}=sky;
+    Object.assign(shader.uniforms,{uSlab,uWeatherOffset,uCloudSteps,sun});
+    shader.vertexShader=`
+      uniform highp sampler3D uSlab;
+      uniform vec2 uWeatherOffset;
+      uniform int uCloudSteps;
+      uniform vec3 sun;
+      varying float vTransmitted;
+    `+shader.vertexShader.replace('#include <project_vertex>',`
+      vec4 mvPosition=vec4(mat3(viewMatrix)*transformed,1.);
+      gl_Position=projectionMatrix*mvPosition;
+      gl_Position.z=gl_Position.w*.999999;
+      vec3 dir=normalize(transformed);
+      float glare=smoothstep(.00057,.19,1.-dot(dir,sun));
+      vTransmitted=smoothstep(.053,.28,dir.y)*sqrt(glare);
+      if(uCloudSteps>0&&gl_Position.w>0.){
+        vec2 incline=dir.xz/max(dir.y,.03);
+        vec2 uv=(cameraPosition.xz+incline*(${layer.bottom}.-min(cameraPosition.y,1840.)))/${layer.period}.;
+        uv+=.5+uWeatherOffset;
+        float thickness=0.;
+        for(int i=0;i<13;i++){
+          float z=(float(i)+.5)/13.;
+          vec2 q=uv+incline*(z*${layer.depth}./${layer.period}.);
+          thickness+=textureLod(uSlab,vec3(q,z),0.).r;
+        }
+        vTransmitted*=exp(-thickness*.424/dir.y);
+      }
+    `).replace('gl_PointSize = size;',`
+      gl_PointSize=size*(.61+.76*color.g*color.g);
+    `);
+    shader.fragmentShader='varying float vTransmitted;\n'+shader.fragmentShader
+      .replace('#include <opaque_fragment>',`
+        diffuseColor.a*=vTransmitted;
+        #include <opaque_fragment>
+      `);
   };
   pts.frustumCulled = false;
   pts.visible = false;
@@ -339,7 +370,7 @@ export class AtmosphereController {
     this.sky = createWinterSky();
     this.sky.apply(ATMOSPHERE_PRESETS[0]);
     this.skyMesh = this.sky.mesh;
-    this.starfield = createCrispStarfield();
+    this.starfield = createCrispStarfield(this.sky.uniforms);
     scene.add(this.skyMesh, this.starfield);
   }
 
