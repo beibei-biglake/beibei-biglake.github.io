@@ -18,7 +18,8 @@
 | `prop-snowgun.glb` | 工业炮筒式造雪机（含三脚架/保护垫） | 高 `3.6 m`，沿主力雪道每 ~140m 矗立 1 台（InstancedMesh） | 91.2 KB |
 | `prop-groomer.glb` | 鲜红色履带压雪车（推雪铲+旋耕器） | 长 `7.8 m`，停靠 G 索顶门广场与奥体大厅广场 | 195.4 KB |
 | `landmark-qingyun-stone.glb` | 青云大道「一步青云」打卡石碑 | 高 `3.2 m`，碑面局部 `(0,1.59,1.01)` 贴合 `2.06×0.98 m` 铭牌 | 85.2 KB |
-| `landmark-fox.glb` | 大顶子山顶门雪狐雕塑 | 高 `3.6 m`，落位 1200M 顶门广场 | 116.7 KB |
+| `landmark-snowfox.glb` | 顶门白狐，围巾、胸章、雪台 | 高 `3.6 m`，23,942 三角形，源码 `src/snowfox.py` | 763.3 KiB |
+| `landmark-fox.glb` | 初版顶门雪狐，保留供自选 | 高 `3.6 m` | 116.7 KB |
 | `landmark-summit-gate.glb` | 山顶海拔打卡门框 | 高 `4.2 m`，落位 1200M 顶门与 1404.8M 南楼顶峰 | 73.8 KB |
 | `landmark-chalet.glb` | 大顶子山 1200M 顶门小木屋 | 高 `6.8 m`（宽 `14 m`），自带露台/长椅/插板架 | 130.0 KB |
 | `landmark-lodge.glb` | 奥体中心雪具大厅主建筑 | 高 `9.5 m`（宽 `26 m`），落位山脚奥体中心主广场 | 184.1 KB |

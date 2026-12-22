@@ -23,6 +23,8 @@ export const tourStops=[
     shot:{index:186,arc:[2.856,1.199],radius:[7.348,3.935],height:[2.829,.567],lens:[46,42],span:4.87}},
   {id:'park',title:'奥体地形公园',lift:'E',route:'zone-park',duration:11.5,
     shot:{kind:'park',span:4.32,arc:[1.29,-1.31],radius:[5.85,6.2],height:[1.73,1.02],lens:[44,43],aim:.81}},
+  {id:'fox',title:'顶门雪狐',lift:'G',route:'d14-qingyun',duration:9.8,
+    house:'snowFox',from:[-.858,1.958,6.542,-.029,1.746,.26,44],to:[4.201,1.452,5.756,-.059,1.799,.243,43]},
 ];
 
 function look(camera,eye,point,lens){
@@ -63,7 +65,7 @@ export function scenicView(camera,world,stop,trip,u){
 // No cropping or postprocess pass is needed for the offset composition.
 export function composeTour(camera,stop,clean,w,h){
   const portrait=1-smoothstep(w/h,.74,1.23);
-  const x=stop.shot ? .148 : stop.cabin ? .114 : .068;
+  const x=stop.shot ? .148 : stop.cabin||stop.id==='fox' ? .114 : .068;
   const dx=clean?0:-w*x*smoothstep(w/h,.86,1.53);
   const dy=clean?0:h*lerp(.024,.111,portrait);
   camera.setViewOffset(w,h,dx,dy,w,h);

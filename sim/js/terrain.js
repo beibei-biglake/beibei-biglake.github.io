@@ -666,13 +666,20 @@ export function buildBeidahuSceneObjects(
   snow.pools.add(chalet,38,cafeLights,cafeCover);
   world.summitCafe=chalet;
 
-  // (1b) 北大湖顶门网红白狐狸雕塑（Blender landmark-fox.glb，稳落小木屋前广场 C 位面向滑手）
+  // (1b) 山顶打卡处的白狐雕塑，座圈略低于压雪面。
   const foxX = d14Start[0] + srx * 13.5 + sdx * 6.0;
   const foxZ = d14Start[2] + srz * 13.5 + sdz * 6.0;
   const foxObj = modelSlots?.landmarkFox ? modelSlots.landmarkFox.clone() : createFallbackSnowFox();
-  foxObj.position.set(foxX, getHeight(foxX, foxZ) - 0.06, foxZ);
+  foxObj.position.set(foxX,world.snowHeight(foxX,foxZ)-.146,foxZ);
   foxObj.rotation.y = Math.atan2(-srx, -srz) - 0.45;
-  landmarkGroup.add(plazaLight(foxObj,mountainLight.uniforms,0.61));
+  world.snowFox=foxObj;
+  // Local spill around the plinth. The cross-shaped contact matte leaves
+  // the outside corners of the round base clear even on the low preset.
+  snow.pools.add(foxObj,13,[
+    {x:-1.34,z:1.28,rx:2.335,rz:2.927,power:1.954},
+    {x:1.34,z:1.28,rx:2.335,rz:2.927,power:1.954},
+  ],[[0,0,2.566,1.328,.796,.718],[0,0,1.436,2.386,.724,.67],[0,0,2.015,1.952,.739,.558]]);
+  landmarkGroup.add(plazaLight(foxObj,mountainLight.uniforms,1.149));
 
   // (1c) 大顶子山 1200M 高清海拔打卡立牌（与白狐狸和 J0 方向牌自然错位、互不遮挡）
   const sign1200X = d14Start[0] + srx * 21.9 + sdx * 2.7;
