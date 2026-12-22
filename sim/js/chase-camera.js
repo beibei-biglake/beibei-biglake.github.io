@@ -1,0 +1,213 @@
+import * as T from '../vendor/three.module.min.js';
+
+const {clamp,smoothstep,lerp,degToRad,radToDeg}=T.MathUtils;
+const view=(id,label,distance,extend,height,rise,fovBase,fovAdd,offset)=>({
+  id,label,distance,extend,height,rise,fovBase,fovAdd,offset,
+});
+const presets=[
+  view('close','近景',4.48,.78,1.96,.36,52,9,.354),
+  view('carve','贴刃',3.04,.70,1.16,.22,46,8,.232),
+  view('standard','标准',5.95,2,2.25,.68,58,10,.358),
+  view('wide','远景',8.2,2.6,3.05,.85,62,11,.386),
+];
+const overhead=view('overhead','俯视',26,0,42,0,52,0,.386);
+const v=()=>new T.Vector3();
+const damp=(x,target,rate,dt)=>lerp(x,target,-Math.expm1(-rate*dt));
+
+// Guide the jib around the *inside* of the nearby fence. Slide along it
+// in preference to zooming the lens or teleporting through the mesh.
+function clearFence(world,eye,p,radius){
+  if(!world?.queryNearbyNets)return;
+  for(const s of world.queryNearbyNets(p.x,p.z)){
+    const dx=s.x2-s.x1,dz=s.z2-s.z1;
+    const len=dx*dx+dz*dz;
+    if(len<1e-4)continue;
+    const amount=((eye.x-s.x1)*dx+(eye.z-s.z1)*dz)/len;
+    if(amount<-.15||amount>1.15)continue;
+    const dist=(p.x-s.x1)*s.nx+(p.z-s.z1)*s.nz;
+    if(dist<=0||dist>radius+1.5)continue;
+    const margin=(eye.x-s.x1)*s.nx+(eye.z-s.z1)*s.nz;
+    if(margin>=.78)continue;
+    const lift=.78-margin;
+    eye.x+=s.nx*lift;
+    eye.z+=s.nz*lift;
+    const range=Math.hypot(eye.x-p.x,eye.z-p.z);
+    if(range<radius*.92){
+      const side=(eye.x-p.x)*dx+(eye.z-p.z)*dz;
+      const slide=(side<0?-1:1)*Math.sqrt((radius*.92)**2-range**2)/Math.sqrt(len);
+      eye.x+=dx*slide;
+      eye.z+=dz*slide;
+    }
+  }
+}
+
+export class DualCameraRig{
+  constructor(camera){
+    this.camera=camera;
+    this.mode='chase';
+    this.presetIdx=0;
+    this.initialized=false;
+    this.curPos=v();
+    this.curLook=v();
+    this.desiredPos=v();
+    this.lastRider=v();
+    this.time=this.shakeTimer=this.shakeIntensity=0;
+    this.shakeDuration=.18;
+  }
+  triggerShake(intensity=.7,duration=.18){
+    this.shakeIntensity=Math.max(this.shakeIntensity,intensity);
+    this.shakeDuration=Math.max(.1,duration);
+    this.shakeTimer=Math.max(this.shakeTimer,duration);
+  }
+  toggleMode(){
+    this.mode=this.mode==='chase'?'overhead':'chase';
+    return this.mode;
+  }
+  cyclePreset(){
+    this.presetIdx=(this.presetIdx+1)%presets.length;
+    return this.getPreset();
+  }
+  setPreset(id){
+    const idx=presets.findIndex(p=>p.id===id);
+    if(idx>=0)this.presetIdx=idx;
+    return this.getPreset();
+  }
+  getPreset(){return presets[this.presetIdx]}
+
+  // Swoop and play must share the same pose *and* lens, including on
+  // portrait phones. Compute the landing frame without affecting the map.
+  destination(p){
+    const target=new T.PerspectiveCamera(55,this.camera.aspect,.4,26000);
+    const rig=new DualCameraRig(target);
+    rig.mode=this.mode;
+    rig.presetIdx=this.presetIdx;
+    rig.snap(p);
+    return {eye:target.position,look:rig.curLook,fov:target.fov};
+  }
+  snap(p,world=p.world){
+    this.initialized=false;
+    this.time=this.curRoll=this.landing=this.shakeTimer=this.shakeIntensity=0;
+    this.lastVy=0;
+    this.onSnow=p.grounded;
+    this.lastRider.copy(p.pos);
+    this.update(0,p,world);
+  }
+
+  update(dt,p,world){
+    const lens=this.mode==='chase'?this.getPreset():overhead;
+    const low=lens.id==='carve',close=lens.id==='close',behind=low||close;
+    const ski=p.boardType==='ski',fresh=!this.initialized;
+    const {camera,desiredPos:eye,curPos:at,curLook:aim}=this;
+    const {pos,leanAngle:lean,vel}=p;
+    const sample=world?.snowHeight||world?.getHeight;
+    const velocity=clamp(p.speed/24,0,1);
+    const tall=1-smoothstep(camera.aspect,.47,1.04);
+    const ground=sample?sample(pos.x,pos.z):pos.y;
+    const base=world?.getHeight||sample;
+    const air=p.grounded||!base?0:Math.max(0,pos.y-base(pos.x,pos.z));
+    const rise=smoothstep(air,0,1.76);
+    const follow=(x,y,k)=>fresh?y:damp(x,y,k,dt);
+
+    this.landing*=Math.exp(-9*dt);
+    if(!this.onSnow&&p.grounded)this.landing=clamp(Math.abs(this.lastVy)/9,0,1);
+    this.onSnow=p.grounded;
+    this.lastVy=vel.y;
+    this.flight=follow(this.flight,rise,air>.8?10:8);
+    const fly=this.flight;
+
+    // Independently ease the operator's yaw and the side of the lens.
+    // The board spins under the torso in a grab. The camera never inherits it.
+    const glide=smoothstep(p.speed,1,7)*(low?.74:.55);
+    const fx=lerp(Math.sin(p.heading),vel.x/Math.max(.1,p.speed),glide);
+    const fz=lerp(Math.cos(p.heading),vel.z/Math.max(.1,p.speed),glide);
+    const direction=Math.atan2(fx,fz);
+    if(fresh)this.yaw=direction;
+    const delta=direction-this.yaw;
+    this.yaw+=Math.atan2(Math.sin(delta),Math.cos(delta))*(-Math.expm1(-dt*(low?5.3:7.75)));
+    let side=0;
+    if(low)side=((ski?.432:-.535)+lean*.509+(ski?.44:-.458)*fly)*(1-.39*tall);
+    else if(close)side=((ski?0:-.281)*(1-clamp(Math.abs(lean)*1.45,0,1))+lean*.317)*(1-.32*tall);
+    else if(lens!==overhead)side=lean*(lens.id==='wide'?.056:.15);
+    this.side=follow(this.side,side,low?4.85:6.5);
+    const heading=this.yaw+this.side;
+    const margin=low?(ski?.49:.34):close?(ski?.26:.16):.09;
+    const targetRange=(lens.distance+lens.extend*velocity)*(1+margin*tall);
+    const width=Math.max(1,.445/camera.aspect);
+    this.range=follow(this.range,targetRange,5.2);
+    const range=this.range;
+    eye.set(pos.x-range*Math.sin(heading),0,pos.z-range*Math.cos(heading));
+    if(behind&&range<9)clearFence(world,eye,pos,range);
+    const floor=sample?sample(eye.x,eye.z):ground;
+    const height=lens.height+lens.rise*velocity;
+    // Stay near the snow at take-off and rise with a fraction of the
+    // jump. Bias the line of sight upward, then return on compression.
+    const bounce=low?.435:close?.729:1;
+    const clearance=low?.578:close?1.111:1.345;
+    const high=Math.max(floor+clearance,ground+height);
+    eye.y=high+air*bounce;
+    const density=low?10:8.2;
+    if(fresh)at.copy(eye);
+    else{
+      at.x+=pos.x-this.lastRider.x;
+      at.z+=pos.z-this.lastRider.z;
+      at.y+=clamp(ground-this.lastGround,-.75,.75)*.762;
+      at.lerp(eye,-Math.expm1(-density*dt));
+    }
+    this.lastGround=ground;
+    this.lastRider.copy(pos);
+    if(sample){
+      const limit=sample(at.x,at.z)+(low?.473:1.06);
+      at.y=Math.max(at.y,limit);
+    }
+
+    this.time+=dt;
+    camera.position.copy(at);
+    if(lens!==overhead&&p.grounded){
+      camera.position.y-=this.landing*(low?.159:.112);
+      const micro=clamp((p.speed-9)/16,0,1)*(low?.009:.012);
+      camera.position.y+=Math.sin(this.time*23)*micro;
+      camera.position.x+=Math.cos(this.time*17.5)*micro*.6;
+    }
+    if(this.shakeTimer>0){
+      this.shakeTimer=Math.max(0,this.shakeTimer-dt);
+      const shake=(this.shakeTimer/this.shakeDuration)*this.shakeIntensity;
+      camera.position.x+=Math.sin(this.time*68)*.16*shake;
+      camera.position.y+=Math.cos(this.time*54)*.12*shake;
+      if(!this.shakeTimer)this.shakeIntensity=0;
+    }
+
+    const fov=lens.fovBase+velocity*lens.fovAdd+(low?4.6*tall-2.9*fly:0);
+    const targetFov=radToDeg(2*Math.atan(Math.tan(degToRad(fov*.5))*width));
+    const next=follow(camera.fov,targetFov,6.7);
+    if(fresh||Math.abs(camera.fov-next)>.0004||camera.near!==.32){
+      camera.near=.32;
+      camera.fov=next;
+      camera.updateProjectionMatrix();
+    }
+
+    // Set the eye line from the live snow surface, then convert a screen
+    // offset into a pitch angle. A convex crest can lift the lens without
+    // throwing the boots off the bottom of the image.
+    const tan=Math.tan(degToRad(camera.fov*.5));
+    const dx=pos.x-camera.position.x,dz=pos.z-camera.position.z;
+    const horizontal=Math.max(.1,Math.hypot(dx,dz));
+    const chest=ground+air+.737;
+    const upward=Math.atan2(chest-camera.position.y,horizontal);
+    const framing=lens.offset-(behind?.113:.044)*tall-(low?.297:close?.154:.05)*fly;
+    this.frameY=follow(this.frameY,framing,8.1);
+    const targetPitch=upward+Math.atan(this.frameY*tan);
+    // The first frames of a landing see a big change in vertical velocity.
+    // Absorb it in pitch, within a lens-relative safe zone above the boots.
+    this.pitch=follow(this.pitch,targetPitch,low?15:19);
+    const pitch=this.pitch=clamp(this.pitch,targetPitch-.108*tan,targetPitch+.041*tan);
+    const xBias=behind?-this.side*(low?.223:.241)*(1-.89*tall)*(1-.53*fly):0;
+    const lateral=Math.atan(xBias*Math.min(camera.aspect,1.8)*tan*Math.cos(pitch));
+    const aimYaw=Math.atan2(dx,dz)+lateral;
+    aim.set(camera.position.x+Math.sin(aimYaw)*horizontal,
+      camera.position.y+Math.tan(pitch)*horizontal,camera.position.z+Math.cos(aimYaw)*horizontal);
+    camera.lookAt(aim);
+    this.curRoll=follow(this.curRoll,lens===overhead?0:-lean*(low?.119:.095),6.5);
+    if(Math.abs(this.curRoll)>.0005)camera.rotateZ(this.curRoll);
+    this.initialized=true;
+  }
+}

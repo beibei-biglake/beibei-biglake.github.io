@@ -357,6 +357,8 @@ async function init() {
   }
   const spray = new SnowSprayParticles(skierFX,riderVis.contact,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
   const camRig = new DualCameraRig(camera);
+  const startingLens=camRig.setPreset(params.get('camera'));
+  ui.btnCamDist.textContent='机位 · '+startingLens.label;
   const audio = new ProceduralSkiAudio();
   const minimap = new TopoMinimap($('minimap-canvas'), $('fullmap-canvas'), world);
   const ghost = new GhostSystem(scene);
@@ -776,31 +778,29 @@ async function init() {
     ui.chalOverlay.hidden = true;
     ui.hudMissionCue.hidden = true;
 
-    if (immediate) {
-      sandbox.exitImmediate();
-      camRig.snap(phys);
-      state = 'playing';
-      syncShadowActive();
-      ui.hud.hidden = false;
-      syncTouchUi();
-      return;
-    }
-
-    const fwdX = Math.sin(phys.heading), fwdZ = Math.cos(phys.heading);
-    const destPos = new THREE.Vector3(phys.pos.x - fwdX * 5.2, phys.pos.y + 2.0, phys.pos.z - fwdZ * 5.2);
-    const destLook = new THREE.Vector3(phys.pos.x + fwdX * 22, phys.pos.y + 1.2, phys.pos.z + fwdZ * 22);
-    state = 'swoop';
-    syncShadowActive();
-    sandbox.swoopTo(destPos, destLook, () => {
-      camRig.snap(phys);
-      state = 'playing';
-      syncShadowActive();
-      ui.hud.hidden = false;
-      syncTouchUi();
-    });
+    startChase(immediate);
   }
 
-  // 空降开滑（带 0.8s 沙盘俯冲切入动画）
+  function startChase(immediate){
+    const play=()=>{
+      camRig.snap(phys);
+      state='playing';
+      syncShadowActive();
+      ui.hud.hidden=false;
+      syncTouchUi();
+    };
+    if(immediate){
+      sandbox.exitImmediate();
+      play();
+    }else{
+      state='swoop';
+      syncShadowActive();
+      const {eye,look,fov}=camRig.destination(phys);
+      sandbox.swoopTo(eye,look,play,fov);
+    }
+  }
+
+  // 空降开滑
   function launchDrop(dropId, mission = null, immediate = false) {
     clearFinish();
     audio.unlock();
@@ -838,29 +838,7 @@ async function init() {
       ui.hudMissionCue.hidden = true;
     }
 
-    if (immediate) {
-      sandbox.exitImmediate();
-      camRig.snap(phys);
-      state = 'playing';
-      syncShadowActive();
-      ui.hud.hidden = false;
-      syncTouchUi();
-      return;
-    }
-
-    // 计算起滑追尾相机落点，平滑俯冲
-    const fwdX = Math.sin(phys.heading), fwdZ = Math.cos(phys.heading);
-    const destPos = new THREE.Vector3(phys.pos.x - fwdX * 9.5, phys.pos.y + 3.8, phys.pos.z - fwdZ * 9.5);
-    const destLook = new THREE.Vector3(phys.pos.x + fwdX * 22, phys.pos.y + 1.0, phys.pos.z + fwdZ * 22);
-    state = 'swoop';
-    syncShadowActive();
-    sandbox.swoopTo(destPos, destLook, () => {
-      camRig.snap(phys);
-      state = 'playing';
-      syncShadowActive();
-      ui.hud.hidden = false;
-      syncTouchUi();
-    });
+    startChase(immediate);
   }
 
   const tour=new Tour({

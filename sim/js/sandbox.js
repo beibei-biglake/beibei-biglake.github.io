@@ -313,7 +313,9 @@ export class MountainSandbox {
   /**
    * 相机从全山沙盘平滑俯冲切入空降点（0.85s 三次缓动）
    */
-  swoopTo(destPos, destLook, onComplete) {
+  swoopTo(destPos, destLook, onComplete, lens=this.camera.fov) {
+    this.swoopFromFov=this.camera.fov;
+    this.swoopToFov=lens;
     this.active = false;
     this.swooping = true;
     if(this.reduced?.matches){this.exitImmediate();onComplete();return}
@@ -395,16 +397,18 @@ export class MountainSandbox {
       this.swoopT=Math.min(1,this.swoopT+dt/.93);
       const t=1-Math.pow(1-this.swoopT,3);
       camera.position.lerpVectors(this.swoopFromPos,this.swoopToPos,t);
+      camera.fov=THREE.MathUtils.lerp(this.swoopFromFov,this.swoopToFov,t);
+      camera.updateProjectionMatrix();
       const look=new THREE.Vector3().lerpVectors(this.swoopFromLook,this.swoopToLook,t);
-      camera.lookAt(look);
       const offset=this.offset;
       if(offset){
         const fraction=1-THREE.MathUtils.smoothstep(t,0,.712);
         camera.zoom=1+(offset.zoom-1)*fraction;
         camera.setViewOffset(innerWidth,innerHeight,offset.dx*fraction,offset.dy*fraction,innerWidth,innerHeight);
       }
-      const ground=this.world.getHeight(camera.position.x,camera.position.z);
-      camera.position.y=Math.max(camera.position.y,ground+1.38);
+      const ground=(this.world.snowHeight||this.world.getHeight)(camera.position.x,camera.position.z);
+      camera.position.y=Math.max(camera.position.y,ground+.44+1.14*(1-t));
+      camera.lookAt(look);
       this.ribbonGroup.visible=t<.79;
       if (this.swoopT>=1) {
         this.exitImmediate();
