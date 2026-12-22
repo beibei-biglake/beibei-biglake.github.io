@@ -21,30 +21,41 @@ function roughen(x,y,z,slope){
   return -.22+strata+(shift+chip)*Math.min(2.69,slope);
 }
 
-// Reject any displaced vertex whose incident cells could touch a recorded
-// line. The splat mask is too coarse for this test and omits cable routes.
-function keepClear(world){
-  const protectedGrid=new Uint8Array((n+1)**2);
-  const mark=(x,z,r)=>{
-    for(let j=Math.max(0,Math.ceil((z-r+half)/span));j<=n && j*span-half<=z+r;j++){
-      for(let i=Math.max(0,Math.ceil((x-r+half)/span));i<=n && i*span-half<=x+r;i++){
-        if((i*span-half-x)**2+(j*span-half-z)**2<=r*r)protectedGrid[j*(n+1)+i]=1;
+// Paint a narrow buffer on the actual 2 m refinement lattice. The pad
+// includes a full triangle diagonal and the distance between line samples.
+// A soft edge lets broken rock reach the verge without a straight 8 m cut.
+function clearance(world){
+  const size=n*sub, unit=span/sub;
+  const grid=new Uint8Array((size+1)**2);
+  const pad=3.54,fade=5.1;
+  const mark=(x,z,radius)=>{
+    const r=radius+pad+fade, r0=(radius+pad)**2;
+    const i0=Math.max(0,Math.ceil((x-r+half)/unit)), i1=Math.min(size,(x+r+half)/unit);
+    for(let j=Math.max(0,Math.ceil((z-r+half)/unit));j<=size&&j*unit-half<=z+r;j++){
+      const dz=(j*unit-half-z)**2;
+      const k=j*(size+1);
+      for(let i=i0;i<=i1;i++){
+        if(grid[k+i]===255)continue;
+        const d2=(i*unit-half-x)**2+dz;
+        if(d2>=r*r)continue;
+        const mask=d2<=r0?255:Math.round(255*smooth(r-Math.sqrt(d2),0,fade));
+        if(mask>grid[k+i])grid[k+i]=mask;
       }
     }
   };
   for(const line of [...world.trails,...world.lifts]){
-    const r=(line.halfWidth||4)+Math.SQRT2*span+1;
+    const r=line.halfWidth||4;
     for(let i=1;i<line.points.length;i++){
       const [x,,z]=line.points[i-1],end=line.points[i];
       const dx=end[0]-x,dz=end[2]-z;
-      const pieces=Math.max(1,Math.ceil(Math.hypot(dx,dz)/5));
+      const pieces=Math.max(1,Math.ceil(Math.hypot(dx,dz)/3.9));
       for(let j=0;j<=pieces;j++)mark(x+dx*j/pieces,z+dz*j/pieces,r);
     }
   }
-  for(const p of world.manifest.landmarks)mark(p.x,p.z,85);
+  for(const p of world.manifest.landmarks)mark(p.x,p.z,81);
   const powder=world.manifest.powderZone;
-  if(powder)mark(powder.center[0],powder.center[2],Math.max(powder.radiusX,powder.radiusZ)+24);
-  return protectedGrid;
+  if(powder)mark(powder.center[0],powder.center[2],Math.max(powder.radiusX,powder.radiusZ)+20);
+  return (x,z)=>1-grid[((z+half)/unit)*(size+1)+(x+half)/unit]/255;
 }
 
 export function surveyBanks(world,segs){
@@ -55,19 +66,20 @@ export function surveyBanks(world,segs){
   const h=world.renderHeight;
   const splat=world.splatData, size=world.splatSize;
   const at=(x,z)=>x+z*(n+1);
-  const cells=[],keep=keepClear(world);
+  const cells=[],free=clearance(world);
   for(let j=1;j<n;j++){
     const z=j*span-half,offset=Math.round(j*(size-1)/n)*size;
     for(let i=1;i<n;i++){
       const corridor=splat[(offset+Math.round(i*(size-1)/n))*4+3];
-      if(corridor<36 || corridor>209 || keep[at(i,j)])continue;
+      if(corridor<36 || corridor>238)continue;
       const x=i*span-half;
       const slope=Math.hypot(h(x+8,z)-h(x-8,z),h(x,z+8)-h(x,z-8))/16;
       if(slope<.542)continue;
+      if(!free(x,z)&&!free(x+6,z)&&!free(x-6,z)&&!free(x,z+6)&&!free(x,z-6))continue;
       const weight=smooth(slope,.54,.915)*smooth(corridor,35,95);
       const v=at(i,j);
       strength[v]=weight;
-      grades[v]=slope;
+      grades[v]=weight*slope;
       for(let dz=-1;dz<=0;dz++)for(let dx=-1;dx<=0;dx++){
         const id=i+dx+n*(j+dz);
         if(indices[id])continue;
@@ -92,7 +104,7 @@ export function surveyBanks(world,segs){
       let value=coarse;
       if(w>0){
         const slope=linear(grades[a],grades[b],grades[c],grades[d],u,v)/w;
-        const blend=smooth(w,0,.84);
+        const blend=smooth(w,0,.84)*free(x,z);
         const fine=h(x,z);
         const delta=clamp((fine-coarse)*.78,-4.2,4.2)+roughen(x,fine,z,slope);
         value+=delta*blend;
@@ -109,9 +121,19 @@ export function surveyBanks(world,segs){
     if(!index)return original;
     const sx=sub*(a-i),sz=sub*(b-j);
     const u=sx|0,v=sz|0,k=index*per+v*small+u;
+    if((sx-u)+(sz-v)<=1){
+      if(!(cover[k]||cover[k+1]||cover[k+small]))return original;
+    }else if(!(cover[k+1]||cover[k+small]||cover[k+small+1]))return original;
     return triangle(heights[k],heights[k+1],heights[k+small],heights[k+small+1],sx-u,sz-v);
   }
-  const y=(x,z)=>altitude(x,z,h(x,z));
+  // Sample the same coarse triangle at an unmodified edge when calculating
+  // normals. Its height between grid points can differ from the 4 m DEM.
+  const y=(x,z)=>{
+    const x0=Math.floor(x/span)*span,z0=Math.floor(z/span)*span;
+    const coarse=triangle(h(x0,z0),h(x0+span,z0),h(x0,z0+span),h(x0+span,z0+span),
+      (x-x0)/span,(z-z0)/span);
+    return altitude(x,z,coarse);
+  };
   for(const id of cells){
     const base=indices[id]*per;
     const x0=(id%n)*span-half,z0=(id>>10)*span-half;

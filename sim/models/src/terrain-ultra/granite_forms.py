@@ -24,18 +24,20 @@ def slab(w,d,h):
     # plane, with a secondary set of vertical fracture planes.
     plane = []
     for dx,dy in [(1,0),(0,1),(-1,0),(0,-1)]:
-        plane.append([dx,dy,rnd(-.18,.19),1])
-        plane.append([dx+dy,dy-dx,rnd(-.44,.33),rnd(1.21,1.84)])
+        plane.append([dx,dy,rnd(-.325,.36),1])
+        plane.append([dx+dy,dy-dx,rnd(-.44,.33),rnd(1.08,1.77)])
     for dz in [1,-1]:
-        plane.append([rnd(-.13,.13),rnd(-.14,.14),dz,1])
+        plane.append([rnd(-.25,.25),rnd(-.27,.27),dz,1])
         for a in [.25,1.83,3.43,5.08]:
-            plane.append([cos(a),sin(a),dz,rnd(1.21,1.91)])
+            plane.append([cos(a),sin(a),dz,rnd(1.13,1.87)])
     planes=np.array(plane)
     systems=planes[np.array(list(combinations(range(len(plane)),3)))]
     systems=systems[abs(np.linalg.det(systems[:,:,:3]))>1.e-8]
     pts=np.linalg.solve(systems[:,:,:3],systems[:,:,3:])[:,:,0]
     inside=np.all(pts@planes[:,:3].T <= planes[:,3]+1.e-6,axis=1)
-    return pts[inside]*np.array([w,d,h])*.5
+    extent=np.array([w,d,h])*.5
+    planes[:,:3]/=extent
+    return pts[inside]*extent,planes.tolist()
 
 
 class Group:
@@ -57,7 +59,8 @@ class Group:
     def block(self,x,y,z,w,d,h,dip,yaw=0,snow=.24,tint=.84,ice=False):
         # Small bevels give a narrow changing highlight in low winter sun.
         bm=bmesh.new()
-        vertices=[bm.verts.new(p) for p in slab(w,d,h)]
+        points,envelope=slab(w,d,h)
+        vertices=[bm.verts.new(p) for p in points]
         bmesh.ops.convex_hull(bm,input=vertices)
         bmesh.ops.remove_doubles(bm,verts=list(bm.verts),dist=.024)
         bmesh.ops.dissolve_limit(bm,angle_limit=.037,verts=list(bm.verts),edges=list(bm.edges))
@@ -80,39 +83,52 @@ class Group:
         bm.free()
         if not snow:
             return
-        # A rounded lens, buried into the upper bevel. Vary its overhang
-        # and windward thickness independently from the rock below it.
+        # Fit the cornice to the actual fault planes. Find the extent at
+        # shoulder height, then cast down onto the top of the bevelled slab.
+        def roof(u,v):
+            # A little windward overhang remains beyond a near-vertical side.
+            hit=min((t-a*u-b*v)/k for a,b,k,t in envelope if k*h>.12)
+            return max(h*.148,min(h*.668,hit))
+
         rings=[]
-        segments=19
-        phases=[(i+rnd(-.22,.22))*2*pi/segments for i in range(segments)]
-        edge=[rnd(.88,1.045) for _ in range(segments)]
-        tilt=rnd(-.035,.035)
-        for r,level in [(.56,-.25*h),(.864,-.123*h),(1.,-.03*h),(.981,.52*snow),(.852,.905*snow),(.52,snow)]:
+        segments=17
+        phases=[(i+rnd(-.225,.225))*2*pi/segments for i in range(segments)]
+        axis=[]
+        for a in phases:
+            u,v=cos(a)*w,sin(a)*d
+            reach=min((t-k*h*.249)/(p*u+q*v) for p,q,k,t in envelope if p*u+q*v>.001)
+            radius=reach*rnd(.896,1.051)
+            axis.append((u*radius,v*radius))
+        tilt=rnd(-.012,.012)
+        for r,level in [(.62,-.86),(.932,-.42),(1.,.15),(.936,.818),(.689,.993),(.41,1.025)]:
             row=[]
-            for i,a in enumerate(phases):
-                k=(abs(sin(a))**3.8+abs(cos(a))**3.8)**(-1/3.8)
-                radius=r*edge[i]*k
-                u,v=cos(a)*w*.51*radius,sin(a)*d*.497*radius
-                t=h*.49+level+tilt*u + snow*.061*sin(4*a)
-                shade=min(.995,.74+(t/h-.4)*.78)
+            for a,(du,dv) in zip(phases,axis):
+                u,v=du*r,dv*r
+                top=roof(u,v)
+                if level>0:
+                    top=max(h*.24,top*.77+roof(u*.8,v*.8)*.23)
+                t=top+snow*(level+.081*sin(4*a)+.039*cos(7*a))+tilt*u
+                shade=min(.995,.757+.222*level+.06*cos(a))
                 row.append(self.add(point(u,v,t),(.98,1.,shade,1.)))
             rings.append(row)
         for a,b in zip(rings,rings[1:]):
             for i in range(segments):
                 j=(i+1)%segments
                 self.face([a[i],a[j],b[j],b[i]],True)
-        peak=self.add(point(0,0,h*.5+snow*1.034),(1.,1.,1.,1.))
+        peak=self.add(point(0,0,roof(0,0)+snow*1.08),(1.,1.,1.,1.))
         base=self.add(point(0,0,.15*h),(1.,1.,.74,1.))
         for i in range(segments):
             j=(i+1)%segments
             self.face([rings[-1][i],rings[-1][j],peak],True)
             self.face([rings[0][j],rings[0][i],base],True)
         if ice:
-            for i in range(12):
-                u=w*(-.23+i*.021)
-                v=-d*rnd(.425,.461)
-                top=h*.49+.13*snow
-                r=rnd(.016,.047)
+            for i in range(10):
+                n=12
+                f=i/10
+                u=(axis[n][0]*(1-f)+axis[n+1][0]*f)*.983
+                v=(axis[n][1]*(1-f)+axis[n+1][1]*f)*.983
+                top=max(h*.24,roof(u,v))+.27*snow
+                r=rnd(.016,.046)
                 tip=self.add(point(u,v,top-rnd(.21,.85)),(.86,1.,.49,1.))
                 rim=[self.add(point(u+r*cos(k*1.257),v+r*sin(k*1.257),top),
                               (.98,1.,.91,1.)) for k in range(5)]
@@ -121,6 +137,7 @@ class Group:
 
     def finish(self,name):
         global count
+        assert np.isfinite(self.points).all() and np.max(np.abs(self.points))<5,name
         geom=bpy.data.meshes.new(name)
         geom.from_pydata(self.points,[],self.faces)
         geom.validate()
@@ -135,21 +152,45 @@ class Group:
         count+=sum(len(face)-2 for face in self.faces)
         print(name,len(self.points),len(self.faces),flush=True)
 
+        # Simplify the assembled piece, including its conforming snow cap.
+        # Reusing the very same silhouette avoids a second random generation.
+        far=obj.copy()
+        far.data=geom.copy()
+        far.name=name+'Far'
+        bpy.context.collection.objects.link(far)
+        mod=far.modifiers.new('Distant silhouette','DECIMATE')
+        mod.ratio=.193 if name.startswith('Shelf') else .151
+        mod.use_collapse_triangulate=True
+        bpy.context.view_layer.objects.active=far
+        bpy.ops.object.modifier_apply(modifier=mod.name)
+        far.data.name=far.name
+        far.data.update()
+        far.data.color_attributes.active_color_index=0
+        print(far.name,len(far.data.vertices),len(far.data.polygons),flush=True)
+
 for i in range(4):
     model=Group()
-    dip=rnd(-.17,.14)
-    n=[3,2,4,2][i]
-    z=-2.17
+    dip=[-.175,.297,.084,-.252][i]
+    n=[2,1,3,1][i]
+    z=-2.19
     for j in range(n):
-        h=(4.5/n)*rnd(.86,1.1)
-        model.block(rnd(-.55,.47),rnd(-.19,.4),z+h*.5,rnd(4.8,6.34),rnd(2.95,4.28),
-                    h+.21,dip,rnd(-.16,.19),snow=rnd(.12,.275) if j==n-1 or j==0 else 0.,
-                    tint=rnd(.74,.998),ice=i==1 and j==0)
+        h=(4.45/n)*rnd(.88,1.082)
+        model.block(rnd(-.48,.43),rnd(-.14,.142),z+h*.5,rnd(4.6,6.7),rnd(3.65,4.48),
+                    h+.23,dip,rnd(-.214,.217),snow=rnd(.16,.412) if j==n-1 else 0.,
+                    tint=rnd(.68,.963),ice=i==1 and j==n-1)
         z+=h
-    for k in range(2):
-        model.block((1 if k else -1)*rnd(1.96,2.77),rnd(-.79,.15),rnd(-.82,.76),
-                    rnd(1.33,2.66),rnd(1.61,3.06),rnd(2.05,3.13),dip,
-                    rnd(-.34,.267),snow=.14 if not k else 0,tint=rnd(.63,.92))
+    # A detached column, a low broken spur and an angled slab tied into
+    # the wall behind both. Vary their dip and grain relative to the bed.
+    for k in range(3):
+        sign=1 if (i+k)%2 else -1
+        tall=[3.94,2.73,1.12][k]
+        w=[2.67,2.58,4.49][k]
+        x=sign*[1.97,2.28,.517][k]
+        y=[-.374,-.593,-1.07][k]
+        z=[-.67,.013,-1.482][k]
+        model.block(x,y,z,w*rnd(.77,1.24),rnd(1.92,2.99),tall*rnd(.868,1.25),
+                    dip+rnd(-.174,.21),rnd(-.443,.378),
+                    snow=rnd(.139,.298) if k!=1 else 0,tint=rnd(.63,.946),ice=i==3 and k==2)
     model.finish('Shelf'+str(i))
 
 for i in range(3):
@@ -158,7 +199,7 @@ for i in range(3):
     dip=rnd(-.19,.17)
     for j in range(count_rocks):
         size=.73**j
-        model.block(rnd(-.27,.27) if not j else rnd(-1.64,1.68),rnd(-.83,.65) if j else 0.,0.,
+        model.block(rnd(-.27,.27) if not j else rnd(-1.14,1.21),rnd(-.55,.527) if j else 0.,0.,
                     rnd(1.74,2.81)*size,rnd(1.4,2.21)*size,rnd(1.42,2.18)*size,dip,
                     rnd(-.9,.92),snow=rnd(.11,.34)*size if j<2 else 0,tint=rnd(.72,1.))
     model.finish('Talus'+str(i))

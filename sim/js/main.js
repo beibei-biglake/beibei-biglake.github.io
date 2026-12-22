@@ -294,7 +294,7 @@ async function init() {
     ui.sbQualityBtn.textContent = `画质: ${q.label}`;
     ui.btnQuality.textContent = q.label;
     if (sceneAnim?.setTerrainQuality) {
-      sceneAnim.setTerrainQuality(q.terrainSegs, q.texRes);
+      return sceneAnim.setTerrainQuality(q.terrainSegs, q.texRes);
     }
   }
   applyQuality(qualityIdx);
@@ -1309,9 +1309,8 @@ async function init() {
     setQuality: async (id) => {
       const idx = QUALITY_TIERS.findIndex((q) => q.id === id);
       if (idx < 0) return false;
-      applyQuality(idx);
-      const q = QUALITY_TIERS[qualityIdx];
-      if (sceneAnim?.setTerrainQuality) await sceneAnim.setTerrainQuality(q.terrainSegs, q.texRes);
+      await applyQuality(idx);
+      await atmosphere.sky.ready;
       renderScene();
       return QUALITY_TIERS[qualityIdx].id;
     },

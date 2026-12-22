@@ -20,9 +20,9 @@ def expand(src, side=4096):
 def pack(field, stem, quality):
     tex = Image.fromarray(field)
     name = data/(stem+'-4k.webp')
-    tex.save(name,quality=quality,method=4)
+    tex.save(name,quality=quality,method=5)
     small = data/(stem+'-2k.webp')
-    tex.resize((2048,2048),Image.Resampling.LANCZOS).save(small,quality=quality+3,method=4)
+    tex.resize((2048,2048),Image.Resampling.LANCZOS).save(small,quality=quality+3,method=5)
     log(stem, name.stat().st_size, small.stat().st_size)
 
 
@@ -134,7 +134,7 @@ def albedo(h, fields):
         a = value+tone*bare+family*pine+purple*tint+sky*cap+bed*rock
         pic[:,:,channel] = np.clip(a,8,254).astype('u1')
     # Keep the near trail area free of any distant tree shapes.
-    pack(pic, 'winter-cover', 89)
+    pack(pic, 'winter-cover', 84)
     return canopy, stone
 
 def normals(raw, h, fields, canopy, stone):
@@ -154,7 +154,7 @@ def normals(raw, h, fields, canopy, stone):
     tex = np.empty((4096,4096,3),'u1')
     for i,v in enumerate([nx,ny,nz]):
         tex[:,:,i] = np.clip(np.rint(128+127*v/norm),0,255).astype('u1')
-    pack(tex, 'winter-normal', 88)
+    pack(tex, 'winter-normal', 83)
 
 
 def build():

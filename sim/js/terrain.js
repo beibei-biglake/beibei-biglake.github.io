@@ -289,12 +289,13 @@ export function buildBeidahuSceneObjects(
     uCyclesMix: { value: initialCycles?.lightmapTex ? 0.40 : 0.0 },
   };
 
+  const normalGain=initialCycles?.resTag==='2k' ? .75 : .87;
   const terrainMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.86,
     metalness: 0.02,
     normalMap: initialCycles?.normalTex || fallbackNormTex,
-    normalScale: new THREE.Vector2(.87,.87),
+    normalScale: new THREE.Vector2(normalGain,normalGain),
     flatShading: false,
   });
 
@@ -577,13 +578,14 @@ export function buildBeidahuSceneObjects(
   async function setTerrainQuality(segs, texRes = '4k') {
     rebuildTerrainChunks(segs);
     const resTag = texRes === '4k' ? '4k' : '2k';
-    if (resTag === currentTerrainTexRes && cyclesCache.has(resTag)) return;
+    // Invalidate a pending load even if this selection is already visible.
+    // Rapidly cycling quality must not apply an older resolution afterwards.
     const myEpoch = ++texLoadEpoch;
-    let pack = cyclesCache.get(resTag);
-    if (!pack && world.baseUrl) {
-      pack = await loadCyclesTerrainTextures(world.baseUrl, resTag, maxAniso);
-      cyclesCache.set(resTag, pack);
+    if (resTag === currentTerrainTexRes && cyclesCache.has(resTag)) return;
+    if (!cyclesCache.has(resTag) && world.baseUrl) {
+      cyclesCache.set(resTag,loadCyclesTerrainTextures(world.baseUrl, resTag, maxAniso));
     }
+    const pack=await cyclesCache.get(resTag);
     if (myEpoch !== texLoadEpoch || !pack) return;
     currentTerrainTexRes = resTag;
     if (pack.normalTex) {

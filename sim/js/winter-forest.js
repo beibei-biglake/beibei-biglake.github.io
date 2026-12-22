@@ -27,8 +27,11 @@ export function collectTrees(world) {
     const k=i*5;
     plant(world.trees[k],world.trees[k+1],world.trees[k+2],world.trees[k+3],world.trees[k+4],true);
   }
+  // Choose the same decorative trees whichever quality tier loaded first.
+  // Refit the selected trunks to the visible terrain in the LOD update.
+  const reference={manifest:world.manifest,getHeight:world.getHeight,renderHeight:world.renderHeight};
   function footing(x,z){
-    const h=(x,z)=>terrainHeight(world,x,z,8);
+    const h=(x,z)=>terrainHeight(reference,x,z,8);
     const grade=Math.hypot(h(x+3,z)-h(x-3,z),h(x,z+3)-h(x,z-3))/6;
     return grade<.855 && world.getNormal(x,z).y>.759;
   }

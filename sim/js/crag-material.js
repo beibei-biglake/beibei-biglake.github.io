@@ -30,17 +30,22 @@ const stone=`
     float rockRate=1.-cap;
   #else
     float stoneTint=.95;
-    vec3 faceN=normalize(cross(dFdx(p),dFdy(p)));
-    wallN=normalize(mix(wallN,faceN,.39));
-    float bank=1.-smoothstep(.47,.775,faceN.y);
-    float rockRate=max(bank,1.-smoothstep(.46,.816,wallN.y))*(1.-smoothstep(381.,1180.,eyeDist));
+    // The blended slope is continuous across the diagonal of an 8 m cell.
+    // A face derivative here makes the snow line follow triangle edges.
+    float rockRate=(1.-smoothstep(.471,.886,wallN.y))*(1.-smoothstep(381.,1180.,eyeDist));
   #endif
   if(rockRate>.002){
     vec2 u=vec2(p.z,p.y)*.073529;
     vec2 v=vec2(p.x,p.y)*.073529;
-    vec3 pattern=texture2D(uRock,(u+v*.496)*.192).rgb;
+    // Follow a shallow regional dip. Vary the bedding slowly so adjacent
+    // slopes have common strata but never exactly repeat a 13.6 m tile.
+    vec2 bed=vec2(.046*p.x-.073*p.z,.064*p.y+.0071*p.z+.0031*p.x);
+    vec3 pattern=texture2D(uRock,bed*.232).rgb;
+    float wet=texture2D(uRock,vec2(.086*p.x+.056*p.z,.009*p.y+.005*p.x)).r;
+    float vein=.71*pattern.g+.29*wet;
+    float offsetY=.086*sin(.78*bed.x+2.5*vein)+.11*vein;
     float warp=pattern.r-pattern.g;
-    vec2 offset=vec2(.089*warp,.04*(pattern.g-.12));
+    vec2 offset=vec2(.089*warp+.03*sin(bed.y),offsetY);
     u+=offset+vec2(.0008*p.x,.0034*p.z);
     v+=offset+vec2(-.0041*p.z,-.0037*p.x);
     float f=smoothstep(.248,.882,abs(wallN.x));
@@ -48,18 +53,34 @@ const stone=`
     vec2 crackZ=texture2D(uCarving,v).rg*2.-1.;
     vec2 crackX=texture2D(uCarving,u).rg*2.-1.;
     chisels=mix(vec3(crackZ,0.),vec3(0.,crackX.yx),f);
-    float grain=texture2D(uRock,mix(v,u,f)*3.45).g;
+    float grain=mix(texture2D(uRock,v*3.451).g,texture2D(uRock,u*3.451).g,f);
+    vec3 stain=texture2D(uRock,bed*vec2(.311,1.36)).rgb;
     #ifdef ROCK_PROP
       blendRock=rockRate;
     #else
       // Snow catches on ledges and fills recesses with soft, broken edges.
-      float catchment=clamp(.017+pattern.g*1.23+grain*.76,.04,.57);
-      float amount=rockRate+.61*(stratum.r-.15)+.264*chisels.y;
+      float catchment=clamp(.029+pattern.g*.68+grain*.68+.55*stain.g,.05,.54);
+      float amount=rockRate+.85*(stratum.r-.136)+.296*chisels.y+.562*(wet-.148);
       blendRock=smoothstep(catchment-.129,catchment+.32,amount);
       blendRock*=1.-smoothstep(520.,1160.,eyeDist);
     #endif
-    vec3 pigment=stratum*stoneTint*clamp(.758+.72*pattern.r+.88*grain,.68,1.46);
-    pigment+=vec3(.016,.018,.025);
+    float occlusion=smoothstep(.035,.326,stain.r+.276*vein);
+    float veins=1.-smoothstep(.027,.15,abs(.257-stratum.b-grain*.42));
+    vec3 pigment=stratum*stoneTint*clamp(.674+.56*vein+.718*grain+.28*occlusion,.62,1.41);
+    pigment+=vec3(.012,.015,.019);
+    vec3 iron=mix(vec3(.89,.997,1.12),vec3(1.103,1.,.946),smoothstep(.077,.284,vein));
+    pigment*=iron;
+    // Sintered snow in fissures, with streaks left by thaw and refreeze.
+    float ledge=clamp(.5+chisels.y*.7,.0,1.);
+    float rime=smoothstep(.44,.77,ledge+grain*.86+stain.r*.24-.21);
+    float melt=smoothstep(.251,.543,wet+grain*.245+.052*veins);
+    pigment=mix(pigment,vec3(.579,.72,.863),.268*melt*rime+.031*veins);
+    pigment+=vec3(.132,.164,.195)*rime*occlusion;
+    #ifndef ROCK_PROP
+      // Break up stretches where snow meets the foot of the rock face.
+      vec3 cliffSnow=vec3(.809,.852,.906)*(.844+.13*occlusion+.285*grain);
+      diffuseColor.rgb=mix(diffuseColor.rgb,cliffSnow,smoothstep(.137,.619,rockRate));
+    #endif
     diffuseColor.rgb=mix(diffuseColor.rgb,pigment,blendRock);
   }
 `;

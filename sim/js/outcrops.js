@@ -12,7 +12,6 @@ const {smoothstep}=T.MathUtils;
 // This is a visual layer, with no changes to the groomed trail or colliders.
 export function surveyOutcrops(world,segments){
   const grid=new Map(), counts=new Uint32Array(7);
-  const random=forestRandom(109418);
   const n=world.splatSize, span=world.manifest.worldSizeM, step=span/(8*segments);
   const data=world.splatData;
   const h=(x,z)=>terrainHeight(world,x,z,step);
@@ -31,7 +30,7 @@ export function surveyOutcrops(world,segments){
     matrix.scale(new T.Vector3(w,v,d));
     const xAxis=Math.sin(yaw),zAxis=Math.cos(yaw);
     const tilt=.17*Math.sin(x*.024-z*.022)+.123*Math.cos(x*.21+z*.14);
-    const setback=index<4 ? (.652+.34*Math.sin(y*.328+x*.175))*d : 0;
+    const setback=index<4 ? (.512+.247*Math.sin(y*.328+x*.175))*d : 0;
     if(index<4){
       // Bed the top of each shelf into the parent wall. The dip follows
       // the local outcrop for several metres, crossing individual seams.
@@ -40,13 +39,26 @@ export function surveyOutcrops(world,segments){
       matrix.elements[6]-=zAxis*lean*v;
     }
     matrix.elements[1]=w*tilt;
+    if(index>=4){
+      // Let the rock fan follow the toe, including the loose side stones.
+      const dx=(h(x+1,z)-h(x-1,z))*.5;
+      const dz=(h(x,z+1)-h(x,z-1))*.5;
+      const e=matrix.elements;
+      const adapt=Math.min(.765,.45/Math.max(.001,Math.hypot(dx,dz)));
+      e[1]=.44*w*tilt+adapt*(dx*e[0]+dz*e[2]);
+      e[9]=adapt*(dx*e[8]+dz*e[10]);
+    }
     matrix.setPosition(x-xAxis*setback,y-sink,z-zAxis*setback);
-    grid.get(key).push({index,matrix,position,sink});
+    const span=Math.max(w,v,d);
+    grid.get(key).push({index,matrix,position,sink,span,full:false});
     counts[index]++;
   };
   for(let j=1;j<n-1;j++)for(let i=1;i<n-1;i++){
     const edge=data[4*(i+j*n)+3];
     if(edge<15 || edge>212)continue;
+    // Stable local seed: adding one shelf cannot move the next valley.
+    const code=i+j*n;
+    const random=forestRandom(Math.imul(code^(code>>>9),0x7feb352d)^109418);
     const x=span*(i/(n-1)-.5)+random(-2.88,2.88);
     const z=span*(j/(n-1)-.5)+random(-2.88,2.88);
     const dx=h(x-4,z)-h(x+4,z),dz=h(x,z-4)-h(x,z+4);
@@ -66,9 +78,9 @@ export function surveyOutcrops(world,segments){
         const shift=random(-2,2);
         const px=x+offset*nx+shift*nz,pz=z+offset*nz-shift*nx;
         if(!safe(px,pz,.86))continue;
-        const w=random(.74,1.57)*(.796+.49*rise);
-        const v=random(.62,1.08)*(.62+.92*rise);
-        const d=random(.61,1.07)*(.74+.31*variety);
+        const w=random(.74,1.57)*(.764+.485*rise);
+        const v=random(.62,1.08)*(.71+1.03*rise);
+        const d=random(.61,1.07)*(.74+.374*variety);
         const sink=v*(.52+1.24*(1.-variety));
         place(px,pz,Math.floor(random(0,4)),w,v,d,yaw+random(-.289,.289),sink);
       }
@@ -94,11 +106,13 @@ export function createOutcrops(scene,world,slots,light,getSegments){
   const root=slots?.ledges;
   if(!root || !slots.granite)return null;
   root.updateMatrixWorld(true);
-  const forms=[];
+  const forms=[],distant=[];
   for(const name of ['Shelf0','Shelf1','Shelf2','Shelf3','Talus0','Talus1','Talus2']){
     const obj=root.getObjectByName(name);
     if(!obj?.geometry?.attributes?.color)return null;
     forms.push(obj.geometry.clone().applyMatrix4(obj.matrixWorld));
+    const low=root.getObjectByName(name+'Far');
+    if(low?.geometry?.attributes?.color)distant.push(low.geometry.clone().applyMatrix4(low.matrixWorld));
   }
   const group=new T.Group();
   group.name='Exposed rock and powder';
@@ -109,10 +123,11 @@ export function createOutcrops(scene,world,slots,light,getSegments){
     light.patch(shader,'vWallPos','cliff');
   };
   const stats={count:0,faces:0,total:0};
-  const batches=forms.map((geo,i)=>{
+  const lod=distant.length===forms.length;
+  const batches=(lod ? forms.concat(distant):forms).map((geo,i)=>{
     const b=new T.InstancedMesh(geo,mat,512);
     b.instanceMatrix.setUsage(T.DynamicDrawUsage);
-    b.name=i<4?'Snow shelves':'Talus fans';
+    b.name=(i%7<4?'Snow shelves':'Talus fans')+(i>=7?' far':'');
     b.count=0;
     b.castShadow=b.receiveShadow=true;
     b.frustumCulled=false;
@@ -134,6 +149,8 @@ export function createOutcrops(scene,world,slots,light,getSegments){
     eye.setFromMatrixPosition(camera.matrixWorld);
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(vp);
+    const zoom=T.MathUtils.clamp(camera.projectionMatrix.elements[5]/1.89,.73,2.7);
+    const near=zoom*(tier>=128 ? 101:tier>=64 ? 78:tier>=48 ? 58:39);
     const x0=Math.floor((eye.x-max)/cell),x1=Math.floor((eye.x+max)/cell);
     const z0=Math.floor((eye.z-max)/cell),z1=Math.floor((eye.z+max)/cell);
     for(const b of batches)b.count=0;
@@ -142,13 +159,20 @@ export function createOutcrops(scene,world,slots,light,getSegments){
       if(!cluster)continue;
       for(const rock of cluster){
         const {index,matrix,position}=rock;
-        const b=batches[index],shelf=index<4;
+        const shelf=index<4;
         const cutoff=shelf?max:.56*max;
         const d2=position.distanceToSquared(eye);
-        if(d2>cutoff*cutoff || b.count>=b.instanceMatrix.count)continue;
-        test.center.copy(position);test.radius=shelf?10:4;
+        if(d2>cutoff*cutoff)continue;
+        test.center.copy(position);test.radius=(shelf?7.2:3.4)*rock.span;
         if(!(shadows && d2<138**2) && !frustum.intersectsSphere(test))continue;
-        const scale=1.-smoothstep(Math.sqrt(d2),cutoff*.59,cutoff);
+        // Hysteresis keeps a standing or tracking camera from repeatedly
+        // exchanging the same mesh at the detail boundary.
+        const distance=Math.sqrt(d2);
+        const transition=near*(shelf ? 1:.64)*(.53+.47*rock.span);
+        rock.full=!lod||distance<transition*(rock.full?1.107:.994);
+        const b=batches[index+(rock.full?0:7)];
+        if(b.count>=b.instanceMatrix.count)continue;
+        const scale=1.-smoothstep(distance,cutoff*.59,cutoff);
         if(scale<.03)continue;
         if(scale>.999)b.setMatrixAt(b.count++,matrix);
         else {
