@@ -16,6 +16,9 @@ import {
 } from './rider-fx.js';
 import { TopoMinimap } from './minimap.js';
 import { GhostSystem, encodeGhostShareToken, decodeGhostShareToken } from './ghost.js';
+import {FinishTape,FinishReplay} from './finish-replay.js';
+import {resultPanel} from './result-panel.js';
+import {timeTenths as formatTimeTenths} from './race-clock.js';
 import { MountainSandbox } from './sandbox.js';
 import { SpecialZonesSystem } from './zones.js';
 import { loadOptionalModelSlots } from './model-slots.js';
@@ -180,11 +183,6 @@ function formatTime(sec) {
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function formatTimeTenths(sec) {
-  const m = Math.floor(sec / 60);
-  const s = (sec % 60).toFixed(1).padStart(4, '0');
-  return `${m}:${s}`;
-}
 
 const QUALITY_TIERS = [
   { id: 'ultra', label: '极致', terrainSegs: 128, texRes: '4k', dprCap: 2.0, particleScale: 1.15, fogDensity: 0.000095, shadows: true },
@@ -520,6 +518,14 @@ async function init() {
   setNpcEnabled(true);
   let selectedMission = world.manifest.missions?.[0] || null;
   let activeMission = null;
+  const finishTape=new FinishTape(riderVis);
+  const finishReplay=new FinishReplay({world,rider:riderVis,camera,spray,npc:npcSkiers,ghost,tape:finishTape});
+  const resultScreen=resultPanel(camera,finishReplay,p=>
+    exportPostcardPng(renderer,scene,camera,p,atmosphere.getCurrent().shortLabel));
+  function clearFinish(){
+    resultScreen.close();
+    finishTape.reset();
+  }
   let finishShown = false;
   let latestShareToken = null;
   let pageHidden = false;
@@ -625,6 +631,7 @@ async function init() {
 
   // V0.85 从 7 大主力索道上站出口（4.8m 净宽平台前）出发
   function launchLiftExit(exitId, immediate = false) {
+    clearFinish();
     const ex = (world.liftExits || []).find((e) => e.id === exitId) || world.liftExits?.[0];
     if (!ex) {
       launchDrop('d14-qingyun', null, immediate);
@@ -682,6 +689,7 @@ async function init() {
 
   // 空降开滑（带 0.8s 沙盘俯冲切入动画）
   function launchDrop(dropId, mission = null, immediate = false) {
+    clearFinish();
     audio.unlock();
     activeMission = mission;
     phys.activeMission = mission;
@@ -743,6 +751,7 @@ async function init() {
   }
 
   function enterSandbox() {
+    clearFinish();
     state = 'sandbox';
     syncShadowActive();
     ui.hud.hidden = true;
@@ -1007,6 +1016,7 @@ async function init() {
   ui.touchBtnJump.addEventListener('pointercancel', endJump);
 
   function resetContact() {
+    finishTape.reset();
     npcSkiers.resetEffects();
     ribbon.clear();
     spray.clear();
@@ -1046,6 +1056,7 @@ async function init() {
 
   window.addEventListener('keydown', (e) => {
     if(state==='ride'){rideUI.key(e);return;}
+    if(state==='finished'){resultScreen.key(e);return;}
     if (e.code==='KeyB' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat &&
         (state==='playing' || state==='sandbox')) {
       e.preventDefault();
@@ -1173,7 +1184,14 @@ async function init() {
 
   ui.btnFinReplay.addEventListener('click', () => launchDrop(selectedDropId, activeMission, true));
   ui.btnFinSandbox.addEventListener('click', enterSandbox);
-  ui.btnFinContinue.addEventListener('click', () => { ui.finish.hidden = true; state = 'playing'; });
+  ui.btnFinContinue.addEventListener('click', () => {
+    clearFinish();
+    state='playing';
+    camRig.snap(phys);
+    ui.hud.hidden=false;
+    syncTouchUi();
+    updateArTrailMarkers(0,true);
+  });
 
   ui.btnCopyShare.addEventListener('click', async () => {
     if (!latestShareToken) return;
@@ -1208,6 +1226,7 @@ async function init() {
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
+    resultScreen.resize();
     applyQuality(qualityIdx);
   });
 
@@ -2015,23 +2034,25 @@ async function init() {
       ui.touchLayer.hidden = true;
       const pbRes = ghost.finishRun(phys, phys.runDistanceM);
       latestShareToken = pbRes.shareToken;
-      ui.finish.hidden = false;
-      ui.finBadge.textContent = `${formatTrailInfo(phys.activeTrail, false).display} → ${phys.finishBase}`;
-      ui.finPbBadge.hidden = !pbRes.isNewPB;
-      ui.finTitle.textContent = pbRes.isNewPB ? '冲线成功 · 创造新纪录！' : '冲线完成！';
-      ui.finSub.textContent = activeMission
-        ? `任务「${activeMission.name}」结束，终点落点：${phys.finishBase}。`
-        : '轨迹已保存为历史最佳幽灵车，还可一键复制短链邀请雪友同屏应战！';
+      ui.hud.hidden=ui.arTrailLayer.hidden=ui.touchLayer.hidden=true;
+      if(ui.passportToast)ui.passportToast.hidden=true;
+      ui.finBadge.textContent=formatTrailInfo(phys.activeTrail,false).display;
+      ui.finPbBadge.hidden=!pbRes.isNewPB;
+      ui.finTitle.textContent=phys.finishBase.replace(/^Base-\d+\s*·?\s*/,'').split(/[(（]/)[0].trim();
+      ui.finSub.textContent=activeMission?'任务「'+activeMission.name+'」结束':'';
       ui.finTime.textContent = formatTimeTenths(phys.elapsedSec);
       ui.finMaxSpd.textContent = `${Math.round(phys.maxSpeedReached * 3.6)} km/h`;
       ui.finDrop.textContent = `${Math.round(phys.verticalDrop)} m`;
       ui.finTrick.textContent = String(zones.trickScore);
-      ui.finPbDelta.textContent = pbRes.deltaSec === null ? '已存幽灵车' : `${pbRes.deltaSec <= 0 ? '' : '+'}${pbRes.deltaSec.toFixed(1)}s`;
+      ui.finPbDelta.textContent=pbRes.deltaSec===null?'首次完赛':
+        Math.abs(pbRes.deltaSec)<.05?'追平纪录':
+        '比纪录'+(pbRes.deltaSec<0?'快':'慢')+Math.abs(pbRes.deltaSec).toFixed(1)+' 秒';
       ui.finRouteChain.innerHTML = phys.routeChain
         .map((step, i) => `${i > 0 ? '<span class="route-arrow">→</span>' : ''}<span class="route-node">${step}</span>`)
         .join('');
       ui.shareBox.hidden = !latestShareToken;
-      ui.shareStatus.textContent = `已生成 ${latestShareToken ? latestShareToken.length : 0} 字符紧凑挑战短链，发群里直接同屏飙车！`;
+      ui.shareStatus.textContent='';
+      resultScreen.open(phys);
       minimap.drawFinishReplay(ui.finReplayCanvas, phys);
     }
   }
@@ -2070,6 +2091,7 @@ async function init() {
         acc -= FIXED_DT;
       }
       riderVis.update(phys, world, rawDt);
+      if(!finishShown)finishTape.add(phys,rawDt);
       updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
       floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
       imprints.advance(rawDt,atmosphere.precipitation);
@@ -2099,7 +2121,14 @@ async function init() {
     floodlights.air.update(rawDt);
     const riding=state==='ride';
     if(riding)ride.step(rawDt);
-    sceneAnim.updateAnimated(rawDt, elapsedAnim, !riding, camera, riding?ride:null);
+    let timedRun=state==='playing'||state==='photo'||state==='inspect'?phys:null;
+    if(state==='finished'){
+      timedRun=resultScreen.frame(rawDt,QUALITY_TIERS[qualityIdx].particleScale)||phys;
+      const focus=timedRun.pos;
+      updateSunFollow(focus.x,focus.y,focus.z);
+      floodlights.updateNearestLights(focus.x,focus.z);
+    }
+    sceneAnim.updateAnimated(rawDt, elapsedAnim, !riding, camera, riding?ride:null,timedRun);
     if(riding){
       ride.aim(rawDt);
       const p=ride.car.grip;

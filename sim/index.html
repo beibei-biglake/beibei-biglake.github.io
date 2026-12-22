@@ -8,6 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css" />
   <link rel="stylesheet" href="./ride.css" />
+  <link rel="stylesheet" href="./result.css" />
 </head>
 <body>
   <div id="canvas-wrap" aria-label="北大湖 3D 模拟滑雪视口"></div>
@@ -325,48 +326,49 @@
   </div>
 
   <!-- 终点复盘、特技结算与幽灵车短链分享弹窗 -->
-  <div class="finish-overlay" id="finish-overlay" hidden>
-    <div class="finish-card finish-card--wide">
-      <div class="finish-top-row">
-        <div>
-          <span class="chip chip--ice" id="finish-badge">抵达终点</span>
-          <span class="chip chip--pb" id="finish-pb-badge" hidden>🏆 刷新个人最佳 PB！</span>
-          <h2 id="finish-title">冲线成功！</h2>
-          <p class="finish-sub" id="finish-sub"></p>
-        </div>
+  <section class="result" id="finish-overlay" aria-labelledby="finish-title" hidden>
+    <div class="result-film" id="result-film" hidden>
+      <div class="result-film__stamp">
+        <i></i><span id="result-film-label">冲线回放</span>
+        <b id="result-film-speed"></b>
       </div>
-
-      <div class="finish-stats finish-stats--5">
-        <div><span>滑行用时</span><strong id="fin-time">00:00</strong></div>
-        <div><span>最高时速</span><strong id="fin-maxspd">0 km/h</strong></div>
-        <div><span>垂直落差</span><strong id="fin-drop">0 m</strong></div>
-        <div><span>特技积分</span><strong id="fin-trick">0</strong></div>
-        <div><span>幽灵对比</span><strong id="fin-pb-delta">首次完赛</strong></div>
-      </div>
-
-      <div class="finish-replay-grid">
-        <div class="route-chain-box">
-          <div class="panel-box__title">本趟实际滑行拓扑路径链</div>
-          <div class="route-chain" id="fin-route-chain"></div>
-        </div>
-        <div class="route-chain-box">
-          <div class="panel-box__title">全山轨迹复盘</div>
-          <canvas id="finish-replay-canvas" width="320" height="170"></canvas>
-        </div>
-      </div>
-
-      <div class="share-box" id="share-box" hidden>
-        <span id="share-status">已生成雪友幽灵车短链，发群里直接同屏飙车！</span>
-        <button class="btn btn--primary btn--sm" id="btn-copy-share" type="button">📋 复制挑战短链</button>
-      </div>
-
-      <div class="finish-actions">
-        <button class="btn btn--primary" id="btn-fin-replay" type="button">再刷一趟（挑战幽灵车 👻）</button>
-        <button class="btn btn--ghost" id="btn-fin-sandbox" type="button">🏔 回全山 3D 沙盘</button>
-        <button class="btn btn--ghost" id="btn-fin-continue" type="button">继续自由滑行</button>
+      <div class="result-film__controls">
+        <button type="button" id="result-pause" title="空格键暂停或继续">暂停</button>
+        <button type="button" id="result-expand" aria-expanded="true" aria-controls="result-score">收起成绩</button>
+        <button type="button" id="result-photo">保存照片</button>
+        <div class="result-film__line"><i id="result-film-fill"></i></div>
       </div>
     </div>
-  </div>
+    <div class="result-score" id="result-score">
+      <div class="result-label"><i aria-hidden="true"></i><span id="finish-badge">青云大道</span><b>FINISH</b></div>
+      <h2 id="finish-title">完成滑行</h2>
+      <div class="result-time">
+        <strong id="fin-time">0:00.0</strong>
+        <div><span id="finish-pb-badge" hidden>个人最佳</span><span id="fin-pb-delta"></span></div>
+      </div>
+      <div class="result-stats">
+        <div><span>最高时速</span><strong id="fin-maxspd"></strong></div>
+        <div><span>落差</span><strong id="fin-drop"></strong></div>
+        <div><span>特技分</span><strong id="fin-trick"></strong></div>
+      </div>
+      <p id="finish-sub"></p>
+      <div class="result-actions">
+        <button id="btn-fin-replay" class="result-action-main" type="button">再滑一趟</button>
+        <button id="btn-fin-continue" type="button">继续滑行</button>
+        <button id="btn-fin-sandbox" type="button">回沙盘</button>
+      </div>
+      <div class="result-links">
+        <button id="result-details" type="button" aria-controls="result-path" aria-expanded="false">查看路线</button>
+        <button id="result-rewatch" type="button">重看冲线</button>
+        <span id="share-box" hidden><button id="btn-copy-share" type="button">复制挑战链接</button></span>
+      </div>
+      <span id="share-status" role="status"></span>
+      <div id="result-path" hidden>
+        <div class="route-chain" id="fin-route-chain"></div>
+        <canvas id="finish-replay-canvas" width="480" height="248" aria-label="本趟滑行路线"></canvas>
+      </div>
+    </div>
+  </section>
 
   <section class="ride" id="ride-screen" aria-label="乘坐缆车" hidden>
     <header class="ride__header">

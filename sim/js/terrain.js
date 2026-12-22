@@ -12,6 +12,7 @@ import { createLiftSystem } from './lift-system.js';
 import { plazaLight } from './resort-light.js';
 import { addTerminal } from './lift-terminal.js';
 import { stationLayouts } from './station-layout.js';
+import {makeFinishGate} from './finish-gate.js';
 import { buildVillage, villageCuts } from './beimei-village.js';
 import { buildOlympicLodge, lobbyLights, lobbyCover } from './olympic-lodge.js';
 import { buildSummitCafe, cafeLights, cafeCover } from './summit-cafe.js';
@@ -854,13 +855,9 @@ export function buildBeidahuSceneObjects(
     landmarkGroup.add(world.beimeiVillage);
   }
 
-  // D14 & 星光共同汇入的奥体中心终点拱门
-  const endPt = world.heroTrail.points[world.heroTrail.points.length - 1];
-  const endPrev = world.heroTrail.points[world.heroTrail.points.length - 2];
-  const finishArch = createFinishArch('奥体中心 · G索下站 终点');
-  finishArch.position.set(endPt[0], getHeight(endPt[0], endPt[2]), endPt[2]);
-  finishArch.rotation.y = Math.atan2(endPt[0] - endPrev[0], endPt[2] - endPrev[2]);
-  landmarkGroup.add(finishArch);
+  const finishGate=makeFinishGate(world,mountainLight.uniforms,snow);
+  world.finishGate=finishGate.frame;
+  landmarkGroup.add(finishGate.group);
 
   immerse(landmarkGroup,mountainLight.uniforms);
   immerse(lifts.group,mountainLight.uniforms);
@@ -905,7 +902,8 @@ export function buildBeidahuSceneObjects(
       totalMountainTriangles: coreTerrainTriangles + Math.round(distantRingTriangles),
       cyclesActive: terrainUniforms.uUseCyclesTex.value > 0.5 && terrainUniforms.uCyclesMix.value > 0.01,
     }),
-    updateAnimated(dt, timeSec, guideEnabled, camera, ride=null) {
+    updateAnimated(dt, timeSec, guideEnabled, camera, ride=null, runner=null) {
+      finishGate.update(timeSec,camera,runner);
       seconds=timeSec;
       forest.update(timeSec);
       lifts.update(dt,timeSec,ride);
@@ -1230,29 +1228,6 @@ function createNanlouViewingDeck() {
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 2.1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
   plaque.position.set(0, 4.8, -0.65); plaque.rotation.y = Math.PI;
   g.add(platform, monument, plaque);
-  return g;
-}
-
-function createFinishArch(label) {
-  const g = new THREE.Group();
-  const pillarMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
-  const leftP = new THREE.Mesh(new THREE.BoxGeometry(1.4, 9.5, 1.4), pillarMat);
-  leftP.position.set(-14, 4.75, 0);
-  const rightP = leftP.clone(); rightP.position.x = 14;
-  g.add(leftP, rightP);
-
-  const c = document.createElement('canvas');
-  c.width = 512; c.height = 96;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#0f294a'; ctx.fillRect(0, 0, 512, 96);
-  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 6; ctx.strokeRect(4, 4, 504, 88);
-  ctx.fillStyle = '#ffffff'; ctx.font = 'bold 34px "Microsoft YaHei", system-ui, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(label, 256, 48);
-
-  const banner = new THREE.Mesh(new THREE.BoxGeometry(29.4, 3.4, 0.8), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
-  banner.position.set(0, 8.6, 0);
-  g.add(banner);
   return g;
 }
 

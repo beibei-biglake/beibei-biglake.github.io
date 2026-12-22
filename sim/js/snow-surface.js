@@ -59,7 +59,7 @@ function powderTexture() {
 const surface=`
   uniform vec4 uGunFoot[3], uGunRime[3];
   uniform sampler2D uWindowLight;
-  uniform vec4 uPortico;
+  uniform vec4 uPortico,uFinishLine;
   uniform sampler2D uPowder;
   uniform sampler2D uCuts;
   uniform sampler2D uFresh;
@@ -194,6 +194,31 @@ const grain=`
     diffuseColor.rgb*=max(vec3(.47),vec3(1.)+packedTint*reliefA*closeSnow);
     slopeSnow*=closeSnow;
   }
+  #ifdef GROOMED
+    // Dye the actual groomed mesh so ruts, specular snow, contact
+    // shadows and the undulations under both edges remain continuous.
+    vec2 toGate=metres-uFinishLine.xy;
+    if(dot(toGate,toGate)<9800.&&uFinishLine.z!=0.){
+      vec2 along=vec2(uFinishLine.w,uFinishLine.z);
+      vec2 lane=vec2(dot(toGate,vec2(along.y,-along.x)),dot(toGate,along));
+      float width=abs(lane.x);
+      vec2 fuzz=fwidth(lane)*.55+vec2(.021,.023);
+      float end=1.-smoothstep(25.33,26.05,width);
+      float ruff=texture2D(uPowder,metres*.296).b-.5;
+      float stripe=abs(lane.y+ruff*.085);
+      float red=1.-smoothstep(.233-fuzz.y,.239+fuzz.y,stripe);
+      float crossLine=1.-smoothstep(.784-fuzz.y,.806+fuzz.y,stripe);
+      vec2 grid=lane*vec2(1.97,1.817);
+      float check=mod(floor(grid.x)+step(0.,lane.y),2.)
+         *(1.-smoothstep(.167,.576,max(fuzz.x,fuzz.y)));
+      float dye=clamp(.876+ruff*.37,.42,.985);
+      float edging=1.-smoothstep(.075-fuzz.x,.098+fuzz.x,abs(width-21.24));
+      float runway=smoothstep(-11.,-3.,lane.y)*(1.-smoothstep(67.,72.,lane.y));
+      float blue=max(crossLine*check*.86,edging*runway*.62);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.024,.141,.337),blue*dye*end);
+      diffuseColor.rgb*=mix(vec3(1.),vec3(.86,.032,.021),red*dye*end);
+    }
+  #endif
 `;
 
 const normals=`
@@ -217,6 +242,7 @@ export function createSnowSurface(turnMap) {
   const pools=new SnowPools();
   const uniforms={
     ...pools.uniforms,
+    uFinishLine:{value:new THREE.Vector4()},
     ...contactUniforms(),
     uGunFoot:{value:Array.from({length:3},()=>new THREE.Vector4(0,0,0,0))},
     uGunRime:{value:Array.from({length:3},()=>new THREE.Vector4())},
