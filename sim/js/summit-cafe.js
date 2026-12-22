@@ -175,7 +175,8 @@ export function buildSummitCafe(uniforms){
         else for(const end of [-1,1])m.box(end*3.111,y,0,length,.174,.253,i%3?ash:fir);
       }
       windowBay(m,0,2.858,.042,5.048,1.879,4,.706,iron,.094);
-      m.box(0,2.862,-1.314,6.267,2.01,.191,interior(0x8d512d));
+      // Leave the side glazing open to the tables and bar.
+      m.box(0,3.907,-.174,5.088,.097,.084,interior(0xe79850));
       for(const x of [-2.311,0,2.311])m.box(x,2.644,.192,.173,3.214,.18,char);
     });
   }

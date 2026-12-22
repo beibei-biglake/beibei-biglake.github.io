@@ -405,6 +405,7 @@ export function buildVillage(world,site,uniforms,pools){
   const hall=finish(reception,295);
   hall.position.set(-4,14.06,36.45);
   village.add(hall);
+  village.skiHall=hall;
   pools.add(hall,52,[
     {x:0,z:10.777,rx:7.054,rz:7.838,power:1.932,spread:.405,mullions:3},
     {x:9,z:9.047,rx:5.86,rz:7.446,power:1.46,mullions:4},

@@ -11,8 +11,6 @@ const xAxis=point(1,0,0);
 // or attaching moving ski poles to the player's skeleton.
 export function seatedPose(source,geometry){
   const {bones,boneInverses}=source.skeleton;
-  const g=geometry;
-  const {position,normal,skinIndex,skinWeight,color,_kit}=g.attributes;
   const hips=point(0,.791,0);
   const bind={},joints={};
   const unit=point(1,1,1);
@@ -51,6 +49,14 @@ export function seatedPose(source,geometry){
     joints[glove]=joints['fingers'+suffix]=joints['thumb'+suffix]=joints[fore];
     joints['elbow_pad'+suffix]=joints[fore];
   }
+  return bakeGuest(source,geometry,joints);
+}
+
+// Both seated passengers and visitors at the finish share this reduced
+// skin. Remove bindings, boards and packs before baking the rest pose.
+export function bakeGuest(source,g,joints){
+  const {bones}=source.skeleton;
+  const {position,normal,skinIndex,skinWeight,color,_kit}=g.attributes;
   const matrices=bones.map(b=>joints[b.name]||joints.hips);
   const out=new T.BufferGeometry();
   const p=[],n=[],ids=[],kit=[],inks=[];

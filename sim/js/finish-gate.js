@@ -156,11 +156,61 @@ function flood(m,x){
   });
 }
 
+// Local coordinates are metres from the finish gantry. The decks step
+// above the outer berm, leaving a full metre outside the trail boundary.
+export const terraces=[
+  [3,8.5,2.41],[8.5,14.1,3.04],[14.1,18.88,3.57],[18.88,23.36,4.09],
+];
+
+function stands(m,side){
+  for(const [i,[lo,hi,y]] of terraces.entries()){
+    const w=hi-lo-.024,z=(lo+hi)/2;
+    const flag=i%2===0;
+    m.at(30.312*side,y,z,-side*Math.PI/2,()=>{
+      m.box(0,-1.48,0,w,2.643,4.35,stone(0x565e69));
+      m.box(0,-.174,0,w,.246,4.455,graphite);
+      m.box(0,-.071,0,w,.142,4.464,frost);
+      for(const b of both){
+        for(const u of [-.486,0,.486]){
+          m.box(u*w,.45,2.113*b,.071,1.02,.067,metal);
+          m.box(u*w,.074,2.113*b,.163,.148,.147,graphite);
+        }
+        m.box(0,.426,2.113*b,w,.038,.046,silver);
+        m.box(0,.905,2.113*b,w,.056,.076,silver);
+        m.box(0,.939,2.113*b,w,.019,.078,frost);
+      }
+      // A stretched banner, hem, and reflective trail arrows facing down.
+      m.box(0,-.065,2.199,w-.104,1.119,.087,backlit(flag?blue:0xb82817));
+      m.box(0,-.521,2.254,w-.122,.035,.036,flag?accent:white);
+      m.box(0,.432,2.254,w-.124,.026,.032,flag?white:ink);
+      m.box(0,.354,2.254,w-.123,.021,.034,white);
+      for(let j=0;j<3;j++){
+        const x=side*(w*.48-.386-j*.252);
+        for(const b of both)m.beam([x,.25*b-.063,2.278],[x-.179*side,-.063,2.278],.082,.037,j===2&&flag?accent:white);
+      }
+      signText(m,-side*.455,-.09,2.261,w-1.746,.788,flag?'BEIDAHU':'青 云 大 道',flag?.746:.648,'#fffdf6',flag);
+      if(i===0||i===terraces.length-1){
+        const end=i===0?-side:side;
+        for(const h of [.31,.63,.899])m.box(end*w*.483,h,0,.087,.069,4.218,metal);
+        m.box(end*w*.483,.526,0,.082,.978,.074,graphite);
+      }
+      if(i>0){
+        const step=(y-terraces[i-1][2])/3;
+        for(let j=0;j<2;j++){
+          m.box(-side*(w*.5+.172+.35*j),-step*(j+1.5),-1.182,.372,step,1.389,graphite);
+          m.box(-side*(w*.5+.172+.35*j),-step*(j+1),-1.182,.376,.064,1.394,frost);
+        }
+      }
+    });
+  }
+}
+
 function buildSpan(m,frame){
   const span=frame.halfSpan;
   truss(m,span);
   for(const s of both){
     podium(m,s*span);
+    stands(m,s);
     m.at(0,0,0,s===1?0:Math.PI,()=>finishFace(m,span,s<0));
     for(const x of [7.299,18.363,24.791])flood(m,x*s);
     for(const z of both){

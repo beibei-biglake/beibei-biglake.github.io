@@ -12,6 +12,7 @@ import { createLiftSystem } from './lift-system.js';
 import { plazaLight } from './resort-light.js';
 import { addTerminal } from './lift-terminal.js';
 import { stationLayouts } from './station-layout.js';
+import {createSpectators} from './spectators.js';
 import {makeFinishGate} from './finish-gate.js';
 import { buildVillage, villageCuts } from './beimei-village.js';
 import { buildOlympicLodge, lobbyLights, lobbyCover } from './olympic-lodge.js';
@@ -858,6 +859,8 @@ export function buildBeidahuSceneObjects(
   const finishGate=makeFinishGate(world,mountainLight.uniforms,snow);
   world.finishGate=finishGate.frame;
   landmarkGroup.add(finishGate.group);
+  const audience=createSpectators(world,modelSlots,finishGate,mountainLight.uniforms);
+  if(audience)landmarkGroup.add(audience.group);
 
   immerse(landmarkGroup,mountainLight.uniforms);
   immerse(lifts.group,mountainLight.uniforms);
@@ -881,11 +884,12 @@ export function buildBeidahuSceneObjects(
   scene.add(airborne.group,spindrift.mesh);
   const previous=scene.onBeforeRender;
   const clip=new THREE.Frustum(),projection=new THREE.Matrix4(),eye=new THREE.Vector3();
-  let seconds=0;
+  let seconds=0,spectatorTarget=null;
   scene.onBeforeRender=function(renderer,sc,camera,...args){
     previous.call(this,renderer,sc,camera,...args);
     clip.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     eye.setFromMatrixPosition(camera.matrixWorld);
+    audience?.select(eye,clip,seconds,currentTerrainSegs,spectatorTarget);
     snowmaking.select(eye,clip,seconds,currentTerrainSegs);
     airborne.select(renderer,eye,clip,seconds,currentTerrainSegs);
     spindrift.select(eye,clip,seconds,currentTerrainSegs);
@@ -904,6 +908,7 @@ export function buildBeidahuSceneObjects(
     }),
     updateAnimated(dt, timeSec, guideEnabled, camera, ride=null, runner=null) {
       finishGate.update(timeSec,camera,runner);
+      spectatorTarget=runner;
       seconds=timeSec;
       forest.update(timeSec);
       lifts.update(dt,timeSec,ride);
