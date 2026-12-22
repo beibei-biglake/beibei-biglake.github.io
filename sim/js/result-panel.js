@@ -73,11 +73,7 @@ export function resultPanel(camera,film,photo){
   expand.addEventListener('click',()=>showScore(score.hidden));
   details.addEventListener('click',()=>showRoute(path.hidden));
   rewatch.addEventListener('click',()=>play());
-  get('result-photo').addEventListener('click',()=>{
-    camera.zoom=1;
-    camera.clearViewOffset();
-    try {photo(film.tape.view)} finally {fit()}
-  });
+  get('result-photo').addEventListener('click',photo);
   return {
     open(phys){
       root.hidden=false;

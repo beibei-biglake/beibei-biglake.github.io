@@ -27,7 +27,9 @@ import { loadOptionalModelSlots } from './model-slots.js';
 import { NpcSkiersSystem } from './npc-skiers.js';
 import { formatTrailInfo } from './trail-format.js';
 import { AtmosphereController, buildNightFloodlightSystem } from './atmosphere.js';
-import { PassportSystem, exportPostcardPng } from './passport.js';
+import { PassportSystem } from './passport.js';
+import {visorCenter} from './photo-lens.js';
+import {PhotoStudio} from './photo-studio.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -93,9 +95,6 @@ const ui = {
   passportProgressChip: $('passport-progress-chip'),
   btnPassportClose: $('btn-passport-close'),
   passportToast: $('passport-toast'),
-  photoModeBar: $('photo-mode-bar'),
-  photoModeMeta: $('photo-mode-meta'),
-  btnPhotoSave: $('btn-photo-save'),
   btnPhotoAtmo: $('btn-photo-atmo'),
   btnPhotoExit: $('btn-photo-exit'),
   btnSwClose: $('btn-sw-close'),
@@ -350,7 +349,7 @@ async function init() {
     snowfall.update(dt,camera,QUALITY_TIERS[qualityIdx].terrainSegs,snow,!!ride.car&&ride.mode===1);
     sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
-    imprints.draw(renderer,state==='tour'?riderVis.contact.center:phys.pos);
+    imprints.draw(renderer,state==='tour'||state==='photo'?riderVis.contact.center:phys.pos);
     npcSkiers.proximity?.sync(camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     riderShadow.draw(renderer,camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     renderer.render(scene,camera);
@@ -394,15 +393,15 @@ async function init() {
     if (ui.sbAtmoBtn) ui.sbAtmoBtn.textContent=cur.shortLabel.split(' ').at(-1);
     if (ui.btnAtmoQuick) ui.btnAtmoQuick.textContent = cur.shortLabel;
     if (ui.btnAtmoFull) ui.btnAtmoFull.textContent = cur.label;
-    if (ui.btnPhotoAtmo) ui.btnPhotoAtmo.textContent = `${cur.shortLabel} · 切换 [T]`;
+    if (ui.btnPhotoAtmo) ui.btnPhotoAtmo.textContent='时段 · '+cur.shortLabel.split(' ').at(-1);
   }
   function setAtmosphereMode(modeId) {
     const p = atmosphere.setMode(modeId);
     syncAtmosphereButtons();
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
-    if (state === 'photo') updatePhotoModeMeta();
-    renderScene();
+    if(state==='photo')studio.invalidate();
+    else renderScene();
     return p.id;
   }
   function cycleAtmosphere() {
@@ -410,8 +409,8 @@ async function init() {
     syncAtmosphereButtons();
     updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
     floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
-    if (state === 'photo') updatePhotoModeMeta();
-    renderScene();
+    if(state==='photo')studio.invalidate();
+    else renderScene();
     return p.id;
   }
   syncAtmosphereButtons();
@@ -422,7 +421,7 @@ async function init() {
       button.textContent=button.closest('.sb-settings')?weather.label:'降雪 · '+weather.label;
       button.setAttribute('aria-label','当前'+weather.label+'，切换降雪强度');
     }
-    if(state==='photo')updatePhotoModeMeta();
+    if(state==='photo')studio.invalidate();
     return weather.id;
   }
   function cycleWeather(){
@@ -470,31 +469,90 @@ async function init() {
     syncTouchUi();
   }
 
-  let stateBeforePhoto = 'playing';
-  function updatePhotoModeMeta() {
-    if (!ui.photoModeMeta) return;
-    const info = formatTrailInfo(phys.currentTrail || phys.activeTrail, phys.inPowderZone);
-    ui.photoModeMeta.textContent = `北北的大湖 · ${info.display} · ${Math.round(phys.pos.y)}m · ${atmosphere.getCurrent().shortLabel} · ${atmosphere.weather.label}`;
+  let stateBeforePhoto='playing',photoRunner=null;
+  const studio=new PhotoStudio(renderer,camera,world,isTouchDevice,{
+    sun:cycleAtmosphere,snow:cycleWeather,exit:exitPhotoMode,
+    info:()=>({light:atmosphere.getCurrent().shortLabel.split(' ').at(-1),weather:atmosphere.weather.label}),
+    render(index){
+      if(index!==0){
+        renderer.render(scene,camera);
+        return;
+      }
+      const p=studio.lens.subject;
+      updateSunFollow(p.x,p.y,p.z);
+      floodlights.updateNearestLights(p.x,p.z);
+      const car=stateBeforePhoto==='ride'?ride:tour.trip;
+      sceneAnim.updateAnimated(0,elapsedAnim,false,camera,car,tour.active?null:photoRunner);
+      renderScene(0);
+    },
+  });
+  function enterPhotoMode(){
+    if(!['playing','inspect','finished','tour','ride'].includes(state))return;
+    if(state==='tour'&&tour.run&&!tour.runner)return;
+    stateBeforePhoto=state;
+    const live=state==='playing';
+    const runner=state==='finished'&&finishReplay.active?finishTape.view:
+      state==='tour'?tour.runner:state==='ride'?null:phys;
+    photoRunner=runner;
+    const rider=!!runner,seat=state==='ride'&&ride.mode!==0;
+    const point=new THREE.Vector3();
+    let code,title,detail,heading,targets;
+    if(rider){
+      const tr=runner.currentTrail||runner.activeTrail||phys.activeTrail;
+      const info=formatTrailInfo(tr,runner.inPowderZone);
+      code=info.code;
+      title=info.name;
+      riderVis.root.updateMatrixWorld(true);
+      const rig=riderVis.currentBoard==='ski'?riderVis.skiRig:riderVis.snowboardRig;
+      const glasses=visorCenter(rig);
+      if(glasses)targets=[glasses,riderVis.root.position.clone()];
+      point.copy(riderVis.root.position);
+      point.y+=runner.isGrabbing ? .562 : .825;
+      heading=runner.heading;
+      detail=riderVis.currentBoard==='ski'?'双板':'单板';
+    }else{
+      if(state==='ride'){
+        point.set(0,1.18,0).applyMatrix4(ride.car.matrix);
+        code=ride.route.name;
+        title=code+' 索上行';
+        detail=(ride.car.id+1)+' 号厢';
+        code='';
+      }else{
+        point.copy(tour.subject);
+        title=tour.stop.title;
+        code=tour.trip?tour.stop.lift:'';
+        detail=tour.trip?(tour.trip.car.id+1)+' 号厢':'';
+      }
+      heading=Math.atan2(camera.position.x-point.x,camera.position.z-point.z);
+    }
+    const labels=seat?['原机位','左看','右看','回望']:rider?['原机位','迎面','侧拍','俯瞰']:['原机位','近景','侧面','高位'];
+    const scale=rider?1:Math.max(4.85,point.distanceTo(camera.position));
+    const meta={code,title,detail,height:Math.round(rider?runner.pos.y:point.y)};
+    state='photo';
+    jumpQueued=false;
+    for(const key in input)input[key]=false;
+    touchState.leftCount=touchState.rightCount=0;
+    touchState.tuck=touchState.jump=false;
+    ui.touchBrakePill.hidden=true;
+    audio.update(phys,false);
+    if(atmosphere.transition)atmosphere.setWeather(atmosphere.weather.id,true);
+    studio.open({point,scale,heading,rider,live,seat,meta,labels,targets});
   }
-  function enterPhotoMode() {
-    if (state !== 'playing' && state !== 'inspect') return;
-    stateBeforePhoto = state === 'inspect' ? 'playing' : state;
-    state = 'photo';
-    input.left = input.right = input.up = input.down = input.grab = false;
-    ui.hud.hidden = true;
-    ui.touchLayer.hidden = true;
-    if (ui.arTrailLayer) ui.arTrailLayer.hidden = true;
-    if (ui.photoModeBar) ui.photoModeBar.hidden = false;
-    updatePhotoModeMeta();
-    renderScene();
-  }
-  function exitPhotoMode() {
-    if (state !== 'photo') return;
-    if (ui.photoModeBar) ui.photoModeBar.hidden = true;
-    state = stateBeforePhoto;
-    ui.hud.hidden = false;
+  function exitPhotoMode(){
+    if(state!=='photo')return;
+    studio.close();
+    photoRunner=null;
+    state=stateBeforePhoto;
+    camera.aspect=innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    if(innerWidth!==studio.restore.x||innerHeight!==studio.restore.y){
+      applyQuality(qualityIdx);
+      resultScreen.resize();
+    }
     syncTouchUi();
-    updateArTrailMarkers(0.016, true);
+    if(state==='playing')updateArTrailMarkers(.016,true);
+    if(state==='tour')tour.aim();
+    lastTs=performance.now();
   }
 
   let selectedDropId = 'd14-qingyun';
@@ -527,8 +585,7 @@ async function init() {
   let activeMission = null;
   const finishTape=new FinishTape(riderVis);
   const finishReplay=new FinishReplay({world,rider:riderVis,camera,spray,npc:npcSkiers,ghost,tape:finishTape});
-  const resultScreen=resultPanel(camera,finishReplay,p=>
-    exportPostcardPng(renderer,scene,camera,p,atmosphere.getCurrent().shortLabel));
+  const resultScreen=resultPanel(camera,finishReplay,enterPhotoMode);
   function clearFinish(){
     tourUI.close();
     resultScreen.close();
@@ -1147,6 +1204,11 @@ async function init() {
   }
 
   window.addEventListener('keydown', (e) => {
+    if(state==='photo'){studio.ui.key(e);return}
+    if(e.code==='KeyP'&&!e.repeat&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&
+        ['playing','finished','tour','ride','inspect'].includes(state)){
+      e.preventDefault();enterPhotoMode();return;
+    }
     if(state==='tour'&&tourUI.key(e))return;
     if(state==='ride'){rideUI.key(e);return;}
     if(state==='finished'){resultScreen.key(e);return;}
@@ -1157,7 +1219,7 @@ async function init() {
       return;
     }
     if (e.code==='KeyF' && !e.altKey && !e.metaKey && !e.ctrlKey && !e.repeat &&
-        (state==='playing' || state==='sandbox'||state==='tour' || state==='photo')) {
+        (state==='playing' || state==='sandbox'||state==='tour')) {
       e.preventDefault();
       cycleWeather();
       return;
@@ -1167,11 +1229,6 @@ async function init() {
       cycleAtmosphere();
       return;
     }
-    if (e.code === 'KeyP' && (state === 'playing' || state === 'photo')) {
-      e.preventDefault();
-      if (state === 'playing') enterPhotoMode(); else exitPhotoMode();
-      return;
-    }
     if (e.code === 'KeyM' && (state === 'playing' || state === 'fullmap')) { e.preventDefault(); toggleFullMap(); return; }
     if (e.code === 'KeyL' && (state === 'playing' || state === 'switcher')) {
       e.preventDefault();
@@ -1179,7 +1236,6 @@ async function init() {
       return;
     }
     if (e.code === 'Escape') {
-      if (state === 'photo') { e.preventDefault(); exitPhotoMode(); return; }
       if (state === 'passport') { e.preventDefault(); closePassport(); return; }
       if (state === 'fullmap') { e.preventDefault(); toggleFullMap(); return; }
       if (state === 'switcher') { e.preventDefault(); closeSwitcher(); return; }
@@ -1240,11 +1296,8 @@ async function init() {
   if (ui.btnPhotoFull) ui.btnPhotoFull.addEventListener('click', enterPhotoMode);
   if (ui.btnPhotoAtmo) ui.btnPhotoAtmo.addEventListener('click', cycleAtmosphere);
   if (ui.btnPhotoExit) ui.btnPhotoExit.addEventListener('click', exitPhotoMode);
-  if (ui.btnPhotoSave) {
-    ui.btnPhotoSave.addEventListener('click', () => {
-      exportPostcardPng(renderer, scene, camera, phys, atmosphere.getCurrent().shortLabel);
-    });
-  }
+  $('tour-photo').addEventListener('click',enterPhotoMode);
+  $('ride-photo').addEventListener('click',enterPhotoMode);
   ui.btnSwClose.addEventListener('click', closeSwitcher);
   ui.btnSwResume.addEventListener('click', closeSwitcher);
   ui.btnSwRestart.addEventListener('click', () => launchDrop(selectedDropId, activeMission, true));
@@ -1306,6 +1359,7 @@ async function init() {
   });
 
   window.addEventListener('resize', () => {
+    if(state==='photo'){studio.resize();return}
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     resultScreen.resize();
@@ -2151,6 +2205,7 @@ async function init() {
   function frame(now) {
     requestAnimationFrame(frame);
     if (pageHidden) { lastTs = now; return; }
+    if(state==='photo'){lastTs=now;studio.frame();return;}
     const rawDt = Math.max(0, Math.min(0.05, (now - lastTs) / 1000));
     lastTs = now;
 
@@ -2209,7 +2264,7 @@ async function init() {
 
     const riding=state==='ride';
     if(riding)ride.step(rawDt);
-    let timedRun=state==='playing'||state==='photo'||state==='inspect'?phys:null;
+    let timedRun=state==='playing'||state==='inspect'?phys:null;
     if(state==='finished'){
       timedRun=resultScreen.frame(rawDt,QUALITY_TIERS[qualityIdx].particleScale)||phys;
       const focus=timedRun.pos;
@@ -2220,7 +2275,7 @@ async function init() {
     if(touring&&tour.paused&&atmosphere.transition)atmosphere.setWeather(atmosphere.weather.id,true);
     const environmentDt=touring?tourUI.step(rawDt,QUALITY_TIERS[qualityIdx].particleScale)
       :timedRun?.replay?timedRun.deltaTime
-      :state==='photo'||state==='passport'?0:rawDt;
+      :state==='passport'?0:rawDt;
     elapsedAnim+=environmentDt;
     atmosphere.sky.update(environmentDt);
     floodlights.air.update(environmentDt);

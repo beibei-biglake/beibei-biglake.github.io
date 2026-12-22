@@ -1,0 +1,167 @@
+/* The image always fits the preview. Its bounds are the export bounds. */
+.studio {
+  position:fixed; inset:0; margin:0; max-width:none; max-height:none;
+  width:100%; height:100%; overflow:hidden; color-scheme:dark;
+  --gap:clamp(14px,1.65vw,30px);
+  --ink:#f3f7fb; --dim:#9ab0c0; --accent:#ff804b; --line:#95bfdb26;
+  --pane:clamp(284px,23.3vw,385px);
+  color:var(--ink); background:#08121c; border:0;
+  font:570 14px/1.4 var(--font); font-variant-numeric:tabular-nums;
+  padding:max(8px,env(safe-area-inset-top)) max(var(--gap),env(safe-area-inset-right))
+    max(10px,env(safe-area-inset-bottom)) max(var(--gap),env(safe-area-inset-left));
+  grid-template: auto 1fr auto / minmax(0,1fr) var(--pane);
+  gap:0 var(--gap);
+}
+.studio[open] { display:grid; }
+.studio::backdrop { background:#08121c; }
+.studio header,.studio-location,.studio nav,.studio-status,.studio-row,.studio-pair,.studio-download {
+  display:flex; align-items:center; gap:10px; justify-content:space-between;
+}
+.studio header { grid-column:1/-1; padding:6px 0 16px; }
+.studio-location { justify-content:flex-start; overflow:hidden; white-space:nowrap; }
+.studio-location strong { font-size:18px; letter-spacing:.07em; }
+.studio-location .glyph { color:var(--accent); width:31px; height:31px; }
+#photo-mode-meta { margin-left:12px; padding-left:19px; border-left:1px solid #fff4; color:#c7d7e4; overflow:hidden; text-overflow:ellipsis; }
+.studio button {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; cursor:pointer;
+  background:#1c2a38; border:1px solid transparent; border-radius:9px;
+  color:var(--ink); padding:8px 12px; font:inherit; min-height:40px;
+  white-space:nowrap; touch-action:manipulation;
+}
+.studio :is(input,button):focus-visible { outline:2px solid #9cdeed; outline-offset:-2px; }
+.studio button:hover { background:#314759; }
+.studio button:active { transform:translateY(1px); }
+.studio button:disabled { cursor:progress; opacity:.7; }
+.studio nav button[aria-pressed=true] { background:#354b5c; color:white; }
+.studio header button { padding:8px 11px; }
+#btn-photo-exit { padding-inline:15px; margin-left:4px; }
+.studio-area {
+  position:relative; min-width:0; min-height:0; display:flex; align-items:center; justify-content:center;
+  background:#040a10; border-radius:12px; overflow:hidden;
+}
+.studio-plate { position:absolute; touch-action:none; cursor:grab; }
+.studio-plate:active { cursor:grabbing; }
+#photo-paper { width:100%; height:100%; display:block; }
+.studio-grid { position:absolute; inset:0; pointer-events:none; }
+.studio-grid::before,.studio-grid::after { content:''; position:absolute; border:solid #fff7; filter:drop-shadow(0 1px 2px #17283b54); }
+.studio-grid::before { inset:33.333% 0; border-width:1px 0; }
+.studio-grid::after { inset:0 33.333%; border-width:0 1px; }
+.studio-status { grid-column:1; padding-top:11px; min-height:37px; color:var(--dim); font-size:12px; gap:4px; }
+.studio-status output { color:white; white-space:nowrap; }
+.studio aside {
+  grid-column:2; grid-row:2/4; min-height:0;
+  display:flex; flex-flow:column; overflow:hidden; border:1px solid var(--line);
+  background:#10202d; border-radius:15px;
+}
+.studio-tabs { border-bottom:1px solid var(--line); padding:12px; }
+.studio-tabs button { flex:1; background:none; color:#b9cbd9; padding-inline:6px; }
+.studio-tabs #photo-reset { flex:none; width:40px; }
+.studio-dials { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:19px 15px; }
+.studio-set { display:grid; gap:24px; }
+.studio-group {
+  display:flex; gap:3px; background:#08131c; padding:3px; border-radius:10px;
+}
+.studio-group button { flex:1; font-size:13px; color:#c1d1df; padding:7px 3px; min-height:36px; border-radius:7px; background:none; }
+.studio-group button[aria-pressed=true] { background:#364d61; color:white; box-shadow:0 1px 3px #0002; }
+.studio-group button[aria-pressed=true]::after { color:#fff; }
+.studio-formats { display:grid; grid-template-columns:1fr 1fr; }
+.studio-range,.studio-pair,.studio-download span { font-size:13px; color:#cedeea; }
+.studio-range { display:grid; grid-template-columns:32px 1fr 62px; gap:8px; align-items:center; }
+.studio-range input { width:100%; margin:0; cursor:pointer; accent-color:#ff8a57; height:27px; }
+.studio-range output { text-align:right; color:white; }
+.studio-pair>span { width:30px; }
+.studio-pair>.studio-group { flex:1; }
+.studio-row button { flex:1; font-size:13px; padding-inline:4px; background:#243949; }
+.studio-download { padding:15px; border-top:1px solid var(--line); }
+#btn-photo-save { padding:13px 15px; background:var(--accent); font-weight:750; border-radius:11px; color:#1a100c; }
+#btn-photo-save:hover { background:#ff9a68; }
+#photo-save-label { color:inherit; font-size:14px; }
+#photo-dimensions { white-space:nowrap; font-size:12px; }
+@media(max-width:1060px),(max-height:640px){
+  .studio { --gap:10px; --pane:265px; font-size:13px; }
+  .studio nav { gap:4px; }
+  .studio header { padding:0 0 8px; }
+  .studio header button { padding:6px 9px; min-height:34px; }
+  .studio-location strong { font-size:15px; }
+  .studio-tabs { padding:7px; }
+  .studio-tabs button { min-height:34px; }
+  .studio-status { min-height:26px; font-size:11px; padding-top:6px; }
+  .studio-set { gap:14px; }
+  .studio-dials,.studio-download { padding:11px; }
+  .studio-group button { font-size:12px; }
+  #btn-photo-save { padding:10px 11px; }
+}
+@media(max-width:820px),(max-height:473px){
+  .studio { --gap:7px; --pane:240px; }
+  .studio-group button { min-height:30px; padding:5px 2px; }
+  .studio-range input { height:21px; }
+  .studio-range,.studio-pair { font-size:12px; }
+  .studio-dials { padding:7px; }
+  .studio-set { gap:9px; }
+  .studio-download { padding:7px; }
+  #btn-photo-save { min-height:34px; padding:7px 9px; }
+  #photo-save-label { font-size:13px; }
+  .studio-status { justify-content:center; }
+  #photo-tip { display:none; }
+  .studio-tabs { padding:4px; }
+  .studio-tabs button { min-height:30px; padding:4px; }
+  .studio-location { gap:5px; }
+  #photo-mode-meta { margin-left:6px; padding-left:9px; }
+  .studio-formats { grid-template-columns:repeat(3,1fr); }
+}
+@media (max-width:660px) and (orientation:portrait),(max-width:525px) {
+  .studio { --gap:9px; grid-template:auto minmax(60px,1fr) auto auto / 100%; }
+  .studio aside { position:relative; grid-column:1; grid-row:4; padding:0; border-radius:12px; }
+  .studio-tabs { padding:5px; padding-right:125px; }
+  .studio-dials { flex:0 0 auto; height:clamp(222px,27vh,244px); padding:6px 10px; }
+  .studio-download { gap:5px; padding:0; position:absolute; right:6px; top:4px; border:none; }
+  #photo-dimensions { display:none; }
+  .studio-tabs button { min-width:0; padding:4px 3px; min-height:32px; }
+  .studio-tabs #photo-reset { width:27px; }
+  .studio-status { padding:5px 0; min-height:26px; }
+  .studio-set { gap:clamp(5px,.87vh,8px); }
+  .studio-range { grid-template-columns:35px 1fr 65px; }
+  .studio-range input { height:24px; }
+  .studio-group button { font-size:13px; min-height:30px; }
+  #photo-mode-meta { font-size:11px; border:0; padding:0; margin-left:3px; }
+  .studio-location strong { display:none; }
+  .studio-location .glyph { width:27px; height:27px; }
+  .studio-location { flex:1; }
+  .studio header { gap:4px; }
+  #btn-photo-exit { padding-inline:8px; }
+  .studio-formats { grid-template-columns:repeat(3,1fr); }
+}
+@media(max-width:354px){
+  .studio-tabs { padding-right:98px; }
+  .studio-tabs button,.studio-group button { font-size:12px; }
+  #btn-photo-save .glyph { display:none; }
+  .studio-dials { padding:5px 8px; }
+}
+@media(max-height:515px) and (max-width:525px) {
+  .studio-dials { height:137px; }
+}
+.studio.is-clean { display:block; padding:0; }
+.studio.is-clean :is(header,aside,.studio-status,.studio-grid) { display:none; }
+.studio.is-clean .studio-area { position:absolute; inset:0; border-radius:0; }
+#photo-restore { position:absolute; right:16px; top:16px; opacity:0; }
+#photo-restore:is(:hover,:focus-visible) { opacity:1; }
+
+.tour-dial { width:300px; }
+.tour-controls #tour-clean { margin-left:0; }
+@media (max-width:1050px),(max-height:620px) { .tour-dial { width:233px; } }
+@media (max-width:780px),(max-height:480px) { .tour-dial { width:168px; } }
+@media (max-width:589px) and (orientation:portrait),(max-width:510px) { .tour-dial { width:auto; } }
+@media (max-width:582px) and (min-width:511px) and (orientation:landscape) {
+  .tour-controls button { width:29px; }
+  .tour-dial { width:145px; }
+  .tour-actions button,.tour-actions .tour-go { padding-inline:6px; }
+}
+@media(max-width:396px){
+  .ride__tools button { padding-inline:6px; }
+  .ride__route .ride__values span:last-child { display:none; }
+}
+@media(max-width:357px){
+  .ride__tools button { padding-inline:5px; }
+  .ride__route { gap:4px; padding-right:5px; }
+  #ride-place { font-size:11px; }
+}

@@ -78,7 +78,7 @@ export function tourPanel(tour,callbacks){
   get('tour-clean').addEventListener('click',()=>clean(true));
   window.addEventListener('click',e=>{
     // A single tap anywhere in the clean view brings its controls back.
-    if(tour.active&&tour.clean&&!panel.contains(e.target))clean(false);
+    if(tour.active&&tour.clean&&!panel.contains(e.target)&&!e.target.closest?.('dialog'))clean(false);
   });
   get('tour-go').addEventListener('click',()=>callbacks.go(tour.stop.route));
   get('tour-map').addEventListener('click',()=>callbacks.map(tour.stop));

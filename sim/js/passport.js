@@ -1,7 +1,5 @@
-import { formatTrailInfo } from './trail-format.js';
-
 /**
- * V0.9 全山打卡护照（localStorage 持久化）+ `P` 键无 UI 拍照模式与高清明信片导出
+ * 全山打卡护照（localStorage 持久化）
  */
 
 const STORAGE_KEY = 'beidahu_passport_v09';
@@ -118,59 +116,4 @@ export class PassportSystem {
       if (tid === 'h18-nanlou' && next >= 260) this.unlock('run-h18');
     }
   }
-}
-
-/**
- * 生成带低调「北北的大湖 · 当前雪道与海拔」角标的高清明信片截图并触发下载
- */
-export function exportPostcardPng(renderer, scene, camera, phys, atmosphereLabel) {
-  renderer.render(scene, camera);
-  const srcCanvas = renderer.domElement;
-  const w = srcCanvas.width;
-  const h = srcCanvas.height;
-
-  const out = document.createElement('canvas');
-  out.width = w;
-  out.height = h;
-  const ctx = out.getContext('2d');
-  ctx.drawImage(srcCanvas, 0, 0, w, h);
-
-  const info = formatTrailInfo(phys.currentTrail || phys.activeTrail, phys.inPowderZone);
-  const elevM = Math.round(phys.pos.y);
-  const scale = Math.max(1, w / 1280);
-
-  // 低调高级感右下角冰玻明信片角标
-  const pad = Math.round(22 * scale);
-  const boxW = Math.round(330 * scale);
-  const boxH = Math.round(62 * scale);
-  const bx = w - boxW - pad;
-  const by = h - boxH - pad;
-
-  ctx.save();
-  ctx.fillStyle = 'rgba(8, 19, 36, 0.52)';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.lineWidth = Math.max(1, 1.2 * scale);
-  ctx.beginPath();
-  ctx.roundRect(bx, by, boxW, boxH, 12 * scale);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `800 ${Math.round(18 * scale)}px "Microsoft YaHei", system-ui, sans-serif`;
-  ctx.textAlign = 'right';
-  ctx.fillText(`北北的大湖 · ${info.display}`, bx + boxW - 16 * scale, by + 27 * scale);
-
-  ctx.fillStyle = 'rgba(203, 224, 248, 0.90)';
-  ctx.font = `600 ${Math.round(13 * scale)}px "Microsoft YaHei", system-ui, sans-serif`;
-  ctx.fillText(`海拔 ${elevM}m · ${atmosphereLabel} · 1:1 真实北大湖`, bx + boxW - 16 * scale, by + 49 * scale);
-  ctx.restore();
-
-  const url = out.toDataURL('image/png');
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `beibei-biglake-${info.code || 'sim'}-${elevM}m.png`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  return true;
 }

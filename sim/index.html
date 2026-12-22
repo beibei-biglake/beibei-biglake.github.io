@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="./result.css" />
   <link rel="stylesheet" href="./mountain.css" />
   <link rel="stylesheet" href="./tour.css" />
+  <link rel="stylesheet" href="./studio.css" />
 </head>
 <body>
   <svg class="symbol-sheet" width="0" height="0" aria-hidden="true"><defs>
@@ -75,6 +76,7 @@
             <svg class="glyph" aria-hidden="true"><use href="#ic-pause"/></svg><svg class="glyph" aria-hidden="true"><use href="#ic-play"/></svg>
           </button>
           <button id="tour-next" type="button" title="下一景 [→]" aria-label="下一景"><svg class="glyph" aria-hidden="true"><use href="#ic-right"/></svg></button>
+          <button id="tour-photo" type="button" title="拍照 [P]" aria-label="拍照"><svg class="glyph" aria-hidden="true"><use href="#ic-camera"/></svg></button>
           <button id="tour-clean" type="button" title="隐藏界面 [H]" aria-label="隐藏界面"><svg class="glyph" aria-hidden="true"><use href="#ic-expand"/></svg></button>
         </div>
       </nav>
@@ -356,16 +358,69 @@
     </div>
   </div>
 
-  <!-- V0.9 P 键无 UI 拍照模式极简底栏 -->
-  <div class="photo-mode-bar" id="photo-mode-bar" hidden>
-    <span class="photo-mode-meta" id="photo-mode-meta">北北的大湖 · D14-青云大道 · 1205m</span>
-    <div class="photo-mode-actions">
-      <button type="button" class="btn btn--primary btn--sm" id="btn-photo-save">📸 下载明信片</button>
-      <button type="button" class="btn btn--ghost btn--sm" id="btn-photo-atmo">☀️ 切换氛围 [T]</button>
-      <button type="button" class="btn btn--ghost btn--sm" data-snowfall title="切换无雪、飘雪、风雪 [F]">降雪 · 无雪</button>
-      <button type="button" class="btn btn--ghost btn--sm" id="btn-photo-exit">✕ 退出拍照 [P]</button>
+  <dialog class="studio" id="photo-mode-bar" aria-label="雪场摄影">
+    <header>
+      <div class="studio-location">
+        <svg class="glyph" aria-hidden="true"><use href="#ic-peak"/></svg>
+        <strong>雪场摄影</strong><span id="photo-mode-meta"></span>
+      </div>
+      <nav aria-label="构图工具">
+        <button id="photo-grid" type="button" title="九宫格 [G]" aria-label="九宫格" aria-pressed="false">
+          <svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 9h20M2 15h20M9 3v18M15 3v18"/></svg>
+        </button>
+        <button id="photo-compare" type="button" title="隐藏工具 [H]" aria-label="隐藏工具"><svg class="glyph" aria-hidden="true"><use href="#ic-expand"/></svg></button>
+        <button id="btn-photo-exit" type="button" title="退出拍照 [P]"><svg class="glyph" aria-hidden="true"><use href="#ic-close"/></svg>返回</button>
+      </nav>
+    </header>
+    <div class="studio-area" id="photo-area">
+      <div class="studio-plate" id="photo-plate">
+        <canvas id="photo-paper" aria-label="拍照预览"></canvas>
+        <div class="studio-grid" id="photo-guides" hidden></div>
+      </div>
+      <button id="photo-restore" type="button" aria-label="显示工具" hidden>显示工具</button>
     </div>
-  </div>
+    <div class="studio-status">
+      <span id="photo-tip">拖动环绕　滚轮变焦　按住 Shift 拖动调整构图</span>
+      <output id="photo-status"></output>
+    </div>
+    <aside>
+      <nav class="studio-tabs" aria-label="相机设置">
+        <button type="button" data-studio-tab="lens" aria-pressed="true">镜头</button>
+        <button type="button" data-studio-tab="light" aria-pressed="false">光影</button>
+        <button type="button" data-studio-tab="print" aria-pressed="false">画幅</button>
+        <button id="photo-reset" type="button" title="还原当前机位 [R]" aria-label="还原机位">
+          <svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 9a9 9 0 1 1 .82 8M3 3v6h6"/></svg>
+        </button>
+      </nav>
+      <div class="studio-dials">
+        <div id="photo-lens" class="studio-set">
+          <div class="studio-group" id="photo-preset" role="group" aria-label="机位"></div>
+          <label class="studio-range">焦距<input type="range" min="8" max="135" step=".1" id="photo-mm" aria-label="焦距"><output id="photo-focal"></output></label>
+          <label class="studio-range">倾斜<input type="range" min="-30" max="30" step=".5" id="photo-tilt" aria-label="倾斜"><output id="photo-degrees"></output></label>
+          <div class="studio-pair"><span>光圈</span><div class="studio-group" id="photo-iris" role="group" aria-label="光圈"></div></div>
+          <div class="studio-pair"><span>对焦</span><div class="studio-group" id="photo-subject" role="group" aria-label="对焦目标"></div></div>
+          <label class="studio-range">焦点<input type="range" min="-2" max="3" step=".025" value="0" id="photo-focus" aria-label="对焦距离"><output id="photo-range"></output></label>
+        </div>
+        <div id="photo-light" class="studio-set" hidden>
+          <div class="studio-group" id="photo-style" role="group" aria-label="色调"></div>
+          <label class="studio-range">曝光<input type="range" min="-1.5" max="1.5" step=".1" value="0" id="photo-ev" aria-label="曝光"><output id="photo-stops">0 EV</output></label>
+          <div class="studio-row">
+            <button type="button" id="btn-photo-atmo" title="切换时段 [T]"></button>
+            <button type="button" id="photo-weather" data-snowfall title="切换降雪 [F]"></button>
+          </div>
+        </div>
+        <div id="photo-print" class="studio-set" hidden>
+          <div class="studio-group studio-formats" id="photo-format" role="group" aria-label="画幅"></div>
+          <div class="studio-pair"><span>题字</span><div class="studio-group" id="photo-stamp" role="group" aria-label="题字"></div></div>
+          <div class="studio-pair"><span>长边</span><div class="studio-group" id="photo-size" role="group" aria-label="输出长边"></div></div>
+        </div>
+      </div>
+      <div class="studio-download">
+        <span id="photo-dimensions"></span>
+        <button id="btn-photo-save" type="button"><svg class="glyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M3 15v5h18v-5"/></svg><span id="photo-save-label">保存 PNG</span></button>
+      </div>
+    </aside>
+  </dialog>
 
   <!-- 终点复盘、特技结算与幽灵车短链分享弹窗 -->
   <section class="result" id="finish-overlay" aria-labelledby="finish-title" hidden>
@@ -377,7 +432,7 @@
       <div class="result-film__controls">
         <button type="button" id="result-pause" title="空格键暂停或继续">暂停</button>
         <button type="button" id="result-expand" aria-expanded="true" aria-controls="result-score">收起成绩</button>
-        <button type="button" id="result-photo">保存照片</button>
+        <button type="button" id="result-photo" title="选择机位与导出 [P]">拍照</button>
         <input id="result-seek" type="range" min="0" max="1000" step="1" value="0"
           aria-label="冲线回放进度" title="拖动选取画面，左右方向键微调，空格播放">
       </div>
@@ -431,6 +486,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17 20.66 7M8.5 4l3.5 3.4L15.5 4m-7 16 3.5-3.4 3.5 3.4M3 11l5-1.4L6.8 5m10.4 14L16 14.4l5-1.4M21 11l-5-1.4L17.2 5M6.8 19 8 14.4 3 13"/></svg>
           <span id="ride-weather"></span>
         </button>
+        <button id="ride-photo" type="button" title="拍照  P" aria-label="拍照"><svg aria-hidden="true" viewBox="0 0 24 24"><use href="#ic-camera"/></svg></button>
         <button id="ride-clean" title="隐藏界面  H" aria-label="隐藏界面" type="button">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V4h5m8 0h5v5m0 6v5h-5M8 20H3v-5"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
