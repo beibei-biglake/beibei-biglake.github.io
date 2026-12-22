@@ -236,6 +236,15 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments) {
     if (!grid.has(cell))grid.set(cell,[]);
     grid.get(cell).push(t);
   }
+  function obstructed(x,z,r){
+    const i0=Math.floor((x-r)/cellSize),j0=Math.floor((z-r)/cellSize);
+    const i1=Math.floor((x+r)/cellSize),j1=Math.floor((z+r)/cellSize);
+    for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+      const list=grid.get(cellKey(i,j));
+      if(list?.some(t=>(x-t.x)**2+(z-t.z)**2<r*r))return true;
+    }
+    return false;
+  }
   const makeLevel=fine=>TREE_SPECIES.map((s,i)=>{
     const artist=modelSlots?.[slots[i]];
     const geos=artist?.length?artist.map(p=>p.geometry.clone()):[growTree(i,fine)];
@@ -319,5 +328,5 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments) {
     previous.call(this,renderer,renderScene,camera,...args);
     select(camera,renderer.shadowMap.enabled && getSegments()>32);
   };
-  return {group,stats,select,update(t){time.value=t;}};
+  return {group,stats,select,obstructed,update(t){time.value=t;}};
 }

@@ -1,3 +1,5 @@
+import {createAirborne} from './airborne.js';
+import {createSnowmaking} from './snowmaking.js';
 import {createSummitPennantLine,createWindsockMast} from './summit-cloth.js';
 import {immerse} from './mountain-air.js';
 import { surveyBanks, refineBankMesh } from './rock-banks.js';
@@ -577,7 +579,10 @@ export function buildBeidahuSceneObjects(
 
   let texLoadEpoch = 0;
   async function setTerrainQuality(segs, texRes = '4k') {
-    rebuildTerrainChunks(segs);
+    if(segs!==currentTerrainSegs){
+      rebuildTerrainChunks(segs);
+      snowmaking.refit();
+    }
     const resTag = texRes === '4k' ? '4k' : '2k';
     // Invalidate a pending load even if this selection is already visible.
     // Rapidly cycling quality must not apply an older resolution afterwards.
@@ -617,7 +622,6 @@ export function buildBeidahuSceneObjects(
 
   // Use the actual camera distance for fine branches, including photo mode.
   onProgress(82,'布置雾凇、白桦和山坡林带…');
-  const dummy = new THREE.Object3D();
   const outcrops=createOutcrops(scene,world,modelSlots,mountainLight,()=>currentTerrainSegs);
   const forest=createWinterForest(scene,world,modelSlots,mountainLight.uniforms,()=>currentTerrainSegs);
 
@@ -750,50 +754,8 @@ export function buildBeidahuSceneObjects(
     }
   }
 
-  // 工业造雪炮阵（prop-snowgun.glb）：沿核心精修雪道一侧每隔 ~140m 矗立 1 台（InstancedMesh 仅 1 Draw Call！）
-  if (modelSlots?.propSnowgunParts) {
-    const gunTransforms = [];
-    for (const tr of world.featuredTrails) {
-      if (tr.isPark || !tr.points || tr.points.length < 3) continue;
-      let accG = 55;
-      for (let i = 1; i < tr.points.length - 1; i++) {
-        const a = tr.points[i - 1], b = tr.points[i];
-        const seg = Math.hypot(b[0] - a[0], b[2] - a[2]);
-        accG += seg;
-        if (accG >= 140) {
-          accG = 0;
-          let dx = b[0] - a[0], dz = b[2] - a[2];
-          const dl = Math.hypot(dx, dz) || 1;
-          dx /= dl; dz /= dl;
-          const rx = -dz, rz = dx;
-          const side = (gunTransforms.length % 2 === 0) ? 1 : -1;
-          const gx = b[0] + rx * side * (tr.halfWidth + 2.8);
-          const gz = b[2] + rz * side * (tr.halfWidth + 2.8);
-          if (world.getSurfaceInfo(gx, gz).piste > 0.12) continue;
-          const gy = getHeight(gx, gz);
-          const aimYaw = Math.atan2(-rx * side + dx * 0.35, -rz * side + dz * 0.35);
-          gunTransforms.push({ x: gx, y: gy, z: gz, yaw: aimYaw });
-        }
-      }
-    }
-    if (gunTransforms.length > 0) {
-      for (const part of modelSlots.propSnowgunParts) {
-        const inst = new THREE.InstancedMesh(part.geometry, part.material, gunTransforms.length);
-        inst.castShadow = true;
-        inst.receiveShadow = true;
-        inst.frustumCulled = false;
-        gunTransforms.forEach((gt, idx) => {
-          dummy.position.set(gt.x, gt.y - 0.08, gt.z);
-          dummy.rotation.set(0, gt.yaw, 0);
-          dummy.scale.set(1, 1, 1);
-          dummy.updateMatrix();
-          inst.setMatrixAt(idx, dummy.matrix);
-        });
-        inst.instanceMatrix.needsUpdate = true;
-        landmarkGroup.add(inst);
-      }
-    }
-  }
+  const snowmaking=createSnowmaking(world,modelSlots?.propSnowgunParts,mountainLight.uniforms,forest,lifts,snow);
+  landmarkGroup.add(snowmaking.group);
 
   // 记录顶门广场视觉锚点供实机验收相机对焦
   world.summitPlaza = {
@@ -911,8 +873,21 @@ export function buildBeidahuSceneObjects(
   immerse(signpostGroup,mountainLight.uniforms);
   scene.add(signpostGroup);
 
+  const airborne=createAirborne(world,snowmaking,mountainLight.uniforms,terrainOpts.weather);
+  scene.add(airborne.group);
+  const previous=scene.onBeforeRender;
+  const clip=new THREE.Frustum(),projection=new THREE.Matrix4(),eye=new THREE.Vector3();
+  let seconds=0;
+  scene.onBeforeRender=function(renderer,sc,camera,...args){
+    previous.call(this,renderer,sc,camera,...args);
+    clip.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    snowmaking.select(eye,clip,seconds,currentTerrainSegs);
+    airborne.select(renderer,eye,clip,seconds,currentTerrainSegs);
+  };
+
   return {
-    mountainLight, forest, snow, lifts, outcrops,
+    mountainLight, forest, snow, lifts, outcrops, snowmaking, airborne,
     setTerrainQuality,
     getTerrainStats: () => ({
       segsPerChunk: currentTerrainSegs,
@@ -923,6 +898,7 @@ export function buildBeidahuSceneObjects(
       cyclesActive: terrainUniforms.uUseCyclesTex.value > 0.5 && terrainUniforms.uCyclesMix.value > 0.01,
     }),
     updateAnimated(dt, timeSec, guideEnabled, camera) {
+      seconds=timeSec;
       forest.update(timeSec);
       lifts.update(dt,timeSec);
 

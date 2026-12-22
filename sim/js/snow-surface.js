@@ -56,6 +56,7 @@ function powderTexture() {
 }
 
 const surface=`
+  uniform vec4 uGunFoot[3], uGunRime[3];
   uniform sampler2D uWindowLight;
   uniform vec4 uPortico;
   uniform sampler2D uPowder;
@@ -101,7 +102,31 @@ const grain=`
     float crustHeight=(crust.b-.5)*.115+(fleck.b-.5)*.089+(fleck.a-.5)*.091;
     float dirt=(wind.b-.5)*.096+crustHeight;
     vec2 slope=(fleck.rg-.5)*.18+(crust.rg-.5)*.232;
+    // Fresh, irregular fans of powder soften corduroy where a snowmaker
+    // lands. Keep tracks from the current run cut through the fresh layer.
+    float sift=0.;
+    for(int i=0;i<3;i++){
+      vec4 gun=uGunFoot[i];
+      if(gun.w<=0.)continue;
+      vec2 delta=metres-gun.xy;
+      float d2=dot(delta,delta);
+      if(d2<12.){
+        float ao=exp(-d2*1.44)*.73+exp(-d2*.37)*.22;
+        diffuseColor.rgb*=1.-gun.w*ao;
+      }
+      if(gun.z<=0.)continue;
+      vec4 front=uGunRime[i];
+      vec2 v=metres-front.xy;
+      vec2 p=vec2(dot(v,front.zw),dot(v,vec2(-front.w,front.z)));
+      p+=crust.rg-.5;
+      vec2 ellipse=p/vec2(8.673+2.7*wind.b,4.169+.24*max(0.,p.x));
+      float r=dot(ellipse,ellipse)+.37*(wind.b-.5)+.136*(crust.b-.5);
+      sift=max(sift,(1.-smoothstep(.11,1.37,r))*gun.z*gun.w);
+    }
+    powder=mix(powder,1.,sift*.86);
     float shapeStrength=.87+powder*.85;
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.971,.987,1.),sift*.41);
+    slope+=sift*((wind.rg-.5)*.153+(crust.rg-.5)*.163);
     slopeSnow.xz=slope*shapeStrength;
     crystals=smoothstep(.77,.995,fleck.a);
     float relief=dirt*shapeStrength;
@@ -129,7 +154,7 @@ const grain=`
       vec3 old=texture2D(uCuts,track*vec2(.02734375,.013671875)).rgb;
       float h=dot(old,vec3(.299,.587,.114));
       vec2 carve=old.rb-h;
-      float traffic=mix(1.13,.46,uDawn)*(.72+.61*wind.b)*(1.-.71*powder);
+      float traffic=mix(1.13,.46,uDawn)*(.72+.61*wind.b)*(1.-.71*powder)*(1.-.31*sift);
       float cuts=(h-.502)*traffic;
       // Less traffic at first light. Track curvatures are independent of
       // the snowcat lanes, so each crossing cuts through several passes.
@@ -204,6 +229,8 @@ export function createSnowSurface(turnMap) {
   const pools=new SnowPools();
   const uniforms={
     ...pools.uniforms,
+    uGunFoot:{value:Array.from({length:3},()=>new THREE.Vector4(0,0,0,0))},
+    uGunRime:{value:Array.from({length:3},()=>new THREE.Vector4())},
     uBoots:{value:new THREE.Vector4(0,0,0,0)},uDeck:{value:new THREE.Vector4()},
     uCuts:{value:turnMap||blank}, uPowder:{value:powderTexture()},
     uSnowRect:{value:new THREE.Vector3()}, uFresh:{value:blank},
