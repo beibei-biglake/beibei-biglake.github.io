@@ -5,11 +5,11 @@ import * as THREE from '../vendor/three.module.min.js';
 // the texture stationary against the ground, including when travelling uphill.
 const sizes={128:[1536,56],64:[1024,47],48:[768,36]};
 const seconds=22;
-const createPath=()=>({linked:false, x:0, z:0, left:new Float32Array(5), right:new Float32Array(5)});
+const createPath=()=>({linked:false, x:0, z:0, left:new Float32Array(6), right:new Float32Array(6)});
 
 // The renderer uses a max blend per channel. Two skiers crossing one another
 // produce a compacted patch, with no double darkening or order dependency.
-function imprintMesh(capacity,clock,frame){
+function imprintMesh(capacity,clock,frame,texture){
   const geo=new THREE.BufferGeometry();
   const index=new Uint16Array(capacity*6);
   for(let i=0;i<capacity;i++){
@@ -19,30 +19,54 @@ function imprintMesh(capacity,clock,frame){
   geo.setIndex(new THREE.BufferAttribute(index,1));
   geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(capacity*12),3).setUsage(THREE.DynamicDrawUsage));
   const mat=new THREE.ShaderMaterial({
-    uniforms:{clock,frame},
+    uniforms:{clock,frame,pattern:texture},
     vertexShader:`
       uniform float clock;
       uniform vec3 frame;
-      varying vec2 strip;
+      attribute vec3 pressure;
+      varying vec2 strip,world;
+      varying vec3 load;
       void main(){
         strip.x=position.z;
+        load=pressure;
+        world=position.xy;
         strip.y=1.-smoothstep(13.,${seconds.toFixed(1)}, clock-uv.x);
         strip.y*=uv.y;
         gl_Position=vec4((position.xy-frame.xy)*frame.z*2.,0.,1.);
       }`,
     fragmentShader:`
-      varying vec2 strip;
+      uniform sampler2D pattern;
+      varying vec2 strip,world;
+      varying vec3 load;
       void main(){
-        float r=abs(strip.x);
+        vec2 frost=texture2D(pattern,world*.36).ba-.5;
+        float bias=load.x;
+        float shift=(.087*frost.x+.053*frost.y)*abs(bias);
+        float r=abs(strip.x+shift);
         float valley=1.-smoothstep(.04,.59,r);
         float ridge=1.-smoothstep(.04,.354,abs(r-.619));
         float compact=1.-smoothstep(.14,.76,r);
+        ridge*=1.+bias*strip.x*.683+abs(bias)*(.44*frost.x+.29*frost.y);
+        if(load.z>.5){
+          float along=load.y;
+          float arrest=1.-smoothstep(.53,.94,abs(along));
+          float stamp=abs(strip.x)+frost.y*.079+frost.x*.081;
+          float ski=step(1.5,load.z);
+          float gap=abs(stamp-.204*ski);
+          valley=(1.-smoothstep(.027,mix(.391,.197,ski),gap))*arrest;
+          float debris=length(vec2(stamp*1.28,along*1.14))-.128*frost.x-.056*frost.y;
+          float side=1.-smoothstep(.018,.308,abs(stamp-.453-.089*frost.x));
+          ridge=(side*arrest*.89+.497*(1.-smoothstep(.0,.192,abs(debris-.855))))*
+            smoothstep(.235,.793,stamp+.154)*(1.08+.97*frost.x+.83*frost.y);
+          compact=(1.-smoothstep(.35,.93,debris))*arrest;
+        }
         gl_FragColor=vec4(valley,ridge*.77,compact,1.)*strip.y;
       }`,
     depthWrite:false,depthTest:false,side:THREE.DoubleSide,
     blending:THREE.CustomBlending,blendEquation:THREE.MaxEquation,
     blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,toneMapped:false,
   });
+  geo.setAttribute('pressure',new THREE.BufferAttribute(new Float32Array(capacity*12),3).setUsage(THREE.DynamicDrawUsage));
   geo.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(capacity*8),2).setUsage(THREE.DynamicDrawUsage));
   const mesh=new THREE.Mesh(geo,mat);
   mesh.frustumCulled=false;
@@ -60,7 +84,8 @@ export class SnowImprints {
     this.scene=new THREE.Scene();
     this.scene.background=new THREE.Color(0);
     this.camera=new THREE.OrthographicCamera(-1,1,1,-1,0,2);
-    const mesh=imprintMesh(this.capacity,this.clock,this.frame);
+    const mesh=imprintMesh(this.capacity,this.clock,this.frame,this.uniforms.uPowder);
+    this.landing=new Float32Array(6);
     this.scene.add(mesh);
     this.geometry=mesh.geometry;
     this.setQuality(segments);
@@ -93,9 +118,9 @@ export class SnowImprints {
     this.uniforms.uFresh.value=this.blank;
   }
 
-  advance(dt){
+  advance(dt,snowfall=0){
     if(!this.target)return;
-    this.clock.value+=Math.max(0,dt);
+    this.clock.value+=Math.max(0,dt)*(1+1.764*snowfall*snowfall);
     if(this.count&&this.clock.value-this.lastStroke>=seconds)this.clear();
     else if(this.count)this.dirty=true;
   }
@@ -103,6 +128,23 @@ export class SnowImprints {
   detach(id){
     const path=this.paths.get(id);
     if(path)path.linked=false;
+  }
+
+  // A freshly landed, still rotating deck is excluded from the regular
+  // strip. Stamp the entire base once, in its actual touchdown orientation.
+  impact(c,ski,soft,force){
+    if(!this.target||force<=0)return;
+    const f=c.forward,l=c.left,p=c.center;
+    const width=(ski ? .697:.426)+.091*force+(soft ? .183:0);
+    const length=(ski?1.076:.944)+.127*force;
+    const weight=Math.min(1,Math.pow(force,.69)*(soft?1.099:.94));
+    const end=this.landing;
+    end[0]=p.x-f.x*length;
+    end[1]=p.z-f.z*length;
+    end[2]=l.x*width;
+    end[3]=l.z*width;
+    end[4]=weight;
+    this.segment(end,p.x+f.x*length,p.z+f.z*length,end[2],end[3],weight,0,ski?2:1);
   }
 
   player(p,c){
@@ -120,6 +162,7 @@ export class SnowImprints {
       this.detach(a.id);
       return;
     }
+    if(a.landing===1)this.impact(a.contact,a.isSki,false,.48);
     this.sample(a.id,a.contact,a.isSki,false,.79);
   }
 
@@ -133,6 +176,7 @@ export class SnowImprints {
     const carve=Math.min(1,Math.abs(c.roll)*2.5);
     const brake=c.brake||0;
     const force=intensity*Math.min(1,.56+carve*.26+brake*.13+(soft ? .18:0)+(c.impact||0)*.18);
+    const bias=Math.sign(c.roll||c.side||0)*Math.min(1,carve*.71+brake*.87);
     const width=ski ? .127+brake*.103+(soft ? .051:0) : .262-.119*carve+.337*brake+(soft ? .141:0);
     const shift=-(c.edge||0)*(ski ? .049:.12*(1-brake));
     for(let side=0;side<(ski?2:1);side++){
@@ -140,15 +184,16 @@ export class SnowImprints {
       const end=side?path.right:path.left;
       const ex=x+c.left.x*off, ez=z+c.left.z*off;
       const rx=c.left.x*width, rz=c.left.z*width;
-      if(path.linked)this.segment(end,ex,ez,rx,rz,force);
+      if(path.linked)this.segment(end,ex,ez,rx,rz,force,bias);
+      end[5]=bias;
       end[0]=ex; end[1]=ez; end[2]=rx; end[3]=rz; end[4]=path.linked ? force:force*.23;
     }
     path.linked=true;
     path.x=x; path.z=z; path.ski=ski;
   }
 
-  segment(p,x,z,dx,dz,force){
-    const {position,uv}=this.geometry.attributes,k=this.cursor*4;
+  segment(p,x,z,dx,dz,force,bias=0,kind=0){
+    const {position,uv,pressure}=this.geometry.attributes,k=this.cursor*4;
     if(!this.pending)this.first=this.cursor;
     for(let j=0;j<2;j++){
       const s=j*2-1;
@@ -156,6 +201,8 @@ export class SnowImprints {
       position.setXYZ(k+j+2,x+s*dx,z+s*dz,s);
       uv.setXY(k+j,this.clock.value,p[4]);
       uv.setXY(k+j+2,this.clock.value,force);
+      pressure.setXYZ(k+j,p[5],-1,kind);
+      pressure.setXYZ(k+j+2,bias,1,kind);
     }
     this.lastStroke=this.clock.value;
     this.cursor=(this.cursor+1)%this.capacity;
@@ -166,8 +213,8 @@ export class SnowImprints {
 
   upload(){
     if(!this.pending)return;
-    const {position,uv}=this.geometry.attributes;
-    for(const buf of [position,uv]){
+    const {position,uv,pressure}=this.geometry.attributes;
+    for(const buf of [position,uv,pressure]){
       const stride=4*buf.itemSize;
       buf.clearUpdateRanges();
       if(this.pending>=this.capacity)buf.addUpdateRange(0,stride*this.capacity);

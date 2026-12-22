@@ -1978,7 +1978,7 @@ async function init() {
       riderVis.update(phys, world, rawDt);
       updateSunFollow(phys.pos.x, phys.pos.y, phys.pos.z);
       floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
-      imprints.advance(rawDt);
+      imprints.advance(rawDt,atmosphere.precipitation);
       ribbon.update(phys);
       spray.update(rawDt, phys, QUALITY_TIERS[qualityIdx].particleScale);
       ghost.update(rawDt, phys, phys.runDistanceM);

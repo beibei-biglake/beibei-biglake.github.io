@@ -128,3 +128,41 @@ for(const dir of [new T.Vector3(.86,.3,-.38),new T.Vector3(.95,.16,-.27),new T.V
   }
 }
 console.log('Sun shadow grid locked for 1800 sloped camera movements');
+
+const {TrailRibbon}=await import('../sim/js/snow-tracks.js');
+const imprint=new SnowImprints(surface,128,96);
+const ribbon=new TrailRibbon(new T.Scene(),c,flat,48,imprint);
+function leave(z,grounded,spin,impact=0,age=.016){
+  p.grounded=grounded;
+  c.center.z=z;
+  c.spin=spin;
+  c.impact=impact;
+  c.settleTime=age;
+  imprint.advance(1/30);
+  ribbon.update(p);
+}
+for(const board of ['ski','snowboard']){
+  p.boardType=board;
+  const n=board==='ski'?2:1;
+  ribbon.clear();
+  leave(1,true,0);leave(1.56,true,0);
+  assert.equal(imprint.count,n);
+  leave(2.2,false,0);
+  leave(14,false,-1.92);
+  leave(18,true,-1.7,.78);
+  assert.equal(imprint.count,n+1,'preserve takeoff marks and record the rotating touchdown');
+  const {position,pressure}=imprint.geometry.attributes;
+  assert.equal(pressure.getZ(n*4),n);
+  assert.ok(position.getY(0)<1);
+  assert.ok(position.getY(n*4)>16);
+  leave(18.22,true,-1.17,0,.06);
+  leave(18.45,true,-.59,0,.09);
+  leave(18.71,true,-.28,0,.15);
+  leave(19.07,true,-.12,0,.19);
+  assert.equal(imprint.count,n*3+4);
+  for(let i=0;i<imprint.count;i++)assert.ok(Math.abs(position.getY(i*4)-position.getY(i*4+2))<3.0);
+  assert.ok(pressure.array.every(Number.isFinite));
+  imprint.advance(9,1);
+  assert.equal(imprint.count,0,'heavy snow should fill the tracks sooner');
+}
+console.log('Landing marks OK for both boards, including a 16 m jump, spin recovery and fresh snowfall');

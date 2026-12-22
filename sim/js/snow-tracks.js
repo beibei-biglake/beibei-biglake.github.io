@@ -74,6 +74,7 @@ export class TrailRibbon {
     this.imprints?.clear();
     this.count = this.cursor = this.distance = 0;
     this.link = false;
+    this.recovery=0;
     this.geometry.setDrawRange(0,0);
     this.material.uniforms.distanceNow.value = 0;
   }
@@ -113,13 +114,25 @@ export class TrailRibbon {
       this.material.uniforms.fadeRange.value = ski ? 46 : 80;
     }
     this.material.uniforms.gain.value=this.imprints?.target ? .47 : 1;
+    // The last recorded point can be more than eight metres away after
+    // a jump. A detached stroke already has a gap in it.
+    const d=c.center.distanceTo(this.lastPos);
+    if(this.link&&d>8)this.clear();
+    if(phys.grounded&&c.impact>0){
+      this.recovery=Math.abs(c.spin)>.59?c.impact:0;
+      this.imprints?.impact(c,ski,phys.inPowderZone,c.impact);
+    }else if(this.recovery>0){
+      // A rotating landing scuffs a fan into the snow as the board rights
+      // itself. Short, fading prints meet the two continuous edges again.
+      const force=this.recovery*(1-THREE.MathUtils.smoothstep(c.settleTime,.027,.197));
+      if(!phys.grounded||force<.075||Math.abs(c.spin)<.167)this.recovery=0;
+      else this.imprints?.impact(c,ski,phys.inPowderZone,.76*force);
+    }
     if (!phys.grounded || phys.crashTimer>0 || Math.abs(c.spin)>.76) {
       this.link = false;
       this.imprints?.detach(-1);
       return;
     }
-    const d = c.center.distanceTo(this.lastPos);
-    if (d>8) this.clear();
     this.imprints?.player(phys,c);
     if (this.link && d<0.19) return;
     this.distance += Math.min(d, 2);
