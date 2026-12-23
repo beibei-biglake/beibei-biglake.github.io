@@ -1272,11 +1272,10 @@ function createNanlouViewingDeck() {
 function create3DJunctionSignpost(junc, getHeight) {
   const group = new THREE.Group();
   const rx = -junc.dz, rz = junc.dx;
-  const sideSign = junc.splitterSide === 'left' ? -1 : 1;
-  const isSplitter = ['J1', 'J2', 'J3', 'J4', 'S-D16'].includes(junc.id);
-  const advance=junc.id==='J0' ? -4 : -12;
-  const sx = isSplitter ? junc.x + rx * sideSign * 22 + junc.dx * 24 : junc.x + rx * 17 + junc.dx * advance;
-  const sz = isSplitter ? junc.z + rz * sideSign * 22 + junc.dz * 24 : junc.z + rz * 17 + junc.dz * advance;
+  const advance=junc.id==='J0'?-4:-12;
+  const split=junc.divider;
+  const sx=split?split.x+split.dx*4:junc.x+rx*17+junc.dx*advance;
+  const sz=split?split.z+split.dz*4:junc.z+rz*17+junc.dz*advance;
   const sy = getHeight(sx, sz);
 
   // A single sRGB face with a raised rim. Keep the lettering the same size

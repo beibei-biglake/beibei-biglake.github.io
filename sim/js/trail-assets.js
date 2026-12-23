@@ -266,7 +266,36 @@ function createBNetTexture() {
 export function buildSafetyNetting(scene, world) {
   const featured = world.trails.filter((t) => t.isFeatured);
   const branches = world.trails.filter((t) => t.isBranch);
-  const allOpenable = [...featured, ...branches];
+  // Leave a passage at the verified joins of smaller runs as well as
+  // at the original signposted routes. Keep the rest of each net intact.
+  const near=world.pisteIndex.observer();
+  const gates=new Map();
+  const allow=(host,other,d)=>{
+    let group=gates.get(host);
+    if(!group)gates.set(host,group=[]);
+    group.push({other,d});
+  };
+  for(const list of world.arJunctionsByTrail.values())for(const node of list)for(const b of node.branches){
+    allow(b.hostTrail,b.targetTrail,b.targetEntryDistM);
+    allow(b.targetTrail,b.hostTrail,b.hostDistM);
+  }
+  function openLane(x,z,host,pad){
+    for(const hit of near(x,z)){
+      const t=hit.trail;
+      if(t===host){
+        // Inside hairpins the uphill fence can intersect its own downhill
+        // leg. Only keep it if it actually runs along the piste boundary.
+        if(hit.d2<(host.halfWidth*.78)**2)return true;
+        continue;
+      }
+      if(t.isFeatured||t.isBranch){
+        if(hit.d2<(t.halfWidth+pad)**2)return true;
+      }else if(hit.d2<13**2&&gates.get(host)?.some(g=>g.other===t&&Math.abs(g.d-hit.along)<110)){
+        return true;
+      }
+    }
+    return false;
+  }
   const junctions = world.junctions;
 
   const netPositions = [], netNormals = [], netUvs = [], netIndices = [];
@@ -327,16 +356,6 @@ export function buildSafetyNetting(scene, world) {
     if (addCollider) colliders.push({ x1, z1, x2, z2, nx: inNx, nz: inNz });
   }
 
-  function pointDistToTrail(x, z, trail) {
-    let minD = Infinity;
-    const pts = trail.points;
-    for (let i = 0; i < pts.length; i++) {
-      const d = Math.hypot(x - pts[i][0], z - pts[i][2]);
-      if (d < minD) minD = d;
-    }
-    return minD;
-  }
-
   // 1. 全 11 条核心精修道分级护栏：高危弯道外侧/黑道/陡坡外缘/岔口段布高透光 B-Net，平缓宽直道改布通透难度色标杆
   for (const tr of featured) {
     const dense = resampleDense(tr.points, 7.2);
@@ -374,15 +393,7 @@ export function buildSafetyNetting(scene, world) {
             }
           }
         }
-        if (!isOpen) {
-          for (const other of allOpenable) {
-            if (other.id === tr.id) continue;
-            if (pointDistToTrail(ex, ez, other) < other.halfWidth + 4.5) {
-              isOpen = true;
-              break;
-            }
-          }
-        }
+        if(!isOpen)isOpen=openLane(ex,ez,tr,4.5);
 
         if (isOpen) {
           prevNetEdge = null;
@@ -466,14 +477,7 @@ export function buildSafetyNetting(scene, world) {
         const ex = p[0] + rx * side * brOff;
         const ez = p[2] + rz * side * brOff;
 
-        let blocked = inStation(ex,ez,world.liftExits);
-        for (const other of allOpenable) {
-          if (other.id === br.id) continue;
-          if (pointDistToTrail(ex, ez, other) < other.halfWidth + 2.5) {
-            blocked = true;
-            break;
-          }
-        }
+        const blocked=inStation(ex,ez,world.liftExits)||openLane(ex,ez,br,2.5);
         if (blocked) {
           prevEdge = null;
           continue;
@@ -502,11 +506,8 @@ export function buildSafetyNetting(scene, world) {
       continue;
     }
 
-    if (!['J1', 'J2', 'J3', 'J4', 'S-D16'].includes(j.id)) continue;
-    const sideSign = j.splitterSide === 'left' ? -1 : 1;
-    const rx = -j.dz, rz = j.dx;
-    const apexX = j.x + rx * sideSign * 26 + j.dx * 22;
-    const apexZ = j.z + rz * sideSign * 26 + j.dz * 22;
+    if(!j.divider)continue;
+    const {x:apexX,z:apexZ}=j.divider;
     const apexY = world.getHeight(apexX, apexZ);
 
     const pad = new THREE.Mesh(padGeo, padBodyMat);
@@ -518,7 +519,7 @@ export function buildSafetyNetting(scene, world) {
     st2.position.set(apexX, apexY + 0.72, apexZ);
     padGroup.add(pad, st1, st2);
 
-    const baseAngle = Math.atan2(j.dx, j.dz);
+    const baseAngle = Math.atan2(j.divider.dx,j.divider.dz);
     for (const wingDir of [-1, 1]) {
       const ang = baseAngle + wingDir * 0.36;
       const wx1 = apexX + Math.sin(ang) * 1.1;

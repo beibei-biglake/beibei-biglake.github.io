@@ -1,4 +1,5 @@
 import {queueParkJump} from './park-surface.js';
+import {PisteTracker} from './piste-tracker.js';
 import {timingZone} from './piste-distance.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -95,6 +96,7 @@ export class SkiPhysics {
     this.offTrailHint = null;
     this.upcomingJunction = null;
 
+    this.tracker=new PisteTracker(world);
     this.resetToTrail(world.heroTrail.id);
   }
 
@@ -156,6 +158,7 @@ export class SkiPhysics {
     }
     this.spawnAt(this.lastCheckpoint.x, this.lastCheckpoint.z, this.lastCheckpoint.yaw, 4.0);
     this.departure=this.lastCheckpoint.departure||null;
+    this.currentTrail=this.lastCheckpoint.trail||this.activeTrail;
     this.offTrailHint = null;
     this.finished = false;
   }
@@ -176,13 +179,16 @@ export class SkiPhysics {
     this.visitedJunctions.clear();
     this.routeChain = ['G索顶门小木屋', '🌲 树林粉雪区'];
     this.breadcrumb = [[this.pos.x, this.pos.z]];
-    this.lastCheckpoint = { x: pz.start[0], z: pz.start[2], yaw: pz.yaw, label: '树林粉雪区入口' };
+    this.lastCheckpoint = { trail:this.currentTrail, x: pz.start[0], z: pz.start[2], yaw: pz.yaw, label: '树林粉雪区入口' };
     this.offTrailHint = null;
     this.inPowderZone = true;
   }
 
   spawnAt(x, z, yaw, initSpeed = 3.5) {
     this.departure=null;
+    this.tracker.reset();
+    this.upcomingJunction=this.lookaheadJunction=null;
+    this.inPowderZone=false;
     this.parkPop=null;
     this.boxSlide=0;
     this.onBox=false;
@@ -553,7 +559,8 @@ export class SkiPhysics {
       if (this.breadcrumb.length > 600) this.breadcrumb.shift();
     }
 
-    // 周期更新当前所在雪道、前方岔口与冲线检测
+    // Follow the skier at 60 Hz; keep the original scoring interval.
+    this.tracker.step(this,dt);
     this.trailCheckAcc += dt;
     if (this.trailCheckAcc >= 0.14) {
       this.trailCheckAcc = 0;
@@ -565,107 +572,27 @@ export class SkiPhysics {
     const x = this.pos.x;
     const z = this.pos.z;
 
-    // 1. 检测前方/正在经过的核心岔口（支持 ≤260m 展开三翼 HUD + 前方 900m 内常驻预读）
-    const fwdX = Math.sin(this.heading);
-    const fwdZ = Math.cos(this.heading);
-    let closestUpcoming = null;
-    let bestUpcomingScore = Infinity;
-    let closestLookahead = null;
-    let bestLookaheadScore = Infinity;
-
-    for (const j of this.world.junctions) {
-      const dxJ = j.x - x;
-      const dzJ = j.z - z;
-      const d = Math.hypot(dxJ, dzJ);
-      if (d < 68) {
-        if (!this.visitedJunctions.has(j.id)) {
+    const course=this.tracker.course;
+    this.upcomingJunction=this.lookaheadJunction=null;
+    if(course&&!this.inPowderZone&&!this.departure&&course.distance<course.trail.halfWidth+6){
+      const upcoming=this.world.arJunctionsByTrail.get(course.trail.id);
+      for(const j of upcoming||[]){
+        const left=j.distM-course.along;
+        if(left< -5)continue;
+        if(left<=25&&j.code&&!this.visitedJunctions.has(j.id)){
           this.visitedJunctions.add(j.id);
-          const tag = `${j.code} ${j.name.split('（')[0]}`;
-          if (this.routeChain[this.routeChain.length - 1] !== tag) {
-            this.routeChain.push(tag);
-          }
+          const tag=j.code+' '+j.name.split('（')[0];
+          if(this.routeChain.at(-1)!==tag)this.routeChain.push(tag);
         }
-        // 更新安全检查点（位于该岔口前方 35m 处，按 R 立刻回到岔口前重选方向！）
-        const yaw = Math.atan2(j.dx, j.dz);
-        this.lastCheckpoint = {
-          x: j.x - j.dx * 35,
-          z: j.z - j.dz * 35,
-          yaw,
-          label: j.name,
-        };
-      }
-
-      // 判断岔口是否位于滑行前方（忽略已滑过身后的旧岔口）
-      const aheadDot = dxJ * fwdX + dzJ * fwdZ;
-      const isSameTrail = j.trailId === (this.currentTrail?.id || this.activeTrail?.id);
-      const isAhead = aheadDot > -22 || d < 36;
-      if (!isAhead) continue;
-
-      const score = d - (isSameTrail ? 55 : 0);
-      if (d <= 265 && score < bestUpcomingScore) {
-        bestUpcomingScore = score;
-        closestUpcoming = { junction: j, distM: Math.round(d) };
-      }
-      if (d <= 950 && score < bestLookaheadScore) {
-        bestLookaheadScore = score;
-        closestLookahead = { junction: j, distM: Math.round(d) };
-      }
-    }
-    this.upcomingJunction = closestUpcoming;
-    this.lookaheadJunction = closestUpcoming || closestLookahead;
-
-    // 2. 检测当前距离最近的真实 OSM 雪道（判断玩家是否已切入 D16 / D15 / D9 / D12 / D26 等支道）
-    let bestTrail = null;
-    let bestDist = Infinity;
-    for (const tr of this.world.trails) {
-      const pts = tr.points;
-      for (let i = 0; i < pts.length; i++) {
-        const d = Math.hypot(x - pts[i][0], z - pts[i][2]);
-        // D14 略微优先避免交汇处频繁抖动
-        const effD = tr.isHero ? d - 6 : d;
-        if (effD < bestDist) {
-          bestDist = effD;
-          bestTrail = tr;
+        if(left<=950){
+          this.lookaheadJunction={junction:j,distM:Math.max(0,Math.round(left))};
+          if(left<=265)this.upcomingJunction=this.lookaheadJunction;
         }
+        break;
       }
     }
 
-    // Two departure lanes cross D14 before reaching their own centreline.
-    // Keep the signposted route until the skier turns out or clears the
-    // crossing. This only affects wayfinding, never position or score.
-    const lane=this.departure;
-    if(lane){
-      const dx=x-lane.spawnX,dz=z-lane.spawnZ;
-      const forward=dx*lane.sin+dz*lane.cos;
-      const across=dx*lane.cos-dz*lane.sin;
-      if(forward<-.5 || forward>lane.approachLengthM || Math.abs(across)>6.5){
-        this.departure=null;
-      } else {
-        bestTrail=this.activeTrail;
-        bestDist=0;
-      }
-    }
-    if (bestTrail && bestDist < 55) {
-      if (bestTrail.id !== this.currentTrail?.id) {
-        this.currentTrail = bestTrail;
-        const label = bestTrail.name;
-        if (this.routeChain[this.routeChain.length - 1] !== label) {
-          this.routeChain.push(label);
-        }
-        if (bestTrail.id !== this.activeTrail.id) {
-          this.offTrailHint = {
-            trailName: bestTrail.name,
-            difficulty: bestTrail.difficulty,
-            targetBase: bestTrail.targetBase,
-            isFeatured: Boolean(bestTrail.isFeatured),
-          };
-        } else {
-          this.offTrailHint = null;
-        }
-      }
-    }
-
-    // 3. 检测是否滑抵所选雪道终点或四大山脚落点区
+    // The start trail still controls timing, including after a turn.
     const activeEnd = this.activeTrail.points[this.activeTrail.points.length - 1];
     const distToActiveEnd = Math.hypot(x - activeEnd[0], z - activeEnd[2]);
     if (!this.finished && timingZone(this.activeTrail,this.verticalDrop,this.pos.y,distToActiveEnd,this.grounded,this.pos)) {

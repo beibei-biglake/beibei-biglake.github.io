@@ -36,6 +36,10 @@ export function formatTrailInfo(tr, inPowder = false) {
     return { code: m[1], name: m[2], display: `${m[1]}-${m[2]}`, diffKey, diffText };
   }
   const code = (tr.code || '').trim();
+  if(/^[A-Z]\d+[A-Z]?$/.test(code)&&raw.startsWith(code)){
+    const name=raw.slice(code.length).replace(/^[-·\s]+/,'');
+    return {code,name:name||code,display:name?code+'-'+name:code,diffKey,diffText};
+  }
   if (code && code !== raw && /^[A-Z]\d+[A-Z]?$/.test(code)) {
     return { code, name: raw || '雪道', display: `${code}-${raw || '雪道'}`, diffKey, diffText };
   }
