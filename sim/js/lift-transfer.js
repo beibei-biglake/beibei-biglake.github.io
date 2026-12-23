@@ -68,6 +68,21 @@ export function stationBounds(p){
   }
 }
 
+// A skier staying on H10 needs advance notice of the side exit. Keep the
+// normal run, controls and finish distance until the skier turns off.
+export function leftLiftExit(p){
+  if(p.activeMission||p.practiceGate||p.inPowderZone||p.finished||
+      p.transfer||p.tracker?.pin||!p.grounded||p.crashTimer)return null;
+  for(const d of p.world.liftDocks||[]){
+    if(!d.chair||d.upper||p.currentTrail?.id!==d.alternate)continue;
+    const dx=d.gate.x-p.pos.x,dz=d.gate.z-p.pos.z;
+    if(Math.hypot(dx,dz)>165)continue;
+    const s=Math.sin(p.heading),c=Math.cos(p.heading);
+    if(dx*s+dz*c>12&&dx*c-dz*s>14)return d;
+  }
+  return null;
+}
+
 export function liftApproach(p){
   if(p.activeMission||p.practiceGate||p.inPowderZone||p.finished)return null;
   for(const d of p.world.liftDocks||[]){

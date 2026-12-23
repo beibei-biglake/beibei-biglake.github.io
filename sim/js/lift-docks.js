@@ -74,6 +74,10 @@ export function transferLanes(world){
 export function clearDockTrees(docks,x,z){
   for(const d of docks){
     const dx=x-d.stationX,dz=z-d.stationZ;
+    // On the left turn out of H10 the open strip leads to B's apron.
+    // Keep the trees on its uphill edge clear of the skier's line.
+    if(d.chair&&!d.upper&&dz>-54&&dz<-23&&Math.abs(dx+.39*dz)<11)
+      return {x:d.stationX-.39*dz+22,z};
     if(Math.abs(dx)>16||Math.abs(dz)>16)continue;
     const u=dx*d.cos-dz*d.sin,v=dx*d.sin+dz*d.cos;
     if(Math.abs(u)<13&&v>-16&&v<12)return dockPoint(d,u<0?-21:24,v);

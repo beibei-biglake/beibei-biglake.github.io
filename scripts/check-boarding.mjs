@@ -9,7 +9,7 @@ import {cabinPivot,dockFloor,rideLift} from '../sim/js/lift-path.js';
 import {createLiftSystem} from '../sim/js/lift-system.js';
 import {addLiftPlatform} from '../sim/js/lift-platform.js';
 import {LiftRide,rideFor} from '../sim/js/lift-ride.js';
-import {liftApproach,stationBounds} from '../sim/js/lift-transfer.js';
+import {leftLiftExit,liftApproach,stationBounds} from '../sim/js/lift-transfer.js';
 import {dockPoint} from '../sim/js/lift-docks.js';
 
 const world=readWorld(),scene=new T.Scene(),light=createMountainLight().uniforms;
@@ -112,6 +112,34 @@ for(const d of world.liftDocks){
   p.spawnAt(bypass.x,bypass.z,d.yaw);
   assert.equal(liftApproach(p),null);
 }
+
+// Free skiing down Zhuifeng should show the turn before B is in reach.
+// A brief left turn past the sign leads into the queue without a tree hit.
+// Continuing straight must never offer boarding or take control.
+const h10=world.trails.find(t=>t.id===B.alternate);
+for(const board of ['ski','snowboard'])for(const speed of [12,20,26]){
+  for(const turn of [true,false]){
+    const p=new SkiPhysics(world);
+    p.setBoardType(board);
+    p.resetToTrail(h10.id);
+    const from=h10.points.findIndex(a=>a[0]<B.stationX+150);
+    const [x,,z]=h10.points[from],[a,,b]=h10.points[from+1];
+    p.spawnAt(x,z,Math.atan2(a-x,b-z),speed);
+    let hint=0,start=-1,boardable=false;
+    for(let i=0;i<960;i++){
+      if(start<0&&p.pos.x<=B.stationX+43)start=i;
+      if(start<0&&leftLiftExit(p)===B)hint++;
+      p.step(dt,{left:turn&&start>=0&&i<start+16});
+      assert.ok(!p.transfer&&!p.crashTimer&&!p.netBounceTimer&&!p.collisionEvent);
+      if(liftApproach(p)?.ready){boardable=true;break;}
+      if(p.pos.x<B.stationX-64)break;
+    }
+    assert.ok(hint>=100&&start>0);
+    assert.equal(boardable,turn);
+    assert.equal(leftLiftExit(p),null);
+  }
+}
+console.log('12 H10 approaches: left to B or straight past, both skis and boards');
 
 let runs=0,clearance=Infinity;
 for(const d of [B,D]){

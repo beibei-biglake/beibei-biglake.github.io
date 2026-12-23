@@ -266,6 +266,35 @@ function queue(m,d,surface){
   m.fixture(1.7,y+2.394,-13.6,5.92);
 }
 
+// H10 passes the station about 77 m to its north. The roof is below
+// the skier's sightline, so mark the turn on the left shoulder of H10.
+function zhuifengSign(m,d,height){
+  const dx=53,dz=-58;
+  const u=dx*d.cos-dz*d.sin,v=dx*d.sin+dz*d.cos;
+  m.at(u,height(u,v),v,0,()=>{
+    m.post(0,1.44,0,.124,4.27,blue);
+    m.post(0,.62,0,.234,1.74,paint);
+    m.post(0,1.31,0,.239,.12,tip);
+    m.box(0,3.32,0,6.43,1.695,.169,black);
+    m.box(0,4.202,0,6.534,.113,.298,frost);
+    m.label(0,3.32,.104,6.32,1.58,(ctx,w,h)=>{
+      ctx.scale(w/896,h/224);
+      ctx.fillStyle='#102437';ctx.fillRect(0,0,896,224);
+      ctx.strokeStyle='#9fffe2';ctx.lineWidth=24;
+      ctx.lineCap=ctx.lineJoin='round';
+      ctx.beginPath();ctx.moveTo(181,171);ctx.lineTo(59,50);
+      ctx.moveTo(59,147);ctx.lineTo(59,50);ctx.lineTo(157,50);ctx.stroke();
+      ctx.fillStyle='#e42537';ctx.fillRect(236,15,194,194);
+      ctx.fillStyle='#fff';ctx.textAlign='center';
+      ctx.font='900 178px Arial';ctx.fillText('B',333,177);
+      ctx.font='900 97px "Microsoft YaHei",sans-serif';
+      ctx.fillText(d.title,664,119,404);
+      ctx.fillStyle='#c1d8ea';ctx.font='bold 46px "Microsoft YaHei",sans-serif';
+      ctx.fillText(d.vehicle+'  ·  乘车入口',664,187,395);
+    },896);
+  });
+}
+
 export function addLiftPlatform(parent,world,d,uniforms,pools,line){
   const m=new ResortMesh(d.code+(d.upper?' / unload':' / boarding'),uniforms);
   function height(x,z){
@@ -277,6 +306,7 @@ export function addLiftPlatform(parent,world,d,uniforms,pools,line){
   if(!d.upper){
     office(m);
     queue(m,d,height);
+    if(d.chair)zhuifengSign(m,d,height);
   }
   // At a distance retain the roof, legs and office in one small mesh.
   const far=new ResortMesh('Terminal skyline',uniforms);

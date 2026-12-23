@@ -30,7 +30,7 @@ import { SpecialZonesSystem } from './zones.js';
 import { loadOptionalModelSlots } from './model-slots.js';
 import { NpcSkiersSystem } from './npc-skiers.js';
 import { formatTrailInfo } from './trail-format.js';
-import {liftApproach} from './lift-transfer.js';
+import {leftLiftExit,liftApproach} from './lift-transfer.js';
 import {TrailArrival} from './trail-arrival.js';
 import { AtmosphereController, buildNightFloodlightSystem } from './atmosphere.js';
 import { PassportSystem } from './passport.js';
@@ -1989,7 +1989,10 @@ async function init() {
       ui.twProg.hidden=true;
       return;
     }
-    if(isMissionWrong){
+    const turn=leftLiftExit(phys);
+    if(turn){
+      ui.hudHeroMeta.textContent='↖ 左前方  '+turn.code+' 索下站　·　上'+turn.title;
+    }else if(isMissionWrong){
       ui.hudHeroMeta.textContent='偏离任务路线　·　按 R 返回岔口';
     }else if(lock){
       const target=lock.info.code||lock.display;
