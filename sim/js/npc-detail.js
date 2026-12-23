@@ -87,7 +87,7 @@ function makeGuest(source, player, spec) {
       group.position.copy(c.center).addScaledVector(c.normal,c.lift*look.height);
       group.position.y+=ag.hop;
       group.quaternion.copy(c.ground);
-      bank.setFromEuler(rotation.set(ag.pitch,ag.spin||0,ski?0:c.roll));
+      bank.setFromEuler(rotation.set(ag.pitch,ag.spin||0,ski?0:c.roll,'YXZ'));
       group.quaternion.multiply(bank);
       phys.vel.copy(c.forward).multiplyScalar(ag.speed);
       phys.vel.y+=ag.vy;
@@ -101,7 +101,6 @@ function makeGuest(source, player, spec) {
       phys.isGrabbing=Boolean(ag.grabbing);
       if(fresh)rig.snapFromPhysics(phys);
       rig.edgeAngle=ski?c.roll:0;
-      if(ski)for(const deck of decks)deck.rotation.z=c.roll;
       rig.update(dt,phys,c);
       if(!look.pack) {
         const hood=rig.bones.hood_tip;

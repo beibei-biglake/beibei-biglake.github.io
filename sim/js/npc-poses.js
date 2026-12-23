@@ -37,12 +37,13 @@ const poses=[
   {lean:0},{lean:-.54},{lean:.54},{tuck:1,speed:22},{air:true},
   {reach:1,aim:-.66},{reach:-1,aim:.66},
   {impact:1,tuck:.57,brake:.13},{air:true,grab:true},
+  {novice:1,brake:.24,speed:8},
 ];
 export const poseCount=poses.length;
 
 export function blendNpcPose(weights,lean,tuck,air,action){
   const {clamp}=THREE.MathUtils;
-  const fold=clamp(tuck,0,1),flight=clamp(air,0,1);
+  const fold=clamp(action?.fold??tuck,0,1),flight=clamp(action?.flight??air,0,1);
   const grab=action?.grab||0;
   const compression=action?Math.max(action.impact,action.preload,action.slip*.57):0;
   const shift=action?clamp(action.reach+action.wave*.082,-1,1):0;
@@ -63,6 +64,17 @@ export function blendNpcPose(weights,lean,tuck,air,action){
   weights[6]=release*(1-across);
   weights[7]=load;
   weights[8]=flight*grab;
+  // Beginners carry the open stance into a turn. Keep the tuck,
+  // landing and aerial poses independent of the snowplough.
+  const novice=(action?.novice||0)*(.79+.21*(action?.slip||0));
+  weights[9]=0;
+  if(novice){
+    for(const i of [0,1,2,5,6]){
+      const part=weights[i]*novice*(i===0?1:.43);
+      weights[i]-=part;
+      weights[9]+=part;
+    }
+  }
 }
 
 // Bake absolute positions and normals only once. All far skiers in a
@@ -92,10 +104,10 @@ export function makeNpcPoses(parts,isSki,slots) {
   g.morphAttributes.position=[];
   g.morphAttributes.normal=[];
   for(const pose of poses){
-    const {lean=0,tuck=0,speed=14,brake=0,air=false,grab=false,reach=0,aim=lean/.54,impact=0}=pose;
+    const {lean=0,tuck=0,speed=14,brake=0,air=false,grab=false,reach=0,aim=lean/.54,impact=0,novice=0}=pose;
     const action=skierAction();
     Object.assign(action,{load:Math.abs(lean/.54),bank:isSki?0:lean*.73,aim,
-      reach,rise:Math.abs(reach),impact,grab:Number(grab),expert:.4,slip:brake});
+      reach,rise:Math.abs(reach),impact,grab:Number(grab),novice,expert:novice?0:.64,slip:brake});
     const input={speed,action,leanAngle:lean,tuckAmount:tuck,brakeAmount:brake,
       grounded:!air,airTime:air?.33:0,isGrabbing:grab};
     rig.time=0;

@@ -82,6 +82,7 @@ export function startLine(a){
   a.rate=a.lean=a.emit=a.pitch=a.hop=a.landing=a.hopAge=a.spin=a.vy=0;
   a.airDuration=a.transitionLat=a.avoidOffset=a.lockDistance=0;
   a.grabbing=false;
+  a.rotationDir=0;
   a.rest=a.backPass=a.outward=a.baySide=a.bayAt=0;
   a.skidX=a.skidZ=0;
   a.waitJump=1.06+4.9*(a.hopPhase/(2*Math.PI));
@@ -300,6 +301,7 @@ export function animateSkier(a,height,dt){
     a.waitJump-=dt;
     if(a.waitJump>.49)return false;
     if(a.speed<8||a.giveWay>.4||Math.abs(a.rate)>.49||a.table.total-a.dist<76){
+      a.rotationDir=0;
       a.waitJump=.68;
       return false;
     }
@@ -307,11 +309,18 @@ export function animateSkier(a,height,dt){
     // retract again. Long, straight approaches permit a longer grab.
     const preload=smoothstep(.49-a.waitJump,0,.22)*smoothstep(a.waitJump,0,.218);
     a.tuck=Math.max(tuck,.796*preload);
-    if(a.waitJump>0)return false;
     const q=a.hopPhase;
-    const length=a.airDuration=.55+.339*(.5+.5*Math.sin(q*1.934));
+    const length=.55+.339*(.5+.5*Math.sin(q*1.934));
+    const direction=Math.cos(q*1.736)>0?1:-1;
+    // A long straight takeoff allows a full rotation. Wind the shoulders
+    // before the pop. Short hops keep a small counter-rotated shifty.
+    if(a.waitJump>.2||a.rotationDir==null){
+      a.rotationDir=length>.839&&a.speed>10&&Math.abs(a.rate)<.39&&q<Math.PI?direction:0;
+    }
+    if(a.waitJump>0)return false;
+    a.airDuration=length;
     a.hopAge=0;
-    a.trick=(Math.cos(q*1.736)>0?1:-1)*(.29+.473*Math.abs(Math.sin(q*1.66)));
+    a.trick=direction*(.29+.473*Math.abs(Math.sin(q*1.66)));
     a.takeoff=height(a.wx,a.wz);
     a.downhill=height(a.wx+a.vx*length,a.wz+a.vz*length)-a.takeoff;
     a.hopPhase=(q+2.397)%(Math.PI*2);
@@ -322,6 +331,7 @@ export function animateSkier(a,height,dt){
     a.waitJump=6.83+Math.sin(2.3*a.hopPhase)*1.69+2.1*Math.cos(a.hopPhase);
     a.pitch=a.spin=a.vy=a.airDuration=a.hop=a.hopAge=0;
     a.grabbing=false;
+    a.rotationDir=0;
     a.landing=1;
     a.tuck=.84;
     return true;
@@ -332,7 +342,9 @@ export function animateSkier(a,height,dt){
   a.vy=4.905*(duration-2*t);
   a.grabbing=duration>.763 && u<.65;
   const arch=Math.sin(Math.PI*u);
-  a.spin=a.trick*arch*arch;
+  // Slow the spin as the body opens up for the landing. An entire
+  // revolution is orientation-continuous with the zero on the next tick.
+  a.spin=a.rotationDir?2*Math.PI*a.rotationDir*u*u*(3-2*u):a.trick*arch*arch;
   a.pitch=-(.155+.181*Math.cos(Math.PI*u))*arch;
   a.tuck=0;
   return false;

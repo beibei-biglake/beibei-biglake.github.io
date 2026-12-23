@@ -10,8 +10,8 @@ export function skierAction(style='intermediate'){
     expert:style==='expert'?1:0,
     park:style==='freestyle'?1:0,
     aim:0,reach:0,rise:0,load:0,bank:0,glance:0,slip:0,wave:0,
-    impact:0,preload:0,floating:0,grab:0,anticipation:0,
-    lastLean:0,
+    impact:0,preload:0,landingReach:0,grab:0,anticipation:0,fold:0,flight:0,
+    wind:0,lastLean:0,
   };
 }
 
@@ -34,11 +34,22 @@ export function readSkier(a,player,dt,time,fresh){
   v.load+=((.42*pressure+.58*pressure*pressure)*moving*upright-v.load)*ease(11);
   v.slip+=(a.brake-v.slip)*ease(11);
   v.wave=Math.sin(time*(1.57+.74*v.novice)+a.look.phase)*moving;
-  v.impact=a.landing;
+  // The board touches down first. This pulse starts with zero slope,
+  // peaks after .13 s, then takes longer to rebound than to compress.
+  const settle=a.landing?Math.pow(a.landing,.667):0;
+  v.impact=16*settle*settle*(1-settle)*(1-settle);
   v.preload=a.airDuration||!v.park?0:smoothstep(.46-a.waitJump,0,.23)*smoothstep(a.waitJump,.01,.22);
-  v.floating=a.airDuration?Math.sin(Math.PI*clamp(a.hopAge/a.airDuration,0,1)):0;
-  v.grab+=(Number(!!a.grabbing)-v.grab)*ease(14);
-  v.anticipation=clamp(rate-lean,-1,1);
+  const phase=a.airDuration?clamp(a.hopAge/a.airDuration,0,1):0;
+  const reach=a.airDuration?smoothstep(phase,.66,.92):a.landing;
+  v.landingReach+=(reach-v.landingReach)*ease(25);
+  v.fold+=(a.tuck-v.fold)*ease(14);
+  const flight=a.airDuration?smoothstep(a.hopAge,0,.2)*(1-smoothstep(phase,.76,.98)):0;
+  v.flight+=(flight-v.flight)*ease(21);
+  v.grab+=(Number(!!a.grabbing)-v.grab)*ease(10.5);
+  const lead=!a.rotationDir?0:phase>0?1-smoothstep(phase,.42,.94):smoothstep(.23-a.waitJump,0,.23)-.53*v.preload;
+  v.wind+=((a.rotationDir||0)*lead-v.wind)*ease(19);
+  const target=clamp(rate-lean,-1,1);
+  v.anticipation+=(target-v.anticipation)*ease(21);
   v.lastLean=lean;
   // Catch a passing rider in peripheral vision, then look back down the
   // run. Restrict the angle and suppress the reaction in the air.
@@ -86,6 +97,8 @@ function boardArm(bones,leading){
       end.x+=air*(leading?.18:-.053);
       end.z+=sign*.082*air;
     }
+    end.y+=.065*v.landingReach-.144*v.impact;
+    end.x+=.081*v.impact;
     if(end.length()>ik.reach-.022)end.setLength(ik.reach-.022);
     end.applyAxisAngle(bankAxis,-bank).add(shoulder);
     elbow.set(-.66-.15*fold,-.89,sign*(.43+.16*fold)).applyAxisAngle(bankAxis,-bank);
@@ -93,10 +106,38 @@ function boardArm(bones,leading){
   };
 }
 
+// Match articulated ski graphics and IK goals in board space. Open the
+// tails for a snowplough, shorten the inside leg and lead its shovel on
+// a carved turn. Never rotate a boot separately from the ski below it.
+function skiStance(rig){
+  const bindings=rig.skiBindings=[1,-1].map(side=>({
+    side,position:new THREE.Vector3(.154*side,0,0),rotation:new THREE.Quaternion(),
+  }));
+  const axes=new THREE.Euler(0,0,0,'YXZ');
+  return (v,turn,fold,ground)=>{
+    const wedge=v.novice*(.72+.28*v.slip)*(1-.33*Math.abs(turn))*(1-.72*fold)*ground;
+    const lead=-turn*(.048+.048*v.expert)*(1-.82*v.novice);
+    const spacing=.154+wedge*.047+.012*v.load*v.expert;
+    for(const p of bindings){
+      const s=p.side;
+      const angle=rig.edgeAngle*(1-.29*wedge)+s*.082*wedge;
+      const lift=.058*(Math.abs(angle)-Math.abs(rig.edgeAngle));
+      p.position.set(s*spacing,lift,s*(lead+.009*v.wave*ground));
+      p.rotation.setFromEuler(axes.set(0,-s*.135*wedge,angle));
+    }
+    if(rig.decks)for(const board of rig.decks){
+      const p=bindings[board.position.x>0?0:1];
+      board.position.copy(p.position);
+      board.quaternion.copy(p.rotation);
+    }
+  };
+}
+
 // Apply after the authored pose blend but before grab, pole and foot IK.
 // Never lean the entire spine a second time on top of a rolled snowboard.
 export function fitSkierBalance(rig){
   const {bones:b,isSki:ski}=rig;
+  const placeSkis=ski?skiStance(rig):null;
   const arms=ski?null:[boardArm(b,true),boardArm(b,false)];
   const desired=new THREE.Quaternion(),parent=new THREE.Quaternion();
   const roll=new THREE.Quaternion(),rotation=new THREE.Euler();
@@ -111,7 +152,7 @@ export function fitSkierBalance(rig){
     const weight=v.load*ground;
     const fill=smoothstep(phys.speed,2,14);
     const low=.031*v.expert+.012*v.park;
-    const flex=weight*(.032+.021*v.expert)+.056*v.preload+.043*v.impact;
+    const flex=weight*(.032+.021*v.expert)+.083*v.preload;
     const angle=ski?0:v.bank;
     const hips=b.hips.position;
     if(!ski){
@@ -123,30 +164,32 @@ export function fitSkierBalance(rig){
       const z=.027+.026*toe+.019*heel+.015*v.aim+.021*fill;
       hips.x=lerp(hips.x,x,ground*.94);
       hips.y=lerp(hips.y,y,ground*.89);
-      hips.z=lerp(hips.z,z,ground*.78);
+      hips.y+=.053*v.landingReach-.173*v.impact;
+      hips.z=lerp(hips.z,z,ground*.78)+.038*v.impact;
     }else{
-      hips.x-=turn*(.018+.048*v.expert)*ground;
+      placeSkis(v,turn,fold,ground);
+      hips.x-=turn*(.018+.066*v.expert)*ground;
       hips.y+=(.028*v.novice-low*fill+.057*energy-.58*flex)*ground;
       hips.z+=(.031*fill+.032*weight-.018*v.novice)*ground;
     }
     const yaw=-v.aim*(ski?.135:.213)-.138*v.anticipation+.12*v.glance;
     const pitch=(ski?.063:.082)*fill+.12*v.expert+.079*v.impact-.055*v.novice;
-    const bend=ski?-.104*turn:-.128*heel+.153*toe;
+    const bend=ski?(-.104+.062*v.expert)*turn:-.128*heel+.153*toe;
     for(const name of rig.spineBones){
       const s=b[name];
       s.rotateX(pitch*.33*ground);
-      s.rotateY((yaw-(ski?0:.127))*.33*ground);
+      s.rotateY((yaw-(ski?0:.127))*.33*ground+.078*v.wind);
       s.rotateZ(bend*.33*ground);
     }
     b.chest.rotateY(.21*yaw*ground);
-    b.chest.rotateX(.055*v.slip);
+    b.chest.rotateX(.055*v.slip+.12*v.impact);
     // Aim across the next edge before the hips move, keeping the goggles
     // close to the horizon. The helmet mesh looks along local +Z.
     parent.identity();
     for(let joint=b.head.parent;joint&&joint!==b.board_root;joint=joint.parent)
       parent.premultiply(joint.quaternion);
     roll.setFromAxisAngle(bankAxis,-angle);
-    const look=-.36*v.aim-.089*v.anticipation+.47*v.glance;
+    const look=-.36*v.aim-.089*v.anticipation+.47*v.glance+.64*v.wind;
     rotation.set(.061+.057*v.slip+.035*fold+.13*air,look,turn*.076+.023*v.wave,'YXZ');
     desired.setFromEuler(rotation).premultiply(roll).premultiply(parent.invert());
     b.head.quaternion.slerp(desired,.935-.24*air);

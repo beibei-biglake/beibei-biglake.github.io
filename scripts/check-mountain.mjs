@@ -22,7 +22,7 @@ for (let x=15;x<80;x+=.25) {
   assert.ok(value>=map.sample(x+.25,-9)-.001);
   near(value,map.sample(30-x,-9));
 }
-assert.equal(poseCount,9);
+assert.equal(poseCount,10);
 const weights=new Float32Array(poseCount);
 for(const lean of [-1,-.21,0,.48,1]) for(const tuck of [0,.5,1]) for(const air of [0,.22,1,1.2]){
   blendNpcPose(weights,lean,tuck,air);
@@ -97,6 +97,7 @@ for (const batch of system.instancedBatches) {
     for(const attr of [...position,...normal]) assert.ok(attr.array.every(Number.isFinite));
     assert.notDeepEqual(position[1].array,position[2].array);
     assert.notDeepEqual(position[0].array,position[3].array);
+    assert.notDeepEqual(position[0].array,position[9].array);
     assert.notDeepEqual(position[0].array,position[4].array);
     assert.notDeepEqual(position[5].array,position[6].array);
     assert.notDeepEqual(position[7].array,position[0].array);
@@ -262,4 +263,4 @@ assert.equal(seen.size,40);
 busy.setEnabled(false);
 checkPool(0);
 assert.deepEqual(held,poseSource());
-console.log('Mountain OK: 40 skiers, four animated batches, nine poses, 360 moving camera views, '+pool.length+' shared rigs and no duplicate instances.');
+console.log('Mountain OK: 40 skiers, four animated batches, ten poses, 360 moving camera views, '+pool.length+' shared rigs and no duplicate instances.');

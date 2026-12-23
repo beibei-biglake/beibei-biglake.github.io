@@ -81,7 +81,7 @@ export class CrowdView {
       dummy.position.copy(c.center).addScaledVector(c.normal,c.lift*a.look.height);
       dummy.position.y+=a.hop;
       const roll=a.isSki&&animated?0:c.roll;
-      this.bank.setFromEuler(this.rotation.set(a.pitch,a.spin,roll));
+      this.bank.setFromEuler(this.rotation.set(a.pitch,a.spin,roll,'YXZ'));
       dummy.quaternion.copy(c.ground).multiply(this.bank);
       dummy.updateMatrix();
       if(animated)blendNpcPose(pose.morphTargetInfluences,a.lean,a.tuck,a.hop/.42,a.action);

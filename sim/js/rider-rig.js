@@ -129,12 +129,15 @@ function makeLegSolver(foot, hips, board, target, isSki, fitted) {
   const shinDir = new THREE.Vector3(), q = new THREE.Quaternion();
   const cuff=new THREE.Vector3(), edgeRot=new THREE.Quaternion(), localZ=new THREE.Vector3(0,0,1);
   const bindingX = Math.sign(target.x)*.154;
-  return (lean, roll=0) => {
-    edgeRot.setFromAxisAngle(localZ,roll);
+  return (lean, roll=0, bindings=null) => {
+    const binding=bindings?.[bindingX>0?0:1];
+    if(binding)edgeRot.copy(binding.rotation);
+    else edgeRot.setFromAxisAngle(localZ,roll);
     cuff.copy(target);
     cuff.x-=bindingX;
     cuff.applyQuaternion(edgeRot);
-    cuff.x+=bindingX;
+    if(binding)cuff.add(binding.position);
+    else cuff.x+=bindingX;
     axis.copy(cuff).sub(hips.position).sub(thigh.position);
     const d = THREE.MathUtils.clamp(axis.length(), Math.abs(a-b)+.001, a+b-.0001);
     axis.normalize();
@@ -249,7 +252,7 @@ export class RiderRigController {
           return { foot, local, solve, scratch: local.clone() };
         });
         this.applyFootLock = locks.every(l => l.solve) ? () => {
-          for (const l of locks) l.solve(this.smLean,this.edgeAngle);
+          for (const l of locks) l.solve(this.smLean,this.edgeAngle,this.skiBindings);
         } : () => {
           rigRoot.updateWorldMatrix(true, true);
           for (const { foot, local, scratch } of locks) {
