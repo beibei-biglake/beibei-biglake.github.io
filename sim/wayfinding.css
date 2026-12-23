@@ -94,3 +94,25 @@
   .ar-direction { width:30%; }
   .ar-primary strong { font-size:14px; }
 }
+
+/* The cursor reads a real point on the projected mountain line. */
+.sb-trace {
+  --tone:#49cdff;
+  pointer-events:none; position:absolute; left:0; top:0; width:0; height:0; z-index:8;
+}
+.sb-trace[data-level=easy] { --tone:#53efb6; }
+.sb-trace[data-level=advanced] { --tone:#ff7968; }
+.sb-trace[data-level=park] { --tone:#c493ff; }
+.sb-trace[data-level=powder] { --tone:#ffbd63; }
+.sb-trace i {
+  position:absolute; left:-7px; top:-7px; width:14px; height:14px; border-radius:50%;
+  background:var(--tone); border:3px solid #fff; box-shadow:0 0 0 2px #052138,0 1px 6px #04132670;
+}
+.sb-trace span {
+  position:absolute; bottom:19px; left:17px; display:grid; width:max-content; gap:5px;
+  border-radius:10px; padding:10px 14px; border:1px solid var(--tone); box-shadow:0 4px 16px #04132675;
+  background:#061b2ff7; font:700 15px/1.2 var(--font); color:white;
+}
+.sb-trace small { color:var(--tone); font:650 12px/1.2 var(--font); }
+.sb-trace.west span { left:auto; right:17px; }
+.sb-trace.below span { bottom:auto; top:19px; }

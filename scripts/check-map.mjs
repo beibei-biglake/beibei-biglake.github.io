@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as T from '../sim/vendor/three.module.min.js';
+import {MapPicker} from '../sim/js/map-picker.js';
 import {readWorld} from './terrain/read-world.mjs';
 import {mapBounds,frameMap,spreadLabels,missionPath} from '../sim/js/map-layout.js';
 
@@ -28,9 +29,11 @@ const screens=[
 const stations=world.liftExits.map(s=>new T.Vector3(s.stationX,s.stationY+10,s.stationZ));
 const trails=world.featuredTrails.map(t=>new T.Vector3(...t.points[0]));
 trails.push(new T.Vector3(...world.manifest.powderZone.start));
-let views=0,pins=0;
+let views=0,pins=0,identified=0;
+const paths=new Map(world.featuredTrails.map(t=>[t.id,{points:t.points,meta:t}]));
+const picker=new MapPicker();
 for(const [w,h,left,top,width,height] of screens){
-  const rect={left,top,width,height};
+  const rect={left,top,width,height,right:left+width,bottom:top+height};
   for(let j=0;j<36;j++){
     const angle=.121+j*Math.PI/18;
     const tilt=width<578?.958:.692;
@@ -42,6 +45,18 @@ for(const [w,h,left,top,width,height] of screens){
       const q=p.clone().project(camera);
       return {ax:(.5+.5*q.x)*w,ay:(.5-.5*q.y)*h};
     };
+    picker.project(paths,camera,rect,w,h);
+    assert.equal(picker.closest(rect.left-1,rect.top,true),null);
+    const picked=new Set();
+    for(const s of picker.segments){
+      if(picked.has(s.id))continue;
+      const x=s.x+s.dx*.5,y=s.y+s.dy*.5;
+      if(picker.closest(x,y,false)?.id!==s.id)continue;
+      assert.equal(picker.closest(x+1,y-1,true,s.id)?.id,s.id);
+      picked.add(s.id);
+      identified++;
+    }
+    assert.equal(picked.size,paths.size);
     for(const p of bounds){
       const {ax,ay}=xy(p);
       assert.ok(ax>=left&&ax<=left+width&&ay>=top&&ay<=top+height);
@@ -72,3 +87,4 @@ for(const [w,h,left,top,width,height] of screens){
   }
 }
 console.log(views,'map selections,',pins,'labels without overlap');
+console.log(identified,'route hits at 36 rotations on each display');

@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
+import {MapPicker,MapSighting} from './map-picker.js';
 import { formatTrailInfo } from './trail-format.js';
 
 import {frameMap,spreadLabels,mapBounds,missionPath} from './map-layout.js';
@@ -6,11 +7,7 @@ import {frameMap,spreadLabels,mapBounds,missionPath} from './map-layout.js';
 const clampPitch=v=>THREE.MathUtils.clamp(v,.28,1.24);
 
 const DIFF_HEX = {
-  easy: 0x22c55e,
-  intermediate: 0x38bdf8,
-  advanced: 0xf43f5e,
-  powder: 0xfacc15,
-  park: 0xc084fc,
+  easy:0x53efb6,intermediate:0x49cdff,advanced:0xff7968,powder:0xffbd63,park:0xc493ff,
 };
 
 export class MountainSandbox {
@@ -46,6 +43,11 @@ export class MountainSandbox {
 
     this.pinItems = [];
     this._buildDomPins();
+    this.picker=new MapPicker();
+    this.preview=new MapSighting(pinsLayer);
+    for(const pin of this.pinItems){
+      if(pin.kind==='drop'&&this.ribbonMap.has(pin.id))this.ribbonMap.get(pin.id).meta=pin.meta;
+    }
     this._bindPointerControls();
   }
 
@@ -95,44 +97,50 @@ export class MountainSandbox {
         this.ribbonGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),mat));
         continue;
       }
-      const base=new THREE.MeshBasicMaterial({color:col,transparent:true,opacity:.41,side:THREE.DoubleSide,depthWrite:false});
-      const route=new THREE.Mesh(this._makeRibbonGeo(tr.points,10,8.5),base);
       const marker=new THREE.ShaderMaterial({
         side:THREE.DoubleSide,transparent:true,depthWrite:false,depthTest:false,forceSinglePass:true,
-        uniforms:{seconds:this.flow,screenSize:this.resolution},
+        uniforms:{seconds:this.flow,screenSize:this.resolution,mode:{value:0},tone:{value:new THREE.Color(col)}},
         vertexShader:`
           attribute vec2 guide;
           uniform vec2 screenSize;
+          uniform float mode;
           varying vec2 path;
           void main(){
             path=uv;
             vec4 a=projectionMatrix*modelViewMatrix*vec4(position,1.);
             vec4 b=projectionMatrix*modelViewMatrix*vec4(position.x+guide.x,position.y,position.z+guide.y,1.);
             vec2 dir=normalize((b.xy/b.w-a.xy/a.w)*screenSize);
-            float width=clamp(screenSize.x*.0083,5.5,10.5);
+            float width=mode<.5?clamp(screenSize.x*.004,2.7,5.3):clamp(screenSize.x*.0083,6.,11.);
             a.xy-=vec2(-dir.y,dir.x)*uv.x*a.w*width/screenSize;
             gl_Position=a;
           }
         `,
         fragmentShader:`
           varying vec2 path;
-          uniform float seconds;
+          uniform float seconds,mode;
+          uniform vec3 tone;
           void main(){
             float edge=abs(path.x);
             float w=min(fwidth(edge),.29);
             float stripe=fract((path.y-72.*seconds+edge*22.)/202.);
             vec3 accent=mix(vec3(1.,.13,.025),vec3(1.,.424,.075),.5+.5*sin(path.y*.0036-seconds*1.2));
+            if(mode>1.5)accent=tone;
             accent=mix(accent,vec3(1.),1.-smoothstep(.048,.104,abs(stripe-.5)));
-            vec3 tint=mix(accent,vec3(.015,.041,.076),smoothstep(.641-w,.717+w,edge));
-            gl_FragColor=vec4(tint,1.-smoothstep(.978-w,1.,edge));
+            float fade=1.-smoothstep(.978-w,1.,edge);
+            if(mode<.5){
+              accent=tone;
+              fade*=.84;
+            }
+            vec3 tint=mix(accent,vec3(.004,.021,.043),smoothstep(.608-w,.725+w,edge));
+            gl_FragColor=vec4(tint,fade);
             #include <colorspace_fragment>
           }
         `,
       });
       const hi=new THREE.Mesh(this._makeRibbonGeo(tr.points,0,5.4),marker);
       hi.renderOrder=10;
-      this.ribbonGroup.add(route,hi);
-      this.ribbonMap.set(tr.id,{route,hi,points:tr.points});
+      this.ribbonGroup.add(hi);
+      this.ribbonMap.set(tr.id,{hi,points:tr.points});
     }
   }
 
@@ -224,7 +232,7 @@ export class MountainSandbox {
     }
     const avoid=[];
     for(const route of this.ribbonMap.values()){
-      if(!route.hi.visible)continue;
+      if(!route.chosen)continue;
       let x=-Infinity,y=-Infinity;
       for(const p of route.points){
         tmp.fromArray(p).project(this.camera);
@@ -255,6 +263,7 @@ export class MountainSandbox {
   }
 
   setMode(mode,liftId){
+    this._preview(null);
     this.mode=mode;
     if(liftId)this.liftId=liftId;
     this.dirty=true;
@@ -283,10 +292,29 @@ export class MountainSandbox {
 
   _updateRibbonHighlights() {
     this.dirty=true;
-    for(const [id,{route,hi}] of this.ribbonMap){
-      hi.visible=this.missionId?this.missionId===id:this.highlightedTrailIds.has(id);
-      route.visible=!hi.visible&&!this.missions.has(id);
+    for(const [id,r] of this.ribbonMap){
+      const {hi}=r;
+      r.chosen=this.missionId?this.missionId===id:this.highlightedTrailIds.has(id);
+      hi.visible=r.chosen||!this.missions.has(id);
+      this._emphasis(id,r);
     }
+  }
+
+  _emphasis(id,r){
+    const emphasis=r.chosen?1:id===this.preview?.id?2:0;
+    r.hi.material.uniforms.mode.value=emphasis;
+    r.hi.renderOrder=emphasis===2?12:r.chosen?11:8;
+  }
+
+  _preview(hit){
+    const old=this.preview.id;
+    if(!old&&!hit)return;
+    const r=hit&&this.ribbonMap.get(hit.id);
+    this.preview.place(hit,r?.meta,this.picker.rect);
+    if(old===this.preview.id)return;
+    this.domEl.style.cursor=hit?'pointer':'';
+    if(old)this._emphasis(old,this.ribbonMap.get(old));
+    if(hit)this._emphasis(hit.id,r);
   }
 
   reset(){
@@ -314,6 +342,7 @@ export class MountainSandbox {
    * 相机从全山沙盘平滑俯冲切入空降点（0.85s 三次缓动）
    */
   swoopTo(destPos, destLook, onComplete, lens=this.camera.fov) {
+    this._preview(null);
     this.swoopFromFov=this.camera.fov;
     this.swoopToFov=lens;
     this.active = false;
@@ -329,6 +358,7 @@ export class MountainSandbox {
   }
 
   exitImmediate() {
+    this._preview(null);
     this.camera.zoom=1;
     this.camera.clearViewOffset();
     this.offset=null;
@@ -339,32 +369,51 @@ export class MountainSandbox {
   }
 
   _bindPointerControls() {
-    let dragging = false;
-    let lastX = 0, lastY = 0;
-    let pinchDist = 0;
-
-    this.domEl.addEventListener('pointerdown', (e) => {
-      if (!this.active) return;
-      dragging = true;
-      lastX = e.clientX;
-      lastY = e.clientY;
+    let down=null,pinchDist=0;
+    const clear=()=>{down=null;this._preview(null)};
+    this.domEl.addEventListener('pointerdown',e=>{
+      if(!this.active||e.button!==0)return;
+      if(!e.isPrimary){clear();return}
+      const touch=e.pointerType==='touch';
+      const hit=this.mode==='missions'?null:this.picker.closest(e.clientX,e.clientY,touch,this.preview.id);
+      down={id:e.pointerId,x:e.clientX,y:e.clientY,hit,threshold:touch?9:5,drag:false};
+      this._preview(hit);
     });
-    window.addEventListener('pointermove', (e) => {
-      if (!this.active || !dragging) return;
-      const dx = e.clientX - lastX;
-      const dy = e.clientY - lastY;
-      lastX = e.clientX;
-      lastY = e.clientY;
-      this.azimuth -= dx * 0.0055;
-      this.pitch = Math.max(0.28, Math.min(1.24, this.pitch + dy * 0.0045));
+    window.addEventListener('pointermove',e=>{
+      if(!this.active)return;
+      if(!down){
+        const track=e.target===this.domEl&&e.pointerType!=='touch'&&this.mode!=='missions'&&!e.buttons;
+        this._preview(track?this.picker.closest(e.clientX,e.clientY,false,this.preview.id):null);
+        return;
+      }
+      if(e.pointerId!==down.id)return;
+      const dx=e.clientX-down.x,dy=e.clientY-down.y;
+      if(!down.drag&&Math.hypot(dx,dy)<down.threshold)return;
+      this._preview(null);
+      down.drag=true;
+      down.x=e.clientX;
+      down.y=e.clientY;
+      this.azimuth-=dx*.0055;
+      this.pitch=clampPitch(this.pitch+dy*.0045);
     });
-    for(const name of ['pointerup','pointercancel','blur'])window.addEventListener(name,()=>{dragging=false});
+    window.addEventListener('pointerup',e=>{
+      if(!down||e.pointerId!==down.id)return;
+      const pick=this.active&&!down.drag&&down.hit&&this.mode!=='missions'&&
+        Math.hypot(e.clientX-down.x,e.clientY-down.y)<down.threshold;
+      const id=down.hit?.id;
+      clear();
+      if(pick)this.pickTrail(id);
+    });
+    window.addEventListener('pointercancel',clear);
+    window.addEventListener('blur',clear);
+    this.domEl.addEventListener('pointerleave',()=>{if(!down)this._preview(null)});
 
     this.domEl.addEventListener(
       'wheel',
       (e) => {
         if (!this.active) return;
         e.preventDefault();
+        clear();
         this.distance = Math.max(1150, Math.min(5400, this.distance + e.deltaY * 2.2));
       },
       { passive: false }
@@ -379,7 +428,7 @@ export class MountainSandbox {
           e.touches[0].clientX - e.touches[1].clientX,
           e.touches[0].clientY - e.touches[1].clientY
         );
-        dragging=false;
+        clear();
         if (pinchDist > 0) {
           this.distance = Math.max(1150, Math.min(5400, this.distance - (d - pinchDist) * 7));
         }
@@ -433,5 +482,6 @@ export class MountainSandbox {
     camera.lookAt(this.target);
     this.offset=frameMap(camera,this.bounds,rect,w,h,this.distance);
     this._placeLabels(rect,w,h);
+    this.picker.project(this.ribbonMap,camera,rect,w,h);
   }
 }

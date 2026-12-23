@@ -732,6 +732,13 @@ async function init() {
     sandbox.selectDropPoint(exit.primaryTrailId);
   }
   sandbox.selectLift=id=>pickLift(id,true);
+  sandbox.pickTrail=id=>{
+    if(state!=='sandbox')return;
+    selectedDropId=id;
+    setMapMode('free',false);
+    const selected=ui.sbQuickList.querySelector('.is-active');
+    selected?.scrollIntoView({block:'nearest'});
+  };
 
   function setMapMode(mode,scroll=true){
     mapMode=mode;
