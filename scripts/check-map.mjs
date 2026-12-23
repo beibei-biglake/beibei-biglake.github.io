@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as T from '../sim/vendor/three.module.min.js';
-import {MapPicker} from '../sim/js/map-picker.js';
+import {MapPicker,placeReading} from '../sim/js/map-picker.js';
+import {RouteSection,projectReading} from '../sim/js/route-profile.js';
 import {readWorld} from './terrain/read-world.mjs';
 import {mapBounds,frameMap,spreadLabels,missionPath} from '../sim/js/map-layout.js';
 
@@ -32,6 +33,26 @@ trails.push(new T.Vector3(...world.manifest.powderZone.start));
 let views=0,pins=0,identified=0;
 const paths=new Map(world.featuredTrails.map(t=>[t.id,{points:t.points,meta:t}]));
 const picker=new MapPicker();
+let samples=0,gates=0;
+for(const [id,route] of paths){
+  const s=route.section=new RouteSection(route.points,world.arJunctionsByTrail.get(id));
+  assert.ok(Math.abs(s.total-route.meta.lengthM)<2);
+  assert.ok(!/NaN|Infinity/.test(s.path()));
+  for(let k=0;k<s.points.length;k++){
+    const p=s.read(s.metres[k]);
+    assert.ok(Number.isFinite(p.grade)&&Math.abs(p.grade)<78);
+    assert.ok(Math.abs(p.y-route.points[k][1])<.001);
+    samples++;
+  }
+  for(const node of s.nodes){
+    assert.equal(s.read(node.distM+.07,3).gate,node);
+    gates++;
+  }
+}
+const d14=paths.get('d14-qingyun').section;
+assert.equal(Math.round(d14.read(518,4).m),517);
+assert.equal(d14.read(536,4).gate,null);
+assert.deepEqual(d14.read(517,2).gate.branches.map(b=>b.info.code).sort(),['D13','D9']);
 for(const [w,h,left,top,width,height] of screens){
   const rect={left,top,width,height,right:left+width,bottom:top+height};
   for(let j=0;j<36;j++){
@@ -51,7 +72,12 @@ for(const [w,h,left,top,width,height] of screens){
     for(const s of picker.segments){
       if(picked.has(s.id))continue;
       const x=s.x+s.dx*.5,y=s.y+s.dy*.5;
-      if(picker.closest(x,y,false)?.id!==s.id)continue;
+      const hit=picker.closest(x,y,false);
+      if(hit?.id!==s.id)continue;
+      const point=projectReading(hit.reading,camera,w,h,rect);
+      assert.ok(point&&Math.hypot(x-point.x,y-point.y)<.12);
+      const box=placeReading(hit,rect,[],null,true);
+      assert.ok(box.left>=left&&box.left+box.w<=rect.right&&box.top>=top&&box.top+box.h<=rect.bottom);
       assert.equal(picker.closest(x+1,y-1,true,s.id)?.id,s.id);
       picked.add(s.id);
       identified++;
@@ -86,5 +112,6 @@ for(const [w,h,left,top,width,height] of screens){
     }
   }
 }
+console.log(samples,'elevation samples,',gates,'map gates with profile snap');
 console.log(views,'map selections,',pins,'labels without overlap');
 console.log(identified,'route hits at 36 rotations on each display');

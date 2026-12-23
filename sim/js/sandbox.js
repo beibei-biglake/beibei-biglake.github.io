@@ -1,4 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
+import {RouteSection,RouteProfile,projectReading} from './route-profile.js';
 import {MapPicker,MapSighting} from './map-picker.js';
 import { formatTrailInfo } from './trail-format.js';
 
@@ -46,8 +47,19 @@ export class MountainSandbox {
     this.picker=new MapPicker();
     this.preview=new MapSighting(pinsLayer);
     for(const pin of this.pinItems){
-      if(pin.kind==='drop'&&this.ribbonMap.has(pin.id))this.ribbonMap.get(pin.id).meta=pin.meta;
+      if(pin.kind!=='drop')continue;
+      const route=this.ribbonMap.get(pin.id);
+      if(!route)continue;
+      route.meta=pin.meta;
+      if(pin.meta.kind!=='powder')route.section=new RouteSection(route.points,world.arJunctionsByTrail.get(pin.id));
     }
+    this.profile=new RouteProfile(document.getElementById('sb-quick-list'),loc=>{
+      if(!this.active||!this.picker.rect)return;
+      if(!loc)return this._preview(null);
+      const hit=projectReading(loc,this.camera,innerWidth,innerHeight,this.picker.rect);
+      this._preview(hit&&{...hit,id:this.selectedPinId,reading:loc});
+      if(!hit)this.profile.show(loc);
+    });
     this._bindPointerControls();
   }
 
@@ -183,10 +195,11 @@ export class MountainSandbox {
     for(const tr of featuredTrails){
       const info=formatTrailInfo(tr);
       const p=tr.points[0];
+      const tagline=tr.id==='d14-qingyun'?'从大顶子山滑向奥体中心。沿剖面图查看岔口，提前选好转向。':tr.tagline;
       add('drop',tr.id,[p[0],p[1]+4,p[2]],tr.isPark?'公园':info.code,info.name,info.diffKey,{
         id:tr.id,title:info.display,kind:tr.isPark?'park':'trail',difficulty:info.diffKey,
         lengthM:tr.lengthM,verticalDrop:tr.verticalDrop,startLift:tr.startLift,
-        targetBase:tr.targetBase,tagline:tr.tagline,
+        targetBase:tr.targetBase,tagline,
       });
     }
     const pz=manifest.powderZone;
@@ -242,7 +255,7 @@ export class MountainSandbox {
         avoid.push({x,y});
       }
     }
-    const boxes=spreadLabels(markers,rect,avoid);
+    const boxes=this.labelBoxes=spreadLabels(markers,rect,avoid);
     const placed=new Set();
     for(const {item,x,y,w,h,active,ax,ay,full} of boxes){
       const {wrap,stem,el,title}=item;
@@ -265,6 +278,7 @@ export class MountainSandbox {
   setMode(mode,liftId){
     this._preview(null);
     this.mode=mode;
+    if(mode!=='free')this.profile.choose(null);
     if(liftId)this.liftId=liftId;
     this.dirty=true;
   }
@@ -274,10 +288,12 @@ export class MountainSandbox {
   }
 
   selectDropPoint(id, highlightIds = null) {
+    this._preview(null);
     this.missionId=null;
     this.selectedPinId = id;
     this.highlightedTrailIds = new Set(highlightIds || [id]);
     this._updateRibbonHighlights();
+    if(this.mode==='free')this.profile.choose(this.ribbonMap.get(id));
     const meta = this.getDropMeta(id);
     if (meta && this.onSelectPin) this.onSelectPin(meta);
   }
@@ -301,7 +317,7 @@ export class MountainSandbox {
   }
 
   _emphasis(id,r){
-    const emphasis=r.chosen?1:id===this.preview?.id?2:0;
+    const emphasis=id===this.preview?.id?2:r.chosen&&!this.preview?.id?1:0;
     r.hi.material.uniforms.mode.value=emphasis;
     r.hi.renderOrder=emphasis===2?12:r.chosen?11:8;
   }
@@ -310,11 +326,12 @@ export class MountainSandbox {
     const old=this.preview.id;
     if(!old&&!hit)return;
     const r=hit&&this.ribbonMap.get(hit.id);
-    this.preview.place(hit,r?.meta,this.picker.rect);
+    this.preview.place(hit,r?.meta,this.picker.rect,this.labelBoxes);
+    if(this.profile.route===r&&hit?.reading)this.profile.show(hit.reading);
+    else if(old===this.selectedPinId)this.profile.rest();
     if(old===this.preview.id)return;
     this.domEl.style.cursor=hit?'pointer':'';
-    if(old)this._emphasis(old,this.ribbonMap.get(old));
-    if(hit)this._emphasis(hit.id,r);
+    for(const [id,route] of this.ribbonMap)this._emphasis(id,route);
   }
 
   reset(){
@@ -382,6 +399,7 @@ export class MountainSandbox {
     window.addEventListener('pointermove',e=>{
       if(!this.active)return;
       if(!down){
+        if(this.profile.card.contains(e.target))return;
         const track=e.target===this.domEl&&e.pointerType!=='touch'&&this.mode!=='missions'&&!e.buttons;
         this._preview(track?this.picker.closest(e.clientX,e.clientY,false,this.preview.id):null);
         return;
