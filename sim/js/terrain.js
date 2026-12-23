@@ -4,6 +4,8 @@ import {createAirborne} from './airborne.js';
 import {createSnowmaking} from './snowmaking.js';
 import {createSummitPennantLine,createWindsockMast} from './summit-cloth.js';
 import {immerse} from './mountain-air.js';
+import { pisteBoundaries } from './piste-boundaries.js';
+import { surveyShoulders } from './piste-shoulders.js';
 import { surveyBanks, refineBankMesh } from './rock-banks.js';
 import { createOutcrops } from './outcrops.js';
 import { patchCliff } from './crag-material.js';
@@ -411,6 +413,7 @@ export function buildBeidahuSceneObjects(
     return h0 + (h1 - h0) * fz;
   }
 
+  const boundaries=pisteBoundaries(world);
   function rebuildTerrainChunks(segs) {
     if (segs === currentTerrainSegs && terrainGroup.children.length > 0) return;
     while (terrainGroup.children.length > 0) {
@@ -420,6 +423,7 @@ export function buildBeidahuSceneObjects(
     }
 
     world.banks=surveyBanks(world,segs);
+    world.shoulders=surveyShoulders(world,boundaries.spans,segs);
     const vertsPerRow = segs + 1;
     const gridVertCount = vertsPerRow * vertsPerRow;
     const needSkirt = segs < 128; // 极致档 128×8=1024 与 18km 外围环山逐顶点咬合；中低档加 18m 外缘裙边防任何缝隙
@@ -589,7 +593,7 @@ export function buildBeidahuSceneObjects(
         geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
         geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
         geo.setIndex(finalIndices===baseIndices?regularIndex:new THREE.BufferAttribute(finalIndices,1));
-        refineBankMesh(geo,world.banks,cx,cz);
+        refineBankMesh(geo,world.banks||world.shoulders,cx,cz);
         cutPlatforms(geo,world.terrainCuts.filter(st=>st.stationX>x0-platformReach&&st.stationX<x0+chunkSpan+platformReach&&
           st.stationZ>z0-platformReach&&st.stationZ<z0+chunkSpan+platformReach));
         geo.computeBoundingSphere();
@@ -614,6 +618,7 @@ export function buildBeidahuSceneObjects(
   async function setTerrainQuality(segs, texRes = '4k') {
     if(segs!==currentTerrainSegs){
       rebuildTerrainChunks(segs);
+      netSystem.refit(segs);
       snowmaking.refit();
       spindrift.refit();
     }
@@ -648,8 +653,8 @@ export function buildBeidahuSceneObjects(
   world.snowHeight = snowHeightSampler(world, piste.children[0].geometry, () => chunkSpan/currentTerrainSegs);
 
   // 3. 全线橙红防护拦网 B-Net + 岔口开口 + V 型分流网 + D9 黑道警示门
-  onProgress(76, '沿主道架设防护拦网与岔口分流网…');
-  const netSystem = buildSafetyNetting(scene, world);
+  onProgress(76, '沿雪道架设防护拦网与岔口分流网…');
+  const netSystem = buildSafetyNetting(scene, world, boundaries);
   world.queryNearbyNets = netSystem.queryNearbyNets;
   world.netSegments = netSystem.netSegments || [];
   world.netSegmentCount = netSystem.netSegmentCount;
@@ -930,7 +935,7 @@ export function buildBeidahuSceneObjects(
     previous.call(this,renderer,sc,camera,...args);
     clip.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     eye.setFromMatrixPosition(camera.matrixWorld);
-    netSystem.selectPoles(eye);
+    netSystem.selectPoles(eye,currentTerrainSegs);
     audience?.select(eye,clip,seconds,currentTerrainSegs,spectatorTarget,raceTime);
     snowmaking.select(eye,clip,seconds,currentTerrainSegs);
     airborne.select(renderer,eye,clip,seconds,currentTerrainSegs);

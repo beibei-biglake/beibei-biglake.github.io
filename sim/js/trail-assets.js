@@ -1,5 +1,7 @@
 import { cutPlatforms } from './platform-cut.js';
-import { inStation,addApron,apronWidth,apronDepth } from './station-layout.js';
+import { pisteBoundaries } from './piste-boundaries.js';
+import { netPanels } from './net-panels.js';
+import { addApron,apronWidth,apronDepth } from './station-layout.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 // Metre-scale pistes, boundary nets and junction markers.
@@ -261,239 +263,20 @@ function createBNetTexture() {
   return tex;
 }
 
-/**
- * V0.4.5 分级雪道防护系统：
- * - 高危急弯外侧 / 黑道（D9）/ 陡坡外缘 / 岔口分流区：高透光菱形 B-Net（带杆间自然垂弧 + 底部雪裙 + 柔性彩帽杆 + 防撞垫 + 三角警示旗）
- * - 宽阔平缓直道内侧与新手宽道：通透难度色雪道标杆 + 编号顶牌（视野开阔不遮雪景，仅 B-Net 段启用弹性碰撞）
- */
-export function buildSafetyNetting(scene, world) {
-  const featured = world.trails.filter((t) => t.isFeatured);
-  const branches = world.trails.filter((t) => t.isBranch);
-  // Leave a passage at the verified joins of smaller runs as well as
-  // at the original signposted routes. Keep the rest of each net intact.
-  const near=world.pisteIndex.observer();
-  const gates=new Map();
-  const allow=(host,other,d)=>{
-    let group=gates.get(host);
-    if(!group)gates.set(host,group=[]);
-    group.push({other,d});
+// Plan the barriers once. Only their elevations follow the visible snow
+// mesh when quality changes. The same spans drive drawing and collisions.
+export function buildSafetyNetting(scene, world, plan=pisteBoundaries(world)) {
+  const {markers:markerPoles,pads:impactPads}=plan;
+  // Divider wings belong to the mesh and collision index only.
+  const colliders=plan.spans.slice(),netPoles=plan.poles.slice();
+  const anchors=[];
+  const anchor=(object,x,z,offset=0)=>{
+    object.position.set(x,offset,z);
+    anchors.push({object,offset});
   };
-  for(const list of world.arJunctionsByTrail.values())for(const node of list)for(const b of node.branches){
-    allow(b.hostTrail,b.targetTrail,b.targetEntryDistM);
-    allow(b.targetTrail,b.hostTrail,b.hostDistM);
-  }
-  function openLane(x,z,host,pad){
-    for(const hit of near(x,z)){
-      const t=hit.trail;
-      if(t===host){
-        // Inside hairpins the uphill fence can intersect its own downhill
-        // leg. Only keep it if it actually runs along the piste boundary.
-        if(hit.d2<(host.halfWidth*.78)**2)return true;
-        continue;
-      }
-      if(t.isFeatured||t.isBranch){
-        if(hit.d2<(t.halfWidth+pad)**2)return true;
-      }else if(hit.d2<13**2&&gates.get(host)?.some(g=>g.other===t&&Math.abs(g.d-hit.along)<110)){
-        return true;
-      }
-    }
-    return false;
-  }
-  const junctions = world.junctions;
+  const junctions=world.junctions;
 
-  const netPositions = [], netNormals = [], netUvs = [], netIndices = [];
-  let netVertBase = 0;
-  const flagPositions = [], flagColors = [];
-  const netPoles = [];
-  const markerPoles = [];
-  const impactPads = [];
-  const colliders = [];
-  const NET_H = 1.95;
-
-  // 带杆间轻微自然悬链线垂弧（Catenary Sag）+ 逐细分贴地的透光 B-Net 网片
-  function pushNetSpan(x1, z1, x2, z2, inNx, inNz, addCollider = true, withPennant = false) {
-    const segLen = Math.hypot(x2 - x1, z2 - z1);
-    if (segLen < 0.8) return;
-    const SUB = 4;
-    const uTotal = segLen / 2.35;
-
-    for (let s = 0; s < SUB; s++) {
-      const t0 = s / SUB;
-      const t1 = (s + 1) / SUB;
-      const ax = x1 + (x2 - x1) * t0, az = z1 + (z2 - z1) * t0;
-      const bx = x1 + (x2 - x1) * t1, bz = z1 + (z2 - z1) * t1;
-      const ya = world.getHeight(ax, az) + 0.08;
-      const yb = world.getHeight(bx, bz) + 0.08;
-      // 杆间顶部柔和下垂弧度（中点自然垂落 0.14m）
-      const sagA = Math.sin(t0 * Math.PI) * 0.14;
-      const sagB = Math.sin(t1 * Math.PI) * 0.14;
-
-      const v0 = netVertBase;
-      netPositions.push(
-        ax, ya, az,
-        bx, yb, bz,
-        ax, ya + NET_H - sagA, az,
-        bx, yb + NET_H - sagB, bz
-      );
-      netNormals.push(inNx, 0.08, inNz, inNx, 0.08, inNz, inNx, 0.08, inNz, inNx, 0.08, inNz);
-      netUvs.push(t0 * uTotal, 0, t1 * uTotal, 0, t0 * uTotal, 1, t1 * uTotal, 1);
-      netIndices.push(v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2);
-      netVertBase += 4;
-    }
-
-    // 急弯外侧 / 黑道网顶挂醒目红黄三角警示旗
-    if (withPennant && segLen > 3.5) {
-      const mx = (x1 + x2) * 0.5, mz = (z1 + z2) * 0.5;
-      const my = world.getHeight(mx, mz) + NET_H - 0.02;
-      const tx = (x2 - x1) / segLen, tz = (z2 - z1) / segLen;
-      const halfW = 0.28;
-      const col = (Math.round(mx + mz) & 1) ? [0.99, 0.80, 0.12] : [0.96, 0.24, 0.16];
-      flagPositions.push(
-        mx - tx * halfW, my, mz - tz * halfW,
-        mx + tx * halfW, my, mz + tz * halfW,
-        mx + inNx * 0.06, my - 0.46, mz + inNz * 0.06
-      );
-      for (let k = 0; k < 3; k++) flagColors.push(col[0], col[1], col[2]);
-    }
-
-    if (addCollider) colliders.push({ x1, z1, x2, z2, nx: inNx, nz: inNz });
-  }
-
-  // 1. 全 11 条核心精修道分级护栏：高危弯道外侧/黑道/陡坡外缘/岔口段布高透光 B-Net，平缓宽直道改布通透难度色标杆
-  for (const tr of featured) {
-    const dense = resampleDense(tr.points, 7.2);
-    const netOff = tr.halfWidth - 0.6;
-    const isBlack = tr.difficulty === 'advanced';
-    const isEasyWide = tr.difficulty === 'easy' || tr.id === 'yangguang' || tr.id === 'd15-xiaoyao';
-
-    for (const side of [-1, 1]) {
-      const sideName = side === -1 ? 'left' : 'right';
-      let prevNetEdge = null;
-      let cumD = 0;
-
-      for (let i = 0; i < dense.length; i++) {
-        const p = dense[i];
-        if (i > 0) cumD += Math.hypot(p[0] - dense[i - 1][0], p[2] - dense[i - 1][2]);
-        const pPrev = dense[Math.max(0, i - 1)];
-        const pNext = dense[Math.min(dense.length - 1, i + 1)];
-        let dx = pNext[0] - pPrev[0], dz = pNext[2] - pPrev[2];
-        const len = Math.hypot(dx, dz) || 1;
-        dx /= len; dz /= len;
-        const rx = -dz, rz = dx;
-
-        const ex = p[0] + rx * side * netOff;
-        const ez = p[2] + rz * side * netOff;
-
-        let isOpen = cumD < 34 || cumD > tr.lengthM - 55 || inStation(ex,ez,world.stations||world.liftExits);
-
-        if (!isOpen) {
-          for (const j of junctions) {
-            if (j.trailId === tr.id && j.openSides && j.openSides.includes(sideName)) {
-              if (Math.hypot(ex - j.x, ez - j.z) < 56) {
-                isOpen = true;
-                break;
-              }
-            }
-          }
-        }
-        if(!isOpen)isOpen=openLane(ex,ez,tr,4.5);
-
-        if (isOpen) {
-          prevNetEdge = null;
-          continue;
-        }
-
-        // 计算局部弯道曲率、外侧悬坡落差与是否临近岔口
-        const pBack = dense[Math.max(0, i - 3)];
-        const pFwd = dense[Math.min(dense.length - 1, i + 3)];
-        let d1x = p[0] - pBack[0], d1z = p[2] - pBack[2];
-        let d2x = pFwd[0] - p[0], d2z = pFwd[2] - p[2];
-        const l1 = Math.hypot(d1x, d1z) || 1, l2 = Math.hypot(d2x, d2z) || 1;
-        d1x /= l1; d1z /= l1; d2x /= l2; d2z /= l2;
-        const turnCross = d1x * d2z - d1z * d2x; // 弯道转向符号
-        const isOutsideBend = Math.abs(turnCross) > 0.032 && (turnCross * side < 0);
-        const isSharpBend = Math.abs(turnCross) > 0.068;
-
-        const edgeH = world.getHeight(ex, ez);
-        const outH = world.getHeight(ex + rx * side * 12, ez + rz * side * 12);
-        const isDropOff = (edgeH - outH) > 1.85;
-        const slopeDrop = (pPrev[1] - pNext[1]) / Math.max(1, Math.hypot(pNext[0] - pPrev[0], pNext[2] - pPrev[2]));
-        const isSteep = slopeDrop > 0.23;
-
-        let nearJunction = false;
-        for (const j of junctions) {
-          if (j.trailId === tr.id && Math.hypot(ex - j.x, ez - j.z) < 105) {
-            nearJunction = true;
-            break;
-          }
-        }
-
-        // 分级策略：黑道/急弯外侧/外侧悬坡/陡坡/临近岔口架完整高透光 B-Net；其余宽缓段改用通透难度色雪道标杆
-        const useBNet = isBlack || isOutsideBend || isSharpBend || isDropOff || isSteep || nearJunction || (!isEasyWide && side === 1 && (i % 18 < 9));
-        const inNx = -rx * side;
-        const inNz = -rz * side;
-
-        if (useBNet) {
-          const isHighRisk = isBlack || isSharpBend || isDropOff;
-          netPoles.push({ x: ex, y: edgeH, z: ez, isHighRisk });
-          if (prevNetEdge) {
-            pushNetSpan(prevNetEdge.x, prevNetEdge.z, ex, ez, inNx, inNz, true, isHighRisk && (i % 2 === 0));
-          }
-          // 急弯外侧顶点配亮橙防撞软垫筒
-          if (isHighRisk && i % 6 === 0) {
-            impactPads.push({ x: ex + inNx * 0.45, y: edgeH, z: ez + inNz * 0.45 });
-          }
-          prevNetEdge = { x: ex, z: ez };
-        } else {
-          prevNetEdge = null;
-          // 宽缓直道内侧与新手道：每隔 ~21.6m 立一根难度色柔性雪道标杆（视野开阔不遮挡雪山与林海）
-          if (i % 3 === 0) {
-            markerPoles.push({
-              x: ex,
-              y: edgeH,
-              z: ez,
-              difficulty: tr.isPark ? 'park' : tr.difficulty,
-              yaw: Math.atan2(inNx, inNz),
-            });
-          }
-        }
-      }
-    }
-  }
-
-  // 2. 交汇支道入口前 160m 双侧导流网
-  for (const br of branches) {
-    const brDense = resampleDense(br.points, 8.5);
-    const maxPts = Math.min(brDense.length, 20);
-    const brOff = br.halfWidth - 0.6;
-
-    for (const side of [-1, 1]) {
-      let prevEdge = null;
-      for (let i = 1; i < maxPts; i++) {
-        const p = brDense[i];
-        const pPrev = brDense[i - 1];
-        const pNext = brDense[Math.min(maxPts - 1, i + 1)];
-        let dx = pNext[0] - pPrev[0], dz = pNext[2] - pPrev[2];
-        const len = Math.hypot(dx, dz) || 1;
-        dx /= len; dz /= len;
-        const rx = -dz, rz = dx;
-        const ex = p[0] + rx * side * brOff;
-        const ez = p[2] + rz * side * brOff;
-
-        const blocked=inStation(ex,ez,world.stations||world.liftExits)||openLane(ex,ez,br,2.5);
-        if (blocked) {
-          prevEdge = null;
-          continue;
-        }
-        const inNx = -rx * side, inNz = -rz * side;
-        netPoles.push({ x: ex, y: world.getHeight(ex, ez), z: ez, isHighRisk: false });
-        if (prevEdge) pushNetSpan(prevEdge.x, prevEdge.z, ex, ez, inNx, inNz, true, false);
-        prevEdge = { x: ex, z: ez };
-      }
-    }
-  }
-
-  // 3. V 型分流防护网 + 亮橙防撞软垫筒（J1–J4 & S-D16），以及 D9 黑道入口警示门架
+  // V 型分流防护网、亮橙防撞软垫筒和 D9 黑道入口警示门架
   const padGroup = new THREE.Group();
   const padBodyMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.62 });
   const padStripeMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
@@ -503,7 +286,7 @@ export function buildSafetyNetting(scene, world) {
   for (const j of junctions) {
     if (j.isWarningGate) {
       const gate = createBlackRunWarningGate('⚠ D9 九号道 · 高级陡坡 · 注意控速');
-      gate.position.set(j.x, world.getHeight(j.x, j.z), j.z);
+      anchor(gate,j.x,j.z);
       gate.rotation.y = Math.atan2(j.dx, j.dz);
       padGroup.add(gate);
       continue;
@@ -511,15 +294,14 @@ export function buildSafetyNetting(scene, world) {
 
     if(!j.divider)continue;
     const {x:apexX,z:apexZ}=j.divider;
-    const apexY = world.getHeight(apexX, apexZ);
 
     const pad = new THREE.Mesh(padGeo, padBodyMat);
-    pad.position.set(apexX, apexY + 1.2, apexZ);
+    anchor(pad,apexX,apexZ,1.2);
     pad.castShadow = true;
     const st1 = new THREE.Mesh(stripeGeo, padStripeMat);
-    st1.position.set(apexX, apexY + 1.82, apexZ);
+    anchor(st1,apexX,apexZ,1.82);
     const st2 = new THREE.Mesh(stripeGeo, padStripeMat);
-    st2.position.set(apexX, apexY + 0.72, apexZ);
+    anchor(st2,apexX,apexZ,0.72);
     padGroup.add(pad, st1, st2);
 
     const baseAngle = Math.atan2(j.divider.dx,j.divider.dz);
@@ -533,93 +315,46 @@ export function buildSafetyNetting(scene, world) {
       const outNx = Math.cos(ang) * wingDir;
       const outNz = -Math.sin(ang) * wingDir;
 
-      pushNetSpan(wx1, wz1, midX, midZ, outNx, outNz, true, true);
-      pushNetSpan(midX, midZ, wx2, wz2, outNx, outNz, true, true);
-      netPoles.push({ x: midX, y: world.getHeight(midX, midZ), z: midZ, isHighRisk: true });
-      netPoles.push({ x: wx2, y: world.getHeight(wx2, wz2), z: wz2, isHighRisk: true });
+      const wing=(x1,z1,x2,z2)=>colliders.push({x1,z1,x2,z2,nx:outNx,nz:outNz,pennant:true});
+      wing(wx1,wz1,midX,midZ);
+      wing(midX,midZ,wx2,wz2);
+      netPoles.push({x:midX,z:midZ,isHighRisk:true},{x:wx2,z:wz2,isHighRisk:true});
     }
   }
   scene.add(padGroup);
+  const panels=netPanels(scene,colliders,createBNetTexture());
 
-  // 急弯外侧实例化亮橙防撞软垫筒（1 Draw Call）
-  const dummy = new THREE.Object3D();
-  const cTmp = new THREE.Color();
-  if (impactPads.length > 0) {
-    const bendPadGeo = new THREE.CylinderGeometry(0.46, 0.52, 2.05, 8);
-    bendPadGeo.translate(0, 1.02, 0);
-    const bendPadInst = new THREE.InstancedMesh(bendPadGeo, padBodyMat, impactPads.length);
-    bendPadInst.castShadow = true;
-    bendPadInst.receiveShadow = true;
-    impactPads.forEach((p, idx) => {
-      dummy.position.set(p.x, p.y, p.z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      bendPadInst.setMatrixAt(idx, dummy.matrix);
-    });
-    bendPadInst.instanceMatrix.needsUpdate = true;
-    bendPadInst.frustumCulled = false;
-    scene.add(bendPadInst);
-  }
-
-  // 透光受光 B-Net 网格（1 Draw Call）
-  const netGeo = new THREE.BufferGeometry();
-  netGeo.setAttribute('position', new THREE.Float32BufferAttribute(netPositions, 3));
-  netGeo.setAttribute('normal', new THREE.Float32BufferAttribute(netNormals, 3));
-  netGeo.setAttribute('uv', new THREE.Float32BufferAttribute(netUvs, 2));
-  netGeo.setIndex(netIndices);
-  netGeo.computeBoundingSphere();
-
-  const netMesh = new THREE.Mesh(
-    netGeo,
-    new THREE.MeshStandardMaterial({
-      map: createBNetTexture(),
-      transparent: true,
-      alphaTest: 0.12,
-      roughness: 0.72,
-      metalness: 0.02,
-      emissive: new THREE.Color(0x6b0f18),
-      emissiveIntensity: 0.30,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    })
-  );
-  netMesh.receiveShadow = true;
-  scene.add(netMesh);
-
-  // 急弯 / 黑道警示三角旗（1 Draw Call）
-  if (flagPositions.length > 0) {
-    const fGeo = new THREE.BufferGeometry();
-    fGeo.setAttribute('position', new THREE.Float32BufferAttribute(flagPositions, 3));
-    fGeo.setAttribute('color', new THREE.Float32BufferAttribute(flagColors, 3));
-    fGeo.computeVertexNormals();
-    const fMesh = new THREE.Mesh(
-      fGeo,
-      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })
-    );
-    scene.add(fMesh);
-  }
-
-  // Keep collision data for the whole resort. Only upload nearby pole
-  // instances, including off-screen ones which can still cast shadows.
-  const poles=[];
-  function addPoles(positions,stem,cap,range){
-    const matrix=stem.instanceMatrix.array.slice();
-    const colors=[stem,cap].map(mesh=>mesh.instanceColor.array.slice());
-    const meshes=[stem,cap];
+  const dummy=new THREE.Object3D(),cTmp=new THREE.Color();
+  const groups=[];
+  function addInstances(positions,meshes,range,offset=0){
+    const matrix=meshes[0].instanceMatrix.array.slice();
+    const colors=meshes.map(mesh=>mesh.instanceColor?.array.slice());
     for(const mesh of meshes){
+      mesh.frustumCulled=false;
+      mesh.castShadow=true;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor?.setUsage(THREE.DynamicDrawUsage);
     }
-    poles.push(eye=>{
+    groups.push({positions,meshes,range,matrix,colors,offset});
+    scene.add(...meshes);
+  }
+  const lastEye=new THREE.Vector3(Infinity,Infinity,Infinity);
+  let lastSegs=128;
+  function selectPoles(eye,segs=lastSegs){
+    if(lastSegs===segs&&eye.distanceToSquared(lastEye)<24*24)return;
+    lastSegs=segs;
+    const scale=segs>=128 ? 1 : segs>=64 ? .78 : segs>=48 ? .68 : .60;
+    panels.select(eye,scale);
+    for(const {positions,meshes,range,matrix,colors} of groups){
       let count=0;
+      const limit=(range*scale)**2;
       for(let i=0;i<positions.length;i++){
         const p=positions[i];
-        if((p.x-eye.x)**2+(p.z-eye.z)**2+(p.y-eye.y)**2>range*range)continue;
-        for(let k=0;k<2;k++){
+        if((p.x-eye.x)**2+(p.z-eye.z)**2+(matrix[i*16+13]-eye.y)**2>limit)continue;
+        for(let k=0;k<meshes.length;k++){
           const mesh=meshes[k];
           mesh.instanceMatrix.array.set(matrix.subarray(i*16,i*16+16),count*16);
-          mesh.instanceColor.array.set(colors[k].subarray(i*3,i*3+3),count*3);
+          if(colors[k])mesh.instanceColor.array.set(colors[k].subarray(i*3,i*3+3),count*3);
         }
         count++;
       }
@@ -627,19 +362,53 @@ export function buildSafetyNetting(scene, world) {
         mesh.count=count;
         mesh.visible=count>0;
         for(const attr of [mesh.instanceMatrix,mesh.instanceColor]){
+          if(!attr)continue;
           attr.clearUpdateRanges();
           if(count)attr.addUpdateRange(0,count*attr.itemSize);
           attr.needsUpdate=true;
         }
       }
-    });
-    scene.add(stem,cap);
-  }
-  const lastEye=new THREE.Vector3(Infinity,Infinity,Infinity);
-  function selectPoles(eye){
-    if(eye.distanceToSquared(lastEye)<24*24)return;
-    for(const update of poles)update(eye);
+    }
     lastEye.copy(eye);
+  }
+
+  function refit(segs=lastSegs){
+    const height=world.snowHeight||world.getHeight;
+    const selected=Number.isFinite(lastEye.x);
+    panels.refit(height);
+    for(const {object,offset} of anchors){
+      object.position.y=height(object.position.x,object.position.z)+offset;
+    }
+    for(const {positions,meshes,matrix,offset} of groups){
+      for(let i=0;i<positions.length;i++){
+        const p=positions[i];
+        matrix[i*16+13]=height(p.x,p.z)+offset;
+      }
+      if(!selected)for(const mesh of meshes){
+        mesh.instanceMatrix.array.set(matrix);
+        mesh.instanceMatrix.needsUpdate=true;
+      }
+    }
+    // Re-pack from the newly fitted matrices even for a stationary camera.
+    if(selected){
+      const eye=lastEye.clone();
+      lastEye.setScalar(Infinity);
+      selectPoles(eye,segs);
+    }
+  }
+
+  if (impactPads.length > 0) {
+    const pad=new THREE.CylinderGeometry(.46,.52,2.05,8);
+    pad.translate(0,1.02,0);
+    const pads=new THREE.InstancedMesh(pad,padBodyMat,impactPads.length);
+    pads.name='net-pads';
+    pads.receiveShadow=true;
+    impactPads.forEach((p,i)=>{
+      dummy.position.set(p.x,0,p.z);
+      dummy.updateMatrix();
+      pads.setMatrixAt(i,dummy.matrix);
+    });
+    addInstances(impactPads,[pads],460);
   }
 
   // 真实雪场深灰/红黑相间柔性玻纤立杆 + 亮色安全顶帽（2 Draw Calls，开启实时投影）
@@ -653,7 +422,7 @@ export function buildSafetyNetting(scene, world) {
     const capInst = new THREE.InstancedMesh(capGeo, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42 }), netPoles.length);
 
     netPoles.forEach((p, idx) => {
-      dummy.position.set(p.x, p.y - 0.05, p.z);
+      dummy.position.set(p.x, 0, p.z);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, p.isHighRisk ? 1.08 : 1.0, 1);
       dummy.updateMatrix();
@@ -666,15 +435,9 @@ export function buildSafetyNetting(scene, world) {
       cTmp.setHex(p.isHighRisk ? 0xfacc15 : 0xffffff);
       capInst.setColorAt(idx, cTmp);
     });
-    poleInst.instanceMatrix.needsUpdate = true;
-    capInst.instanceMatrix.needsUpdate = true;
-    if (poleInst.instanceColor) poleInst.instanceColor.needsUpdate = true;
-    if (capInst.instanceColor) capInst.instanceColor.needsUpdate = true;
-    poleInst.castShadow = true;
-    capInst.castShadow = true;
-    poleInst.frustumCulled = false;
-    capInst.frustumCulled = false;
-    addPoles(netPoles,poleInst,capInst,460);
+    poleInst.name='net-posts';
+    capInst.name='net-caps';
+    addInstances(netPoles,[poleInst,capInst],360,-.05);
   }
 
   // 缓道/宽直道通透难度色雪道标杆 + 顶圆牌（2 Draw Calls，开启实时投影）
@@ -690,7 +453,7 @@ export function buildSafetyNetting(scene, world) {
     const diffHex = { easy: 0x16a34a, intermediate: 0x2563eb, advanced: 0x1e293b, park: 0x9333ea };
 
     markerPoles.forEach((p, idx) => {
-      dummy.position.set(p.x, p.y - 0.04, p.z);
+      dummy.position.set(p.x, 0, p.z);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -702,16 +465,11 @@ export function buildSafetyNetting(scene, world) {
       cTmp.setHex(diffHex[p.difficulty] || 0x2563eb);
       mDiscInst.setColorAt(idx, cTmp);
     });
-    mStemInst.instanceMatrix.needsUpdate = true;
-    mDiscInst.instanceMatrix.needsUpdate = true;
-    if (mStemInst.instanceColor) mStemInst.instanceColor.needsUpdate = true;
-    if (mDiscInst.instanceColor) mDiscInst.instanceColor.needsUpdate = true;
-    mStemInst.castShadow = true;
-    mDiscInst.castShadow = true;
-    mStemInst.frustumCulled = false;
-    mDiscInst.frustumCulled = false;
-    addPoles(markerPoles,mStemInst,mDiscInst,680);
+    mStemInst.name='piste-markers';
+    mDiscInst.name='marker-discs';
+    addInstances(markerPoles,[mStemInst,mDiscInst],520,-.04);
   }
+  refit();
 
   // 32m 空间网格哈希碰撞（仅对真实 B-Net 网段生效，标杆段保留柔和道外粉雪阻力）
   const CELL = 32;
@@ -751,7 +509,7 @@ export function buildSafetyNetting(scene, world) {
   }
 
   return {
-    selectPoles,
+    selectPoles,refit,
     netSegmentCount: colliders.length,
     netSegments: colliders,
     poleCount: netPoles.length,

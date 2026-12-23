@@ -152,9 +152,13 @@ export function surveyBanks(world,segs){
 export function refineBankMesh(geo,banks,cx,cz){
   if(!banks)return;
   const cells=banks.indices;
-  const seg=128,m=seg+1,grid=seg*seg;
+  // The same stitched topology serves coarse piste shoulders. Preserve
+  // the outer mountain skirts, which only exist at those lower tiers.
+  const seg=banks.segs||128,sub=banks.sub||4,small=sub+1,per=small*small;
+  const m=seg+1,grid=seg*seg,n=8*seg;
+  const skirt=geo.index?.array.subarray(grid*6);
   const fine=new Uint32Array(grid),stitch=new Uint8Array(grid);
-  let extra=0,faces=2*grid;
+  let extra=0,faces=2*grid+(skirt?.length||0)/3;
   const count=geo.attributes.position.count;
   for(let z=0;z<seg;z++)for(let x=0;x<seg;x++){
     const i=cx*seg+x,j=cz*seg+z,id=j*n+i,k=z*seg+x;
@@ -169,7 +173,7 @@ export function refineBankMesh(geo,banks,cx,cz){
       for(const bits of [flags&3,flags>>2]){
         if(!bits)continue;
         const split=bits===3?2:1;
-        extra+=1+split*3;faces+=2+split*3;
+        extra+=1+split*(sub-1);faces+=2+split*(sub-1);
       }
     }
   }
@@ -224,14 +228,15 @@ export function refineBankMesh(geo,banks,cx,cz){
         }
       }
       pos[3*k+1]=banks.heights[source];
-      const strength=banks.cover[source];
-      for(let l=0;l<3;l++)norm[3*k+l]+=(banks.normal[3*source+l]/32767-norm[3*k+l])*strength;
+      const strength=banks.cover?.[source];
+      if(strength)for(let l=0;l<3;l++)norm[3*k+l]+=(banks.normal[3*source+l]/32767-norm[3*k+l])*strength;
       if(i!==sub && j!==sub){
         const p=first+j*small+i;
         tri(p,p+small,p+1);tri(p+1,p+small,p+small+1);
       }
     }
   }
+  if(skirt?.length){indices.set(skirt,o);o+=skirt.length;}
   if(k!==count+extra || o!==indices.length)throw new Error('Bad bank topology');
   for(const {name,size,dst} of attrs)geo.setAttribute(name,new T.BufferAttribute(dst,size));
   geo.setIndex(new T.BufferAttribute(indices,1));

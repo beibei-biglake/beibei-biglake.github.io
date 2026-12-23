@@ -17,7 +17,7 @@ const clamp=T.MathUtils.clamp;
 
 // Use the measured line vertices and insert intermediate supports where
 // the spacing or a convex ridge would put the sagging cable too near snow.
-function supports(points,height){
+export function liftSupports(points,height){
   const out=[];
   const tower=(x,z)=>new T.Vector3(x,height(x,z),z);
   const append=(a,b,level)=>{
@@ -145,7 +145,7 @@ function fitClearance(towers,upper,lower,park){
 }
 
 export function buildLiftPath(line,height,upper=height,lower=height,park=null,docks=[]){
-  const towers=supports(line.points,height);
+  const towers=liftSupports(line.points,height);
   if(towers.length<2)return null;
   fitClearance(towers,upper,lower,park);
   const first=towers[0],last=towers.at(-1);

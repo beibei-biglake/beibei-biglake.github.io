@@ -50,7 +50,8 @@ export function terrainHeight(world,x,z,step,half=world.manifest.worldSizeM/2){
   const original=u + w <= 1
     ? sample(x0, z0) * (1-u-w) + bY*u + cY*w
     : sample(x0+step, z0+step) * (u+w-1) + bY*(1-w) + cY*(1-u);
-  const y=step===8 && world.banks ? world.banks.altitude(x,z,original) : original;
+  const detail=step===8?world.banks:world.shoulders?.step===step?world.shoulders:null;
+  const y=detail?detail.altitude(x,z,original):original;
   return platformHeight(world,x,z,y);
 }
 
