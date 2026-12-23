@@ -1,0 +1,96 @@
+/* Sign faces stay sharp at native screen resolution. Only the guide paint
+   is rendered by WebGL, against the same depth buffer as the snow. */
+.ar-trail-layer {
+  position:fixed; inset:0; z-index:18; pointer-events:none; overflow:hidden;
+  font-variant-numeric:tabular-nums;
+}
+.ar-trail-layer>svg { position:absolute; inset:0; width:100%; height:100%; overflow:hidden; }
+.ar-trace,.ar-ray { fill:none; stroke-linecap:round; }
+.ar-trace { stroke:#03233c80; stroke-width:3.8; }
+.ar-ray { stroke:var(--way); stroke-width:2; }
+.ar-aim circle { fill:#06192ede; stroke:var(--way); stroke-width:2; }
+.ar-aim path { fill:#fff; }
+.ar-sign {
+  --face:#081c2ef5;
+  box-sizing:border-box; position:absolute; left:0; top:0;
+  display:flex; align-items:stretch; padding:0; width:var(--sign-w); height:var(--sign-h);
+  border-radius:13px; border:1px solid #ffffff5c; background:var(--face);
+  box-shadow:0 3px 9px #04173155,0 10px 24px #05172d23;
+  cursor:pointer; color:white; text-align:left; font:inherit; white-space:nowrap;
+  touch-action:manipulation; pointer-events:auto; user-select:none;
+  will-change:transform; overflow:hidden; line-height:1.1;
+  transition:box-shadow .09s,border-color .09s;
+}
+.ar-direction {
+  display:flex; flex:none; flex-direction:column; align-items:center; justify-content:center;
+  gap:3px; width:27%; background:color-mix(in srgb,var(--way) 17%,var(--face));
+  color:var(--way); border-right:1px solid #ffffff17;
+}
+.ar-direction svg {
+  width:25px; height:25px; stroke:currentColor; fill:none;
+  stroke-width:3; stroke-linecap:round; stroke-linejoin:round;
+}
+.ar-sign:not([data-dir=straight]) .ar-direction svg { transform:rotate(var(--bearing)); }
+.ar-metre { color:white; font-size:14px; font-weight:800; letter-spacing:-.18px; }
+.ar-copy { flex:auto; padding:0 10px; display:flex; flex-direction:column; justify-content:center; gap:7px; min-width:0; }
+.ar-primary,.ar-desc { display:flex; align-items:center; }
+.ar-primary { gap:6px; font-size:16px; line-height:1.1; font-weight:750; }
+.ar-primary strong { font:italic 850 19px/1 Arial,sans-serif; letter-spacing:-.35px; }
+.ar-primary strong:empty,.ar-label:empty { display:none; }
+.ar-label { overflow:hidden; text-overflow:ellipsis; }
+.ar-desc { font-size:12px; color:#d0e5ef; gap:6px; }
+.ar-desc i { width:8px; height:8px; display:block; background:var(--way); border-radius:1.5px; }
+.ar-sign[data-level=easy] i { border-radius:50%; }
+.ar-sign[data-level=advanced] i { transform:rotate(45deg); }
+.ar-grade { font-weight:650; color:var(--way); }
+.ar-km { border-left:1px solid #bad6ec59; padding-left:6px; }
+.ar-key {
+  position:absolute; right:9px; bottom:8px; padding:0; width:19px; height:18px;
+  border-radius:5px; color:#eaf8ff; border:1px solid #bee8ff55;
+  font:650 12px/16px Arial,sans-serif; text-align:center; background:#d6f1ff13;
+}
+.ar-sign[data-phase=far] { --face:#081d30e1; }
+.ar-sign[data-phase=turn] .ar-direction,.ar-sign[data-focus=aimed] .ar-direction,
+.ar-sign[data-focus=pinned] .ar-direction {
+  color:#051d30; background:var(--way);
+}
+.ar-sign:is([data-phase=turn],[data-focus=aimed],[data-focus=pinned]) .ar-metre { color:inherit; }
+.ar-sign:is([data-focus=aimed],[data-focus=pinned]) {
+  border-color:var(--way); box-shadow:0 0 0 1px var(--way),0 5px 15px #031b36a8;
+}
+.ar-sign[data-focus=pinned] .ar-key { color:#051d30; background:var(--way); }
+.ar-sign[data-focus=pinned] .ar-km { font-weight:700; color:#fff; }
+.ar-sign:focus-visible { outline:3px solid #fff; outline-offset:3px; }
+@media (hover:hover) {
+  .ar-sign:hover { opacity:1!important; border-color:#fff; box-shadow:0 0 0 1px #fff,0 4px 15px #031b369e; }
+}
+@media (max-width:1059px) {
+  .ar-primary { font-size:15px; }
+  .ar-primary strong { font-size:18px; }
+  .ar-copy { padding:0 9px; gap:6px; }
+  .ar-key { right:7px; bottom:7px; width:17px; height:17px; line-height:15px; }
+}
+@media (max-width:680px),(max-height:510px) {
+  .ar-sign { border-radius:11px; }
+  .ar-direction { width:28%; gap:2px; }
+  .ar-direction svg { width:21px; height:21px; }
+  .ar-metre,.ar-desc { font-size:11px; }
+  .ar-copy { padding:0 7px; gap:5px; }
+  .ar-primary { font-size:14px; gap:4px; }
+  .ar-primary strong { font-size:16px; }
+  .ar-desc { gap:4px; }
+  .ar-desc i { width:7px; height:7px; }
+  .ar-km { padding-left:4px; }
+  .ar-key { right:5px; bottom:5px; font-size:10px; width:14px; height:15px; line-height:13px; }
+  .ar-trace { stroke-width:3; }
+  .ar-ray { stroke-width:1.6; }
+}
+@media (pointer:coarse),(max-width:374px) {
+  .ar-key { display:none; }
+}
+@media (max-width:355px) {
+  .ar-copy { padding:0 5px; }
+  .ar-primary { font-size:12px; gap:3px; }
+  .ar-direction { width:30%; }
+  .ar-primary strong { font-size:14px; }
+}

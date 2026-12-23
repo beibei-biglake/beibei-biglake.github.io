@@ -28,7 +28,7 @@ const minimumGap=(x,z)=>{
   return gap;
 };
 let samples=0,nearest=Infinity,traces=0,straight=0;
-function take(b,mode,pinned=false){
+function take(b,mode,pinned=false,frequency=.074,amplitude=8,phase=0){
   const tr=b.hostTrail,goal=b.targetTrail;
   p.resetToTrail(tr.id);
   if(pinned)p.tracker.pin=b;
@@ -38,14 +38,14 @@ function take(b,mode,pinned=false){
   const path=[];
   for(let s=-start;s<finish;s+=.25){
     const point=mode==='turn'?turnSample(world,b,s):samplePiste(world,tr,b.hostDistM+s);
-    const lateral=mode==='carve'?Math.sin(s*.074)*8:0;
+    const lateral=mode==='carve'?Math.sin(s*frequency+phase)*amplitude:0;
     const x=point.x-point.tz*lateral,z=point.z+point.tx*lateral;
     const yaw=Math.atan2(x-p.pos.x,z-p.pos.z);
     p.pos.set(x,world.getHeight(x,z),z);
     p.heading=yaw;
     p.vel.set(15*Math.sin(yaw),0,15*Math.cos(yaw));
     p.speed=15;
-    p.tracker.step(p,1/60);
+    p.tracker.step(p,1/60,mode==='carve'?-Math.sign(lateral):0);
     if(p.tracker.switched)path.push(p.tracker.switched.id);
   }
   assert.deepEqual(path,mode==='turn'?[goal.id]:[],b.key+' '+mode+(pinned?' pinned':''));
@@ -69,6 +69,11 @@ for(const b of options){
     take(b,'straight');
     take(b,'straight',true);
     take(b,'carve');
+    if(process.argv.includes('--extended')){
+      for(const [rate,amp] of [[.074,8],[.051,5],[.108,7],[.045,8]]){
+        for(let i=0;i<12;i++)take(b,'carve',false,rate,amp,i*Math.PI/6);
+      }
+    }
   }
 }
 console.log(world.topologyStats,{turns:turns.size,traces,straight,samples,nearest});

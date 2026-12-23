@@ -560,7 +560,7 @@ export class SkiPhysics {
     }
 
     // Follow the skier at 60 Hz; keep the original scoring interval.
-    this.tracker.step(this,dt);
+    this.tracker.step(this,dt,-steer);
     this.trailCheckAcc += dt;
     if (this.trailCheckAcc >= 0.14) {
       this.trailCheckAcc = 0;
@@ -578,7 +578,7 @@ export class SkiPhysics {
       const upcoming=this.world.arJunctionsByTrail.get(course.trail.id);
       for(const j of upcoming||[]){
         const left=j.distM-course.along;
-        if(left< -5)continue;
+        if(j.distM<=this.tracker.skipThrough||left< -5)continue;
         if(left<=25&&j.code&&!this.visitedJunctions.has(j.id)){
           this.visitedJunctions.add(j.id);
           const tag=j.code+' '+j.name.split('（')[0];

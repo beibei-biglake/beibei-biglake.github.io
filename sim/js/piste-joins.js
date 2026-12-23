@@ -48,17 +48,23 @@ function makeBranch(world,host,target,hit){
   const fork=world.pisteIndex.project(a,side.x,side.z);
   const next=world.pisteIndex.project(a,end.x,end.z);
   if(!handoff&&(next.d2<15**2||fork.d2<5**2))return;
-  const lateral=(end.z-mouth.z)*mouth.tx-(end.x-mouth.x)*mouth.tz;
-  const signed=handoff?lateral:(Math.abs(fork.offset)>3?fork.offset:next.offset);
-  const dir=handoff&&Math.abs(lateral)<18?'straight':signed<0?'left':'right';
+  // Judge the turn against the incoming tangent. On D16 the host itself
+  // bends sharply right. Both exits lie left of that curve, but D17 is a
+  // gentle right turn from the skier's approach and D18 is a left turn.
+  const aim=sample(b,s+30);
+  const dx=mouth.x-start.x,dz=mouth.z-start.z;
+  const rx=aim.x-mouth.x,rz=aim.z-mouth.z;
+  const bearing=Math.atan2(dx*rz-dz*rx,dx*rx+dz*rz);
+  const signed=(dx*rz-dz*rx)/(Math.hypot(dx,dz)||1);
+  const dir=Math.abs(bearing)<.135?'straight':bearing<0?'left':'right';
   const info=formatTrailInfo(b);
   const lenM=Math.round(target.length-s);
-  const destText=(b.targetBase||'').replace(/^Base-\d+\s*·\s*/,'').split(/[（(/]/)[0].trim();
+  const destText=(b.targetBase||'').replace(/^Base-\d+\s*·\s*/,'').split(/[（(]| \/ /)[0].trim();
   const slopePct=Math.round(Math.max(0,height(entry)-height(sample(b,target.length)))/lenM*100);
   return {
     key:a.id+'@'+Math.round(d)+'>'+b.id,hostTrail:a,hostDistM:d,
     targetTrailId:b.id,targetTrail:b,targetEntryDistM:s,entryAnchor:[lead.x,height(lead),lead.z],
-    dir,handoff,offset:signed,gap,info,display:info.display,levelKey:info.diffKey,
+    dir,bearing,handoff,offset:signed,gap,info,display:info.display,levelKey:info.diffKey,
     slopePct,lenM,destText,isFeaturedTarget:!!b.isFeatured,
     detailText:info.diffText+' · '+(lenM/1000).toFixed(1)+' km · '+destText,
   };

@@ -1,3 +1,4 @@
+import {ArGuides} from './ar-guides.js';
 import {FramePacing,pixelRatio} from './frame-pacing.js';
 import {Tour} from './tour.js';
 import {parkChallenger} from './park-race.js';
@@ -398,6 +399,7 @@ async function init() {
   const zones = new SpecialZonesSystem(scene, world);
   const phys = new SkiPhysics(world);
   phys.specialZones = zones;
+  const guides=new ArGuides(world,phys,ui.arTrailLayer,scene);
 
   const riderVis = new RiderVisuals(scene, modelSlots, sceneAnim.mountainLight.uniforms, atmosphere.sky.uniforms);
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
@@ -409,6 +411,7 @@ async function init() {
   const ribbon = new TrailRibbon(skierFX, riderVis.contact, world,720,imprints);
   const snowfall=createSnowfall(scene,sceneAnim.mountainLight.uniforms,atmosphere.sky.uniforms);
   function renderScene(dt=0){
+    if(state!=='playing'&&state!=='inspect'&&guides.group.visible)guides.hide(false);
     const snow=atmosphere.updateWeather(dt,camera);
     snowfall.update(dt,camera,QUALITY_TIERS[qualityIdx].terrainSegs,snow,!!ride.car&&ride.mode===1);
     sceneAnim.snow.pools.follow(camera.position);
@@ -604,6 +607,7 @@ async function init() {
     const scale=rider?1:Math.max(4.85,point.distanceTo(camera.position));
     const meta={code,title,detail,height:Math.round(rider?runner.pos.y:point.y)};
     state='photo';
+    guides.hide(false);
     jumpQueued=false;
     for(const key in input)input[key]=false;
     touchState.leftCount=touchState.rightCount=0;
@@ -647,7 +651,7 @@ async function init() {
   function setArMarkersEnabled(flag) {
     arMarkersEnabled = Boolean(flag);
     if (ui.btnWingPin) ui.btnWingPin.textContent = arMarkersEnabled ? '引导 · 开' : '引导 · 关';
-    if (!arMarkersEnabled && ui.arTrailLayer) ui.arTrailLayer.hidden = true;
+    if(!arMarkersEnabled)guides.hide();
   }
   setArMarkersEnabled(true);
 
@@ -710,6 +714,7 @@ async function init() {
   }
 
   function missionHint(m){
+    if(m.id==='mission-beimei')return 'D14 青云大道 → 避开左侧 D25 往 M 索的岔路 → J4 左切 D16 往北美时光';
     return m.id==='mission-rime'?'D 索上站 → H6 岗梁道 → 接入 E14 星光大道回奥体':m.routeCue;
   }
   let mapMode='lifts';
@@ -1312,6 +1317,10 @@ async function init() {
       if(!e.repeat)meter.hidden=!meter.hidden;
       return;
     }
+    if(!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.shiftKey&&/^(Digit|Numpad)[12]$/.test(e.code)){
+      if(!e.repeat&&guides.select(Number(e.code.at(-1))-1))e.preventDefault();
+      return;
+    }
     if (e.code === 'KeyH') { e.preventDefault(); setMinimalHud(!minimalHud); return; }
     if (e.code === 'KeyV') { e.preventDefault(); cycleCamPreset(); return; }
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
@@ -1528,10 +1537,10 @@ async function init() {
       npcCount: npcSkiers.agents.length,
       liftExitCount: (world.liftExits || []).length,
       arMarkersEnabled,
-      arMarkersCount: lastArMarkers.length,
-      arMarkers: lastArMarkers,
-      arDebug: lastArDebug,
-      blindCrestHint,
+      arMarkersCount: guides.markers.length,
+      arMarkers: guides.markers.map(item=>({...item})),
+      arDebug: {...guides.debug},
+      blindCrestHint: guides.markers.find(m=>m.crest)||null,
       rig: riderVis.getRigInfo(),
       shadowsEnabled: Boolean(renderer.shadowMap.enabled && sunLight.castShadow),
       loadedModels: modelSlots.loadedNames,
@@ -1829,6 +1838,7 @@ async function init() {
   const slopeNormalTmp = new THREE.Vector3();
   let smoothedSlopeDeg = 12;
   let lastHeroTrailKey = '';
+  let hudTrail=null,hudPin=null;
   let heroSwitchTimer = null;
 
   function parseTrailCodeAndName(tr, inPowder) {
@@ -1845,343 +1855,52 @@ async function init() {
     }, 1050);
   }
 
-  // V0.8 3D 世界空间 AR 悬浮雪道标系统（直接投影并钉在前方可拐入/可见雪道正上方）
-  const AR_POOL_SIZE = 4;
-  const arSlots = [];
-  if (ui.arTrailLayer) {
-    ui.arTrailLayer.innerHTML = '';
-    for (let i = 0; i < AR_POOL_SIZE; i++) {
-      const el = document.createElement('div');
-      el.className = 'ar-pin ar-pin--intermediate';
-      el.hidden = true;
-      el.innerHTML = `
-        <div class="ar-card">
-          <div class="ar-card__top">
-            <i class="tw-dot tw-dot--intermediate"></i>
-            <span class="ar-code"></span>
-            <strong class="ar-name"></strong>
-            <span class="ar-dist"></span>
-          </div>
-          <div class="ar-card__detail"></div>
-        </div>
-        <div class="ar-stem"></div>
-        <div class="ar-anchor"></div>
-      `;
-      ui.arTrailLayer.appendChild(el);
-      arSlots.push({
-        el,
-        dot: el.querySelector('.tw-dot'),
-        code: el.querySelector('.ar-code'),
-        name: el.querySelector('.ar-name'),
-        dist: el.querySelector('.ar-dist'),
-        detail: el.querySelector('.ar-card__detail'),
-      });
-    }
-  }
-
-  let lastArMarkers = [];
-  let lastArDebug = { totalBranches: 0, rejectedDist: 0, rejectedCone: 0, rejectedOccluded: 0, rejectedScreen: 0, rejectedOverlap: 0 };
-  let blindCrestHint = null; // 规则 5：前方 40–150m 真实分岔被翻坎遮挡时，顶部中央胶囊给出简短预告
-  const arSmoothAlpha = new Map(); // 规则 4：0.25s 防闪烁阻尼平滑状态表
-  const _arCamFwd = new THREE.Vector3();
-  const _arProj = new THREE.Vector3();
-  const _arToPt = new THREE.Vector3();
-
-  /**
-   * 规则 2：高位路牌视线遮挡检测（瞄向真实支道入口地表上方 +8.5m，18 点地形高度场射线采样）
-   * - 小波浪雪包/起伏坡不再误杀前方真实路口
-   * - 真正被山体、山脊或急翻坎挡住的背面/对岸雪道依然 100% 拦截，零穿山透视
-   */
-  function hasTerrainLineOfSight(camPos, tx, ty, tz) {
-    const SAMPLES = 18;
-    const targetY = ty + 8.5;
-    for (let s = 0; s < SAMPLES; s++) {
-      const t = 0.06 + (s / (SAMPLES - 1)) * 0.88; // t = 0.06 .. 0.94
-      const rx = camPos.x + (tx - camPos.x) * t;
-      const ry = camPos.y + (targetY - camPos.y) * t;
-      const rz = camPos.z + (tz - camPos.z) * t;
-      if (ry < world.getHeight(rx, rz) + 0.55) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  function updateArTrailMarkers(dt = 0.016, snapAlpha = false) {
-    if (!ui.arTrailLayer) return;
-    const dbg = { totalBranches: 0, rejectedDist: 0, rejectedCone: 0, rejectedOccluded: 0, rejectedScreen: 0, rejectedOverlap: 0 };
-    blindCrestHint = null;
-
-    if (!arMarkersEnabled || (state !== 'playing' && state !== 'inspect') || ui.hud.hidden) {
-      ui.arTrailLayer.hidden = true;
-      lastArMarkers = [];
-      lastArDebug = dbg;
-      arSmoothAlpha.clear();
+  function updateArTrailMarkers(dt=.016,snap=false){
+    if(!arMarkersEnabled||ui.hud.hidden||state!=='playing'&&state!=='inspect'){
+      guides.hide(!arMarkersEnabled);
       return;
     }
-    ui.arTrailLayer.hidden = false;
-
-    const w = window.innerWidth, h = window.innerHeight;
-    camera.getWorldDirection(_arCamFwd);
-    camera.updateMatrixWorld();
-
-    // 规则 6：严格只跟当前脚下所在雪道 curTrail（彻底清除旧道 activeTrailId 残留，杜绝串标）
-    const curTrail = phys.currentTrail;
-    const trailNodes = curTrail ? world.arJunctionsByTrail?.get(curTrail.id) || [] : [];
-
-    // 规则 3：计算当前脚下雪道的下行切线（与滑手 S 弯板头朝向 phys.heading 彻底解耦）
-    let trailFwdX = _arCamFwd.x;
-    let trailFwdZ = _arCamFwd.z;
-    const camHorizLen = Math.hypot(trailFwdX, trailFwdZ) || 1;
-    trailFwdX /= camHorizLen;
-    trailFwdZ /= camHorizLen;
-
-    if (curTrail?.points?.length >= 3) {
-      let bestI = 0;
-      let bestD = Infinity;
-      const pts = curTrail.points;
-      for (let i = 0; i < pts.length; i += 2) {
-        const d = Math.hypot(pts[i][0] - phys.pos.x, pts[i][2] - phys.pos.z);
-        if (d < bestD) { bestD = d; bestI = i; }
-      }
-      const i1 = Math.min(pts.length - 1, bestI + 3);
-      const tdx = pts[i1][0] - pts[bestI][0];
-      const tdz = pts[i1][2] - pts[bestI][2];
-      const tLen = Math.hypot(tdx, tdz);
-      if (tLen > 0.5) {
-        trailFwdX = tdx / tLen;
-        trailFwdZ = tdz / tLen;
-      }
-    }
-
-    const candidates = [];
-    const seenKeys = new Set();
-    let bestBlindCrest = null;
-
-    for (const node of trailNodes) {
-      const ndx = node.x - phys.pos.x;
-      const ndz = node.z - phys.pos.z;
-      const distToNode = Math.hypot(ndx, ndz);
-      if (distToNode < 16 || distToNode > 305) continue;
-      // 必须位于雪道下行前方
-      if (ndx * trailFwdX + ndz * trailFwdZ <= -8) continue;
-
-      for (const br of node.branches || []) {
-        // 规则 1：锚点必须 100% 取自真实支道中心线内侧 15–22m 的已核验坐标（彻底删除任何假偏移兜底）
-        if (!br.entryAnchor) continue;
-        if (curTrail && br.targetTrailId === curTrail.id) continue;
-        dbg.totalBranches++;
-
-        const [ax, ay, az] = br.entryAnchor;
-        const dx = ax - phys.pos.x;
-        const dz = az - phys.pos.z;
-        const dist = Math.hypot(dx, dz);
-
-        // 规则 4：严格距离窗口 30m ~ 280m
-        if (dist < 30 || dist > 280) {
-          dbg.rejectedDist++;
-          continue;
-        }
-
-        // 规则 3：视野锥与 S 弯解耦——按相机前向与雪道下行方向 ±62°（cos 62° ≈ 0.469）过滤，压刃画弧绝不闪灭
-        const slopeDot = (dx * trailFwdX + dz * trailFwdZ) / Math.max(0.001, dist);
-        _arToPt.set(ax - camera.position.x, (ay + 3.2) - camera.position.y, az - camera.position.z).normalize();
-        const camDot = _arToPt.dot(_arCamFwd);
-        if (slopeDot < 0.35 || camDot < 0.47) {
-          dbg.rejectedCone++;
-          continue;
-        }
-
-        // 规则 2：高位路牌（ay + 8.5m）18 点地形高度场视线遮挡检测
-        if (!hasTerrainLineOfSight(camera.position, ax, ay, az)) {
-          dbg.rejectedOccluded++;
-          // 规则 5：若前方 40–150m 确有真实分岔但被急翻坎遮挡，触发顶部主胶囊盲坡兜底预告
-          if (dist >= 40 && dist <= 150 && (!bestBlindCrest || dist < bestBlindCrest.distM)) {
-            bestBlindCrest = {
-              distM: Math.round(dist),
-              dir: br.dir,
-              display: br.display,
-              levelKey: br.levelKey,
-            };
-          }
-          continue;
-        }
-
-        const key = `${curTrail.id}::${br.targetTrailId}`;
-        if (seenKeys.has(key)) continue;
-        seenKeys.add(key);
-
-        candidates.push({
-          key,
-          levelKey: br.levelKey,
-          name: br.display,
-          distM: Math.round(dist),
-          detail: br.detailText,
-          anchorGround: br.entryAnchor,
-          priority: (br.isFeaturedTarget ? 40 : 0) + (1000 - dist),
-        });
-      }
-    }
-
-    candidates.sort((a, b) => b.priority - a.priority);
-
-    // 规则 6：放宽合理屏幕安全内框（仅避开顶部主胶囊、左下速度、右下小地图、主角身躯正中）+ 同屏最多 2 标 + 20px 防重叠
-    const placed = [];
-    for (const cand of candidates) {
-      if (placed.length >= 2) break;
-      const [ax, ay, az] = cand.anchorGround;
-      _arProj.set(ax, ay + 0.45, az).project(camera);
-      if (_arProj.z >= 1 || _arProj.z < -1) {
-        dbg.rejectedScreen++;
-        continue;
-      }
-      const sx = (_arProj.x * 0.5 + 0.5) * w;
-      const sy = (-_arProj.y * 0.5 + 0.5) * h;
-
-      // 规则 4：30–280m 三段式缩放（200–280m 紧凑小胶囊预览；50–200m 黄金区完整信息；30–50m 提前淡出）
-      const isFar = cand.distM > 200 || w <= 615 || h <= 460;
-      const stemH = h <= 460 ? 28 : isFar ? 44 : 58;
-      const cardH = isFar ? 32 : 52;
-      const cardHalfW = isFar ? 86 : 114;
-      const cardX = Math.max(cardHalfW + 7, Math.min(w - cardHalfW - 7, sx));
-      const topY = sy - stemH - cardH;
-
-      if (
-        sx < w * 0.04 || sx > w * 0.96 ||
-        sy < h * 0.10 || sy > h * 0.88 ||
-        topY < (w <= 615 ? 115 : h <= 600 ? 70 : 96) ||
-        (sx > w - (w < 745 ? 116 : 175) && sy > h - (w < 745 ? 163 : 213)) ||
-        (sx < 235 && sy > h - (h <= 460 ? 108 : 150)) ||
-        (Math.abs(sx - w * 0.5) < 40 && sy > h * 0.62 && sy < h * 0.84)
-      ) {
-        dbg.rejectedScreen++;
-        continue;
-      }
-
-      let collided = false;
-      for (const prev of placed) {
-        const horizGap = Math.abs(cardX - prev.cardX) - (cardHalfW + prev.cardHalfW);
-        const vertGap = Math.max(topY - (prev.topY + prev.cardH), prev.topY - (topY + cardH));
-        if (horizGap < 20 && vertGap < 20) {
-          collided = true;
-          break;
-        }
-      }
-      if (collided) {
-        dbg.rejectedOverlap++;
-        continue;
-      }
-
-      // 分段目标透明度：280→225m 平滑淡入，50→30m 入弯前平滑淡出
-      let targetAlpha = 1.0;
-      if (cand.distM > 225) targetAlpha = Math.max(0, Math.min(1, (280 - cand.distM) / 55));
-      else if (cand.distM < 50) targetAlpha = Math.max(0, Math.min(1, (cand.distM - 30) / 20));
-      if (targetAlpha <= 0.04) {
-        dbg.rejectedDist++;
-        continue;
-      }
-
-      // 0.25s 防闪烁阻尼平滑
-      const prevAlpha = arSmoothAlpha.get(cand.key) ?? 0;
-      const smoothFactor = snapAlpha ? 1 : Math.min(1, 1 - Math.exp(-Math.max(0.008, dt) / 0.25));
-      const alpha = prevAlpha + (targetAlpha - prevAlpha) * smoothFactor;
-      arSmoothAlpha.set(cand.key, alpha);
-
-      placed.push({ ...cand, sx, sy, cardX, topY, stemH, cardH, cardHalfW, isFar, alpha });
-    }
-
-    // 清理未出现的旧 key 阻尼缓存
-    const activeKeys = new Set(placed.map((p) => p.key));
-    for (const [k, v] of arSmoothAlpha.entries()) {
-      if (!activeKeys.has(k)) {
-        const nextV = snapAlpha ? 0 : v * Math.exp(-Math.max(0.008, dt) / 0.25);
-        if (nextV <= 0.02) arSmoothAlpha.delete(k);
-        else arSmoothAlpha.set(k, nextV);
-      }
-    }
-
-    // 仅当当前无可见 AR 标时启用顶部盲坡翻坎预告，避免信息重复
-    blindCrestHint = placed.length === 0 ? bestBlindCrest : null;
-    lastArDebug = dbg;
-    lastArMarkers = placed.map((p) => ({
-      key: p.key,
-      name: p.name,
-      distM: p.distM,
-      sx: Math.round(p.sx),
-      sy: Math.round(p.sy),
-      opacity: +p.alpha.toFixed(2),
-      isFar: p.isFar,
-    }));
-
-    for (let i = 0; i < arSlots.length; i++) {
-      const slot = arSlots[i];
-      const item = placed[i];
-      if (!item) {
-        if(!slot.el.hidden)slot.el.hidden=true;
-        continue;
-      }
-      if(slot.el.hidden)slot.el.hidden=false;
-      const level='ar-pin ar-pin--'+item.levelKey+(item.isFar?' is-far':' is-near');
-      if(slot.el.className!==level){
-        slot.el.className=level;
-        slot.dot.className='tw-dot tw-dot--'+(item.levelKey==='lift'?'intermediate':item.levelKey);
-        slot.code.hidden=true;
-      }
-      if(slot.name.textContent!==item.name)slot.name.textContent=item.name;
-      const distance=item.distM+'m';
-      if(slot.dist.textContent!==distance)slot.dist.textContent=distance;
-      if(slot.detail.textContent!==item.detail)slot.detail.textContent=item.detail;
-      slot.el.style.setProperty('--card-offset', `${(item.cardX - item.sx).toFixed(1)}px`);
-      slot.el.style.setProperty('--stem-h', `${item.stemH}px`);
-      slot.el.style.transform = `translate3d(${item.sx.toFixed(1)}px, ${item.sy.toFixed(1)}px, 0) translate(-50%, calc(-100% + 4.5px))`;
-      slot.el.style.opacity = String(+item.alpha.toFixed(2));
-    }
+    guides.update(camera,dt,snap,getMergedInput(),qualityIdx);
   }
 
   function updateTriwingHud(slopeDisplay, tr, destText) {
     const info = parseTrailCodeAndName(tr, phys.inPowderZone);
-    const hasOffTrail = Boolean(phys.offTrailHint);
-    const isMissionWrong = hasOffTrail && activeMission && !activeMission.highlightTrailIds.includes(tr?.id);
-
-    // 顶部居中极简通透冰玻主道胶囊（切道扫光动效 + 实时坡度与落点）
-    const heroKey = `${info.diffKey}:${info.code}:${info.name}:${hasOffTrail ? 'off' : 'on'}`;
+    const hasOffTrail=Boolean(phys.offTrailHint);
+    const isMissionWrong=hasOffTrail&&activeMission&&!activeMission.highlightTrailIds.includes(tr?.id);
+    const heroKey=[info.diffKey,info.code,info.name,isMissionWrong?'wrong':'route'].join('|');
     if (heroKey !== lastHeroTrailKey) {
       const isSubsequent = lastHeroTrailKey !== '';
       lastHeroTrailKey = heroKey;
-      ui.hudTrailHero.className = `tw-center tw-center--${info.diffKey}${hasOffTrail ? ' is-alert' : ''}`;
+      ui.hudTrailHero.className = `tw-center tw-center--${info.diffKey}${isMissionWrong ? ' is-alert' : ''}`;
       ui.hudHeroShape.className = `tw-dot tw-dot--${info.diffKey}`;
-      ui.hudHeroCode.hidden = hasOffTrail || !info.code;
-      ui.hudHeroSep.hidden = hasOffTrail || !info.code;
+      const onlyCode=info.name===info.code;
+      ui.hudHeroCode.hidden = !info.code;
+      ui.hudHeroSep.hidden = !info.code||onlyCode;
       ui.hudHeroCode.textContent = info.code;
-      ui.hudHeroName.textContent = hasOffTrail ? `已进入 ${info.display}` : info.name;
+      ui.hudHeroName.textContent = onlyCode?'':info.name;
       if (isSubsequent) triggerHeroTrailSwitch();
     }
 
-    if (tr.isPark && !hasOffTrail) {
+    if (tr.isPark) {
       ui.hudTrailHero.classList.remove('is-blind-cue');
       ui.hudHeroMeta.textContent=zones.cue(phys,riderVis.contact.air, !ui.touchLayer.hidden);
       ui.twProg.hidden=false;
       ui.twProgFill.style.width=(pisteLocation(world,phys).progress*100).toFixed(1)+'%';
       return;
     }
-    if (hasOffTrail) {
-      ui.hudTrailHero.classList.remove('is-blind-cue');
-      const shortBase = (phys.offTrailHint.targetBase || destText).replace(/^Base-\d\s*·\s*/, '');
-      ui.hudHeroMeta.textContent = isMissionWrong
-        ? `${activeMission.offRouteHint}`
-        : `将滑向「${shortBase}」 · 坡度 ${slopeDisplay}° · 按 R 退回上一路口`;
-    } else if (blindCrestHint) {
-      ui.hudTrailHero.classList.add('is-blind-cue');
-      const sideCn = blindCrestHint.dir === 'left' ? '左侧' : '右侧';
-      ui.hudHeroMeta.textContent = `前方 ${blindCrestHint.distM}m 翻坎后${sideCn}分岔 ${blindCrestHint.display} · 坡度 ${slopeDisplay}°`;
-    } else if (phys.upcomingJunction) {
-      ui.hudTrailHero.classList.remove('is-blind-cue');
-      const j = phys.upcomingJunction.junction;
-      ui.hudHeroMeta.textContent = `坡度 ${slopeDisplay}°　·　${j.code} ${j.name.split('（')[0]}　${phys.upcomingJunction.distM} m`;
-    } else {
-      ui.hudTrailHero.classList.remove('is-blind-cue');
-      const shortBase = destText.replace(/^Base-\d\s*·\s*/, '');
-      ui.hudHeroMeta.textContent = `${info.diffText}　·　坡度 ${slopeDisplay}°　·　往 ${shortBase.trim().split('(')[0]}`;
+    const j=phys.upcomingJunction?.junction;
+    const lock=phys.tracker.pin;
+    const shortBase=(destText||'').replace(/^Base-\d+\s*·\s*/,'').split(/[（(]/)[0];
+    if(isMissionWrong){
+      ui.hudHeroMeta.textContent='偏离任务路线　·　按 R 返回岔口';
+    }else if(lock){
+      ui.hudHeroMeta.textContent='引导至 '+lock.display+'　·　再选取消';
+    }else if(hasOffTrail){
+      ui.hudHeroMeta.textContent='往 '+shortBase+'　·　按 R 返回岔口';
+    }else if(j?.code&&!arMarkersEnabled){
+      ui.hudHeroMeta.textContent=j.code+' '+j.name.split('（')[0]+'　'+phys.upcomingJunction.distM+' m';
+    }else{
+      ui.hudHeroMeta.textContent=info.diffText+'　·　坡度 '+slopeDisplay+'°　·　往 '+shortBase;
     }
 
     // 岔口接近进度细条
@@ -2199,6 +1918,8 @@ async function init() {
   let acc = 0, lastTs = performance.now(), hudAcc = 0, elapsedAnim = 0;
 
   function updateHud() {
+    hudTrail=phys.currentTrail;
+    hudPin=phys.tracker.pin;
     const spdKmh = Math.round(phys.speed * 3.6);
     const dropM = Math.round(phys.verticalDrop);
     ui.hudSpeed.textContent = String(spdKmh);
@@ -2371,7 +2092,7 @@ async function init() {
       audio.update(phys, true);
 
       hudAcc += rawDt;
-      if (hudAcc >= 0.08) {
+      if (hudAcc >= 0.08||hudTrail!==phys.currentTrail||hudPin!==phys.tracker.pin) {
         hudAcc = 0;
         updateHud();
         minimap.drawMini(phys, ghost);

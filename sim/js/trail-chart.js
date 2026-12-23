@@ -1,3 +1,4 @@
+import {turnSample} from './piste-joins.js';
 import {formatTrailInfo} from './trail-format.js';
 
 const {min,max,round,abs,hypot}=Math;
@@ -5,6 +6,25 @@ const limit=(n,lo=0,hi=1)=>min(hi,max(lo,n));
 const color={easy:'#61dfae',intermediate:'#58c3ff',advanced:'#f0f5ff',park:'#caa2ff'};
 const font='"Microsoft YaHei", "PingFang SC", sans-serif';
 const gold='#ffd077';
+const selected={easy:'#53efb6',intermediate:'#49cdff',advanced:'#ff7968'};
+
+// A selected path starts at the turn and runs only down the exit. An
+// upstream segment crossing our course must never look like a U-turn.
+function routeFromTurn(world,b){
+  const p=new Path2D();
+  for(let d=-24;d<=26;d+=2){
+    const t=turnSample(world,b,d);
+    if(d===-24)p.moveTo(t.x,t.z);
+    else p.lineTo(t.x,t.z);
+  }
+  const trail=b.targetTrail,cum=world.trailCumMap.get(trail.id);
+  for(let i=1;i<cum.length;i++){
+    if(cum[i]<=b.targetEntryDistM+26)continue;
+    const pt=trail.points[i];
+    p.lineTo(pt[0],pt[2]);
+  }
+  return p;
+}
 
 // A single relief raster shared by the compass, trail chart and result card.
 // Gradients are in metres and contours are spaced at 50 m of elevation.
@@ -122,6 +142,18 @@ export class TrailChart{
       line(ctx,focus.p,width*(full?7.7:6.32),'#101921');
       line(ctx,focus.p,width*(full?4.8:4.1),gold);
     }
+    const pin=(full||mini)&&phys.tracker?.pin;
+    if(pin){
+      if(this.guide!==pin){
+        this.guide=pin;
+        this.selectedPath=routeFromTurn(world,pin);
+      }
+      line(ctx,this.selectedPath,width*7.5,'#081621');
+      line(ctx,this.selectedPath,width*5,selected[pin.levelKey]||gold);
+      ctx.setLineDash([width*3,width*4]);
+      line(ctx,this.selectedPath,width*1.6,'#0c1b32');
+      ctx.setLineDash([]);
+    }
     const history=phys.breadcrumb;
     if(history.length>1){
       const trace=path(history,1);
@@ -184,6 +216,12 @@ export class TrailChart{
       }
       return false;
     }
+    const pin=phys.tracker?.pin;
+    if(pin&&(full||mini)){
+      const m=turnSample(world,pin,mini?48:Math.min(230,pin.lenM*.35));
+      const title=pin.info.code||pin.info.name;
+      label(title,...screen(m.x,m.z),selected[pin.levelKey]||gold,true);
+    }
     if(full){
       for(const b of world.manifest.baseAreas){
         if(small&&active.points.at(-1)&&Math.hypot(b.x-active.points.at(-1)[0],b.z-active.points.at(-1)[2])>519)continue;
@@ -198,7 +236,7 @@ export class TrailChart{
         label(small?peak.name.split(' ')[0]:peak.name.split('/')[0].trim(),x,y-23,gold,true);
       }
       for(const r of this.trails){
-        if((small||!r.tr.isFeatured)&&r.tr!==active)continue;
+        if(r.tr===pin?.targetTrail||(small||!r.tr.isFeatured)&&r.tr!==active)continue;
         const t=r.tr,info=formatTrailInfo(t);
         const ink=t===active?gold:color[t.difficulty]||color.intermediate;
         for(const pct of [.59,.38,.21,.75,.083,.914]){
@@ -217,7 +255,7 @@ export class TrailChart{
       blocked.push([x-4,y-4,x+4,y+4]);
     }
     if(mini){
-      const codes=new Set();
+      const codes=new Set(pin?[pin.info.code||pin.info.name]:[]);
       for(const node of branches)for(const br of node.branches){
         const code=br.display.split('-')[0];
         if(codes.size>=2||codes.has(code)||code.length>4)continue;

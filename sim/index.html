@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="./tour.css" />
   <link rel="stylesheet" href="./studio.css" />
   <link rel="stylesheet" href="./downhill.css" />
+  <link rel="stylesheet" href="./wayfinding.css" />
 </head>
 <body>
   <svg class="symbol-sheet" width="0" height="0" aria-hidden="true"><defs>
@@ -196,10 +197,8 @@
       <div class="mission-cue" id="hud-mission-cue" hidden></div>
     </div>
 
-    <!-- V0.8 3D 空间 AR 悬浮雪道标（直接钉在前方要拐下去的雪道正上方） -->
-    <div class="ar-trail-layer" id="ar-trail-layer" aria-hidden="true"></div>
+    <div class="ar-trail-layer" id="ar-trail-layer" role="group" aria-label="岔路引导，可点击或按数字键锁定" hidden></div>
 
-    <!-- V0.8 顶部居中极简通透冰玻主道胶囊（去掉顶角双翼，分支提示移至 3D 空间 AR 标） -->
     <div class="hud-triwing hud-triwing--solo" id="hud-triwing" aria-live="polite">
       <div class="tw-center tw-center--intermediate" id="hud-trail-hero">
         <div class="hero-shimmer" aria-hidden="true"></div>
@@ -253,7 +252,7 @@
         <button class="tool-btn" id="btn-cam-dist" type="button" title="切换近景/贴刃/标准/远景机位 [V]">机位 · 标准</button>
         <button class="tool-btn" id="btn-board-toggle" type="button" title="切换单/双板 [B]">雪板 · 单板</button>
         <button class="tool-btn" id="btn-rewind" type="button" title="秒回上一岔口 [R]">回岔口</button>
-        <button class="tool-btn" id="btn-wing-pin" type="button" title="开关 3D 空间 AR 雪道悬浮标">引导 · 开</button>
+        <button class="tool-btn" id="btn-wing-pin" type="button" title="显示岔口路标和雪面箭头，点击路标或按 1、2 锁定引导">引导 · 开</button>
         <button class="tool-btn" id="btn-npc-toggle" type="button" title="开关自由滑行 AI 雪友群">雪友 · 开</button>
         <button class="tool-btn" id="btn-atmo-full" type="button" title="切换晴天日场 / 雾凇晨光 / 星光夜场 [T]">日场</button>
         <button type="button" class="tool-btn" data-snowfall title="切换无雪、飘雪、风雪 [F]">降雪 · 无雪</button>

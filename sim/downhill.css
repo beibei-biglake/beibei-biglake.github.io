@@ -106,12 +106,6 @@
 #hud .hud-tools .tool-btn { font-size:13px; border:1px solid #ffffff12; background:#e1f6ff0f; padding-inline:6px; }
 #hud .hud-tools .tool-btn:hover { background:#4471957a; }
 #hud .hud-tools .tool-btn--accent { background:var(--orange); color:#291a10; }
-.ar-pin { width:max-content; }
-.ar-pin .ar-card { transform:translateX(var(--card-offset,0px)); max-width:228px; background:#081d31df; }
-.ar-pin.is-far .ar-card { max-width:172px; background:#081d31cb; }
-.ar-pin .ar-card__top, .ar-pin .ar-card__detail { max-width:100%; }
-.ar-pin .ar-name, .ar-pin .ar-card__detail { overflow:hidden; text-overflow:ellipsis; }
-.ar-pin .tw-dot, .ar-pin .ar-dist { flex-shrink:0; }
 body:not(.hud-minimal) #hud .hud-tools { display:grid; }
 body:not(.hud-minimal) #hud .telemetry-card { display:flex; }
 body:not(.hud-minimal) #hud .hud-compact-bar .tool-btn:not(#btn-hud-more) { display:none; }
@@ -310,7 +304,5 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
   #hud .minipill-sub,#hud .minipill-stance { font-size:15px; text-shadow:0 1px 3px #00172f,0 2px 8px #00172f; }
   #hud .tw-title { font-size:20px; }
   #hud .minipill-speed strong { text-shadow:0 2px 5px #001931ac; }
-  #hud .ar-pin .ar-card { backdrop-filter:none; background:#071d32ed; }
-  #hud .ar-pin .ar-name { font-size:15px; }
-  #hud .ar-pin .ar-dist,#hud .ar-pin .ar-card__detail { font-size:13px; }
+
 }

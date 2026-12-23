@@ -9,17 +9,21 @@ export class PisteTracker {
     this.reset();
   }
   reset(){
+    this.spawn=(this.spawn||0)+1;
     this.pending=null;
     this.hold=0;
     this.aligned=null;
     this.settled=0;
+    this.steered=0;
+    this.sinceSteer=Infinity;
     this.course=null;
     this.gate=null;
+    this.skipThrough=-Infinity;
     this.switched=null;
     this.pin=null;
   }
 
-  step(p,dt){
+  step(p,dt,steer=0){
     const {x,z}=p.pos;
     const current=p.currentTrail;
     const vx=p.vel.x,vz=p.vel.z;
@@ -27,6 +31,11 @@ export class PisteTracker {
     const dx=speed>1?vx/speed:Math.sin(p.heading);
     const dz=speed>1?vz/speed:Math.cos(p.heading);
     this.switched=null;
+    this.sinceSteer+=dt;
+    if(steer&&p.grounded){
+      this.steered=steer;
+      this.sinceSteer=0;
+    }
     let best=null,here=null;
     const lane=p.departure;
     if(lane){
@@ -54,16 +63,24 @@ export class PisteTracker {
     // Keep the route on a normal S turn through the centre of a wide
     // shared piste. A pinned exit needs less separation, but a tap alone
     // can never change the current course.
-    const aligned=best&&best!==here&&best.dot>.99&&best.distance<1.1?best.trail:null;
+    const aligned=best&&best!==here&&best.dot>0.997&&best.distance<0.7?best.trail:null;
     this.settled=aligned&&aligned===this.aligned?this.settled+speed*dt:0;
     this.aligned=aligned;
     if(best&&here&&best!==here){
       const chosen=this.pin?.targetTrail===best.trail;
       const leaving=here.length-here.along<1;
       const endsSoon=best.length-best.along<27;
-      const band=chosen?2.8:this.settled>9.5&&here.dot>.985?3.6:Math.min(9.2,here.trail.halfWidth*.46);
-      const straight=here.dot>.68||here.dot>best.dot-.3||best.dot<.9;
-      if(!leaving&&(here.distance<band&&(straight||here.distance<6.5)||best.dot<.46&&here.distance<16
+      // A skier who has just steered into a surveyed fork needn't wait to
+      // cross half of a wide piste. Require both the steering direction
+      // and the new tangent. Passive drift keeps the larger safety band.
+      const gate=this.gate;
+      const guided=gate&&gate.trailId===current.id&&this.sinceSteer<1.6&&
+        this.steered*here.offset>2.5&&this.steered*(here.tx*dz-here.tz*dx)>.085&&
+        best.distance<2.8&&best.dot>.98&&best.dot>here.dot+.007&&
+        gate.branches.some(b=>b.targetTrail===best.trail&&
+          Math.abs(b.hostDistM-here.along)<32&&Math.sign(b.bearing)===this.steered);
+      const band=chosen?2.8:guided?3.2:this.settled>17?3.6:Math.min(9.2,here.trail.halfWidth*.46);
+      if(!leaving&&(here.distance<band||best.dot<.46&&here.distance<16
           ||endsSoon&&here.distance<here.trail.halfWidth*.8))best=here;
       if(leaving&&endsSoon&&here.distance<8)best=here;
     }
@@ -81,6 +98,9 @@ export class PisteTracker {
       // on a shared start and while carving across a parallel lane.
       if(this.hold>=(lead>3?.032:lead>1?.065:.116)||!here){
         this.switched=best.trail;
+        // A fork may also be indexed from the other lane. After joining
+        // D13 via D14, don't suggest D14 again or overwrite the R checkpoint.
+        this.skipThrough=best.along+7;
         p.currentTrail=best.trail;
         here=best;
         this.pending=null;
@@ -101,7 +121,7 @@ export class PisteTracker {
     for(const n of nodes){
       const left=n.distM-here.along;
       if(left>32)break;
-      if(left< -9||this.gate===n||here.dot<.15)continue;
+      if(n.distM<=this.skipThrough||left< -9||this.gate===n||here.dot<.15)continue;
       this.gate=n;
       const t=samplePiste(this.world,here.trail,n.distM-51);
       p.lastCheckpoint={x:t.x,z:t.z,yaw:Math.atan2(t.tx,t.tz),label:n.name,trail:here.trail};
