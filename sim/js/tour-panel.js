@@ -60,13 +60,13 @@ export function tourPanel(tour,callbacks){
         {opacity:1,transform:'translateY(0) skewX(-7deg)'},
       ],{duration:390,easing:'cubic-bezier(.19,.7,.2,1)'});
     }
-    get('tour-details').textContent=[own?null:name,diffText,(route.lengthM/1000).toFixed(2)+' km',
+    get('tour-details').textContent=stop.guest?'雪友跟拍　·　'+name+'　·　慢动作':[own?null:name,diffText,(route.lengthM/1000).toFixed(2)+' km',
       '落差 '+Math.round(route.verticalDrop)+' m'].filter(Boolean).join('　·　');
     get('tour-code').textContent=code;
     get('tour-go-label').textContent='从 '+code+' 开滑';
     const race=stop.id==='park';
-    get('tour-ride-label').textContent=race?'挑战试滑员':'乘 '+stop.lift+' 索';
-    get('tour-ride').querySelector('use').setAttribute('href',race?'#ic-peak':'#ic-cab');
+    get('tour-ride-label').textContent=stop.guest?'换个雪友':race?'挑战试滑员':'乘 '+stop.lift+' 索';
+    get('tour-ride').querySelector('use').setAttribute('href',stop.guest?'#ic-camera':race?'#ic-peak':'#ic-cab');
     get('tour-count').textContent=pad(tour.index+1);
     for(const [i,btn] of steps.entries()){
       btn.setAttribute('aria-pressed',String(i===tour.index));
@@ -85,7 +85,13 @@ export function tourPanel(tour,callbacks){
   });
   get('tour-go').addEventListener('click',()=>callbacks.go(tour.stop.route));
   get('tour-map').addEventListener('click',()=>callbacks.map(tour.stop));
-  get('tour-ride').addEventListener('click',()=>tour.stop.id==='park'?callbacks.race():callbacks.ride(tour.stop.lift));
+  get('tour-ride').addEventListener('click',()=>{
+    if(tour.stop.guest){
+      const next=tour.index+1;
+      tour.choose(tourStops[next]?.guest?next:tourStops.findIndex(stop=>stop.guest));
+    }else if(tour.stop.id==='park')callbacks.race();
+    else callbacks.ride(tour.stop.lift);
+  });
   return {
     open(key,options){
       root.classList.add('is-tour');

@@ -1,6 +1,7 @@
 import * as T from '../vendor/three.module.min.js';
 import {rideFor,liftTime} from './lift-ride.js';
 import {tourRun,followTake} from './tour-run.js';
+import {GuestTake,guestStops} from './tour-guest.js';
 
 const {lerp,clamp,smoothstep}=T.MathUtils;
 const v=()=>new T.Vector3();
@@ -25,6 +26,7 @@ export const tourStops=[
     shot:{kind:'park',span:4.32,arc:[1.29,-1.31],radius:[5.85,6.2],height:[1.73,1.02],lens:[44,43],aim:.81}},
   {id:'fox',title:'顶门雪狐',lift:'G',route:'d14-qingyun',duration:9.8,
     house:'snowFox',from:[-.858,1.958,6.542,-.029,1.746,.26,44],to:[4.201,1.452,5.756,-.059,1.799,.243,43]},
+  ...guestStops,
 ];
 
 function look(camera,eye,point,lens){
@@ -65,7 +67,7 @@ export function scenicView(camera,world,stop,trip,u){
 // No cropping or postprocess pass is needed for the offset composition.
 export function composeTour(camera,stop,clean,w,h){
   const portrait=1-smoothstep(w/h,.74,1.23);
-  const x=stop.shot ? .148 : stop.cabin||stop.id==='fox' ? .114 : .068;
+  const x=stop.shot||stop.guest ? .148 : stop.cabin||stop.id==='fox' ? .114 : .068;
   const dx=clean?0:-w*x*smoothstep(w/h,.86,1.53);
   const dy=clean?0:h*lerp(.024,.111,portrait);
   camera.setViewOffset(w,h,dx,dy,w,h);
@@ -94,6 +96,8 @@ export class Tour {
   }
 
   choose(index,progress=0){
+    this.guest?.close();
+    this.guest=null;
     this.index=(index+tourStops.length)%tourStops.length;
     const stop=this.stop=tourStops[this.index];
     this.progress=clamp(Number(progress)||0,0,1);
@@ -107,13 +111,15 @@ export class Tour {
     if(stop.shot){
       this.board=this.rider.currentBoard;
       this.run=tourRun(this.world,{...stop.shot,route:stop.route},this.board);
+    }else if(stop.guest){
+      this.guest=new GuestTake(this.npc,stop);
     }else if(stop.cabin){
       const station=this.world.liftExits.find(s=>s.liftCode[0]===stop.lift);
       const car=rideFor(this.lifts,station);
       const start=liftTime(car.route,stop.cabin.at);
       this.trip={route:car.route,car,time:start,start,skip:true};
     }
-    this.envScale=this.run?this.run.span/stop.duration:1;
+    this.envScale=(this.run?.span??this.guest?.span??stop.duration)/stop.duration;
     this.onChange?.(stop);
   }
 
@@ -148,7 +154,8 @@ export class Tour {
         for(let s=Math.max(t-.55,0);s<t-.003;s+=1/60)this.advance(s);
       }
       if(t>this.last+1e-6)this.advance(t);
-    }else if(this.trip)this.trip.time=this.trip.start+this.elapsed*this.stop.cabin.rate;
+    }else if(this.guest)this.guest.step(this.progress);
+    else if(this.trip)this.trip.time=this.trip.start+this.elapsed*this.stop.cabin.rate;
     return seconds*this.envScale;
   }
 
@@ -156,6 +163,7 @@ export class Tour {
     if(this.trip)this.trip.skip=false;
     const {camera,world,run,stop}=this;
     const p=run?followTake(camera,world,run,stop.shot,this.runner,this.rider.contact,this.progress)
+      :this.guest?this.guest.aim(camera,world,this.progress)
       :scenicView(camera,world,stop,this.trip,this.progress);
     this.subject.copy(p);
     composeTour(camera,stop,this.clean,width,height);
@@ -164,6 +172,8 @@ export class Tour {
   close(){
     if(!this.active)return;
     this.active=false;
+    this.guest?.close();
+    this.guest=null;
     this.trip=this.run=this.runner=null;
     this.spray.clear();this.ribbon.clear();
     for(const {o,visible} of this.saved)o.visible=visible;

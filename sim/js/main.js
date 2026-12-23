@@ -416,7 +416,8 @@ async function init() {
     snowfall.update(dt,camera,QUALITY_TIERS[qualityIdx].terrainSegs,snow,!!ride.car&&ride.mode===1);
     sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
-    imprints.draw(renderer,state==='tour'||state==='photo'?riderVis.contact.center:phys.pos);
+    const snowFocus=state==='tour'||state==='photo' ? tour.guest?.skier.contact.center??riderVis.contact.center : phys.pos;
+    imprints.draw(renderer,snowFocus);
     npcSkiers.proximity?.sync(camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     riderShadow.draw(renderer,camera,QUALITY_TIERS[qualityIdx].terrainSegs);
     renderer.render(scene,camera);
@@ -961,6 +962,10 @@ async function init() {
     document.activeElement?.blur();
   }
   $('sb-tour').addEventListener('click',()=>enterTour());
+  $('sb-guests').addEventListener('click',()=>{
+    more.open=false;
+    enterTour('freestyle');
+  });
 
   function enterSandbox() {
     clearFinish();
@@ -2159,7 +2164,7 @@ async function init() {
       floodlights.updateNearestLights(p.x,p.z);
       if(environmentDt>0){
         imprints.advance(environmentDt,atmosphere.precipitation);
-        if(!tour.run)npcSkiers.update(environmentDt);
+        if(!tour.run&&!tour.guest)npcSkiers.update(environmentDt);
       }
     }
     if(riding){

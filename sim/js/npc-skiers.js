@@ -476,7 +476,7 @@ export class NpcSkiersSystem {
     }
   }
 
-  update(dt, phys = null) {
+  update(dt, phys = null, subject = null) {
     if (!this.enabled) return;
     const safeDt = Math.max(0, Math.min(0.05, dt));
     this.elapsed += safeDt;
@@ -488,8 +488,10 @@ export class NpcSkiersSystem {
       this._runEcosystemDirector(phys);
     }
 
-    const px = phys ? phys.pos.x : 999999;
-    const pz = phys ? phys.pos.z : 999999;
+    // The tour camera needs full snow contact without an invisible player
+    // blocking the featured skier. Keep the chosen run for this shot.
+    const origin=phys?.pos||subject?.contact.center;
+    const px=origin?.x??999999,pz=origin?.z??999999;
 
     for (let i = 0; i < this.agents.length; i++) {
       const ag = this.agents[i];
@@ -504,7 +506,7 @@ export class NpcSkiersSystem {
       }
       const fresh=ag.relocate;
       if(fresh)startLine(ag);
-      if(safeDt>0)this._maybeTakeJunction(ag);
+      if(safeDt>0&&ag!==subject)this._maybeTakeJunction(ag);
       advanceSkier(ag,this.agents,phys,safeDt);
       const height=this.world.snowHeight || this.world.getHeight;
       const landed=animateSkier(ag,height,safeDt);
