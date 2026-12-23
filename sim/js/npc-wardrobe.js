@@ -24,11 +24,41 @@ export function wardrobeFor(id) {
   const row = looks[id%looks.length];
   const v = Math.floor(id/looks.length);
   return {
+    // 0 shell, 1 knit helmet cover, 2 action camera.
+    helmet:[1,0,2,0,1,0,2,1,0,0,0,2,0,1,0][(id+v*5)%looks.length],
     palette:row, pack: (id*3+v)%7<4,
     cut:(id+v)%3, phase:(id*2.404)%(2*Math.PI),
     height:.953+.0113*((id*7+2)%10),
   };
 }
+
+// Cut the stripe in bind space. A stripe over the bicep follows the
+// sleeve through a pole plant instead of sliding down with the hand.
+const panelsVarying=`
+  varying vec4 vJacket;
+  varying vec3 vAccent;
+`;
+const garmentPrint=`
+  #include <color_fragment>
+  float bandY = vJacket.x;
+  float across = vJacket.y;
+  float form = vJacket.z;
+  float sleeve = vJacket.w;
+  float chevron=bandY-1.146-abs(across)*.31;
+  float sash=bandY-1.094-across*.415;
+  float line= form<1.5 ? chevron : (form<2.5 ? bandY-1.147 : sash);
+  line=mix(line,bandY-(form<1.5?1.139:1.083),sleeve);
+  float px=max(.0009,.62*fwidth(line));
+  if (form>.5) {
+    float hem=form<1.5?.025:form<2.5?.035:.047;
+    float bar=1.-smoothstep(hem-px,hem+px,abs(line));
+    float tape=1.-smoothstep(.007-px,.007+px,abs(line+hem+.023));
+    float clear=1.-smoothstep(.024,.088,px);
+    vec3 bright=mix(vAccent,vec3(.97,.99,1.),.91);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vAccent,bar*.96*clear);
+    diffuseColor.rgb=mix(diffuseColor.rgb,bright,tape*clear);
+  }
+`;
 
 const tailored = `
   #include <color_vertex>
@@ -44,7 +74,11 @@ const tailored = `
   if(dye==10) vColor.rgb=mix(uSuit[0],uSuit[4],.11);
   if(dye==11) vColor.rgb=uSuit[3]*(.48+color.g*10.2);
   if(dye==12) vColor.rgb=uSuit[5]*(.54+color.g*8.3);
+  vJacket=vec4(position.y,position.x+.8*position.z,0.,float(part==6));
+  vAccent=mix(uSuit[2],vec3(1.,.982,.94),uCut==1?.69:.07);
+  if(part==12 && dye==6)vColor.rgb=uSuit[1];
   if ((part==5||part==6) && (dye==1||dye==2||dye==4)) {
+    vJacket.z=float(uCut+1);
     if(uCut==1 && position.y<1.061) vColor.rgb=mix(uSuit[0],uSuit[1],.79);
     if(uCut==2 && position.y>1.223) vColor.rgb=uSuit[0];
   }
@@ -66,7 +100,8 @@ export function wardrobeUniforms() {
       shader.uniforms.uLensBlue=blue;
       shader.uniforms.uCut=cut;
       shader.uniforms.uSuit={value:colors};
-      shader.vertexShader='uniform vec3 uSuit[6]; uniform int uCut;\n'+shader.vertexShader
+      shader.fragmentShader=panelsVarying+shader.fragmentShader.replace('#include <color_fragment>',garmentPrint);
+      shader.vertexShader=panelsVarying+'uniform vec3 uSuit[6]; uniform int uCut;\n'+shader.vertexShader
         .replace('#include <color_vertex>',tailored);
     },
     deck(base,night) {
@@ -103,7 +138,7 @@ export function dressCrowd(mesh,list,night,packs=true) {
     fitted[k]=look;
     for(let i=0;i<fabrics;i++){
       tmp.setHex(look.palette[i]);
-      const extra=i===0?look.cut:i===1?Number(look.pack):i===2?look.palette[6]:i===3?look.phase:0;
+      const extra=i===0?look.cut:i===1?Number(look.pack):i===2?look.palette[6]:i===3?look.phase:i===4?look.helmet:0;
       colors[i].setXYZW(k,tmp.r,tmp.g,tmp.b,extra);
       colors[i].needsUpdate=true;
     }
@@ -119,34 +154,46 @@ export function dressCrowd(mesh,list,night,packs=true) {
   }
   list.forEach((entry,k)=>assign(k,entry.look));
   const header='attribute vec4 _kit;\n';
-  const hidePack=`
+  const hideExtras=`
     #include <project_vertex>
-    if(abs(_kit.w*255.-8.)<.5 && fit1.a<.5) gl_Position=vec4(2.,2.,2.,1.);
+    int garmentCode=int(_kit.w*255.+.5);
+    if( (garmentCode==8 && fit1.a<.5) ||
+        (garmentCode==12 && fit4.a!=1.) ||
+        (garmentCode==13 && fit4.a!=2.) ) gl_Position=vec4(2.,2.,2.,1.);
   `;
-  material.customProgramCacheKey=()=>'npc-lod-'+fabrics;
+  material.customProgramCacheKey=()=>'npc-lod-2-'+fabrics;
   material.onBeforeCompile=shader=>{
     shader.uniforms.uNpcNight=night;
-    shader.vertexShader=header+attrs.join('\n')+'\n'+shader.vertexShader
+    shader.vertexShader=panelsVarying+header+attrs.join('\n')+'\n'+shader.vertexShader
       .replace('#include <color_vertex>',panels+`
-        if(abs(_kit.x*255.-5.)<.5)
-          vColor.rgb=mix(vec3(1.,.246,.057),vec3(.047,.518,.978),fit2.a);
+        if(abs(_kit.x*255.-5.)<.5) vJacket.z=-1.-fit2.a;
         float deep=1.-smoothstep(.022,.177,max3(vColor.rgb));
         vColor.rgb+=vec3(.007,.012,.019)*deep;
         vColor.rgb*=mix(.47,1.,_kit.y);
       `)
-      .replace('#include <project_vertex>',hidePack);
-    shader.fragmentShader='uniform float uNpcNight;\n'+shader.fragmentShader
+      .replace('#include <project_vertex>',hideExtras);
+    shader.fragmentShader=panelsVarying+'uniform float uNpcNight;\n'+shader.fragmentShader
+      .replace('#include <color_fragment>',garmentPrint)
       .replace('#include <opaque_fragment>',`
         float rim=1.-abs(dot(normal,normalize(vViewPosition)));
         outgoingLight+=diffuseColor.rgb*(.219+.137*uNpcNight);
         outgoingLight+=vec3(.048,.069,.11)*rim*rim*(1.-.53*uNpcNight);
+        // A small curved mirror, without the full close-up terrain probe.
+        if(vJacket.z<-.5){
+          float blue=-1.-vJacket.z;
+          vec3 ray=(vec4(reflect(-normalize(vViewPosition),normal),0.)*viewMatrix).xyz;
+          vec3 low=mix(vec3(1.,.42,.11),vec3(.11,.78,1.19),blue);
+          vec3 high=mix(vec3(.57,.046,.119),vec3(.07,.136,.87),blue);
+          outgoingLight=mix(low,high,smoothstep(-.28,.44,ray.y))*(.93-.61*uNpcNight);
+          outgoingLight+=vec3(.45,.55,.63)*(1.-smoothstep(.0,.139,abs(ray.y-.12)))+.12*rim;
+        }
         #include <opaque_fragment>
       `);
   };
   const depth=mesh.customDepthMaterial=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
-  depth.customProgramCacheKey=()=>'npc-lod-depth-1';
+  depth.customProgramCacheKey=()=>'npc-lod-depth-2';
   depth.onBeforeCompile=shader=>{
-    shader.vertexShader=header+'attribute vec4 fit1;\n'+shader.vertexShader.replace('#include <project_vertex>',hidePack);
+    shader.vertexShader=header+'attribute vec4 fit1,fit4;\n'+shader.vertexShader.replace('#include <project_vertex>',hideExtras);
   };
   return assign;
 }

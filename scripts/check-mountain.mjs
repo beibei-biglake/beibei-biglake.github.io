@@ -87,7 +87,12 @@ for (const batch of system.instancedBatches) {
     assert.equal(position.length,poseCount);
     assert.equal(normal.length,poseCount);
     const triangles=mesh.geometry.index.count/3;
-    if(batch.level===2)assert.ok(triangles>12500&&triangles<25000);
+    if(batch.level===2){
+      assert.ok(triangles>18000&&triangles<23000);
+      const kit=mesh.geometry.attributes._kit;
+      const parts=new Set(Array.from({length:kit.count},(_,i)=>Math.round(255*kit.getW(i))));
+      assert.ok(parts.has(12)&&parts.has(13),'missing helmet variants');
+    }
     else assert.ok(triangles<3000);
     for(const attr of [...position,...normal]) assert.ok(attr.array.every(Number.isFinite));
     assert.notDeepEqual(position[1].array,position[2].array);
@@ -196,6 +201,14 @@ function checkPool(limit){
     const heroRig=agent.isSki?hero.skiRig:hero.snowboardRig;
     near(o.group.scale.x,agent.look.height);
     assert.notEqual(o.rig.bones.hips,heroRig.bones.hips);
+    const pieces=o.rig.bones.head.children.filter(obj=>obj.visible&&obj.isMesh);
+    assert.equal(pieces.length,Number(!!agent.look.helmet));
+    if(pieces.length){
+      assert.equal(pieces[0].name,agent.look.helmet===1?'Knit helmet cover':'Trail camera');
+      const g=pieces[0].geometry;
+      assert.ok(g.index.count/3<4000);
+      for(const attr of Object.values(g.attributes))assert.equal(attr.count,g.attributes.position.count);
+    }
     const geo=o.rig.skinnedMesh.geometry;
     assert.equal(geo.attributes.position,heroRig.skinnedMesh.geometry.attributes.position);
     assert.equal(geo.index.count===heroRig.skinnedMesh.geometry.index.count,agent.look.pack);
@@ -219,6 +232,7 @@ function checkPool(limit){
       for(let j=0;j<3;j++)near(m.elements[12+j],v.getComponent(j),.0001);
       assert.equal(mesh.geometry.attributes.fit1.getW(i),Number(a.look.pack));
       assert.equal(mesh.geometry.attributes.fit0.getW(i),a.look.cut);
+      assert.equal(mesh.geometry.attributes.fit4.getW(i),a.look.helmet);
       const tint=new T.Color(a.look.palette[0]);
       near(mesh.geometry.attributes.fit0.getX(i),tint.r);
       near(mesh.geometry.attributes.fit0.getY(i),tint.g);

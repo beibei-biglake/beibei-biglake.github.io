@@ -5,7 +5,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode=True
 from tailor import Suit,MODELS
 from crowd import Crowd,boards,poles
-from guests import Guest,boards as guest_boards
+from guests import Guest,boards as guest_boards,headwear
 from bindings import bindings
 from outerwear import jacket,trousers,sleeves
 from equipment import boots,helmet,pack,deck
@@ -23,7 +23,7 @@ for ski in (False,True):
     if p.only and ski!=(p.only=='ski'):continue
     kit=(Crowd if p.crowd else Guest if p.guest else Suit)(ski)
     pieces=[deck,boots,bindings,trousers,jacket,sleeves,helmet,pack]
-    if p.guest:pieces=[guest_boards,*pieces[1:],poles]
+    if p.guest:pieces=[guest_boards,*pieces[1:],poles,headwear]
     if p.crowd:pieces=[boards,boots,None,*pieces[3:],poles]
     for number,make in enumerate(pieces,1):
         if not make:continue

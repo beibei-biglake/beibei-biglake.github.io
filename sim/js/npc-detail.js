@@ -1,3 +1,4 @@
+import {helmetFit} from './guest-helmet.js';
 import {fitSkierBalance} from './npc-motion.js';
 import {CrowdView} from './crowd-view.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -48,6 +49,7 @@ function makeGuest(source, player, spec) {
     return board;
   });
   if(ski)rig.decks=decks;
+  const headwear=helmetFit(rig.bones.head,player.night);
   const poles=fitPoles(rig,player.night);
   const phys={pos:group.position,vel:new THREE.Vector3(),grounded:true,
     speed:0,leanAngle:0,tuckAmount:0,brakeAmount:0,isGrabbing:false,airTime:0,
@@ -76,6 +78,7 @@ function makeGuest(source, player, spec) {
         group.name='Skier '+ag.id;
         mesh.geometry=look.pack?source.full:source.light;
         palette.assign(look);
+        headwear.fit(look);
         rig.time=time+look.phase;
         poles?.reset();
       }
@@ -106,6 +109,7 @@ function makeGuest(source, player, spec) {
         else hood.position.x+=.053;
         hood.position.y-=.025;
       }
+      headwear.update(ag,dt);
       poles?.update(world,phys,c,dt);
     },
   };

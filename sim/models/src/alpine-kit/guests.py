@@ -97,3 +97,22 @@ def boards(s):
             if end<6:return s.shell
             return s.navy
         s.panel(rows,tint,bone)
+
+
+def headwear(s):
+    # Optional silhouettes for the second distance band. Keep the original
+    # helmet and the lens under the knit. Codes 10/11 are reserved for poles.
+    head=s.P['head']
+    def at(x,y,z):return head+V((x,y,z))
+    s.part=12
+    brim=[(.135,.148),(.144,.158),(.177,.156),(.187,.147),
+          (.207,.137),(.22,.125),(.236,.104),(.256,.071),(.267,.014)]
+    rings=[[at(r*cos(a*tau/16),h,1.093*r*sin(a*tau/16)-.012)
+            for a in range(16)] for h,r in brim]
+    Suit.panel(s,rings,lambda i,j,p:(
+        s.navy if i<3 else s.tape if i==4 else s.shell),'head')
+    s.ball(at(0,.296,-.025),(.055,.051,.054),s.bright,'head',10,5)
+    s.part=13
+    Suit.pad(s,at(0,.253,.023),(.058,.038,.056),s.black,'head',n=6)
+    Suit.pad(s,at(0,.296,.029),(.085,.061,.044),s.black,'head',n=8)
+    s.ball(at(.018,.3,.05),(.016,.016,.009),('364D62',HELMET),'head',8,4)

@@ -124,7 +124,7 @@ export function makeNpcPoses(parts,isSki,slots) {
       for(let k=0;k<4;k++){
         const weight=skinWeight.getComponent(i,k);
         if(!weight)break;
-        const j=part>=10?bones.length+part-10:skinIndex.getComponent(i,k);
+        const j=(part===10||part===11)?bones.length+part-10:skinIndex.getComponent(i,k);
         p.addScaledVector(v.fromBufferAttribute(position,i).applyMatrix4(transforms[j]),weight);
         n.addScaledVector(v.fromBufferAttribute(normal,i).applyMatrix3(dirs[j]),weight);
       }
