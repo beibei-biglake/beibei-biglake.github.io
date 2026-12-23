@@ -60,6 +60,10 @@
 }
 .ar-sign[data-focus=pinned] .ar-key { color:#051d30; background:var(--way); }
 .ar-sign[data-focus=pinned] .ar-km { font-weight:700; color:#fff; }
+.ar-sign.ar-steer .ar-km {
+  background:var(--way); color:#06182a; border:none; padding:2px 5px;
+  border-radius:4px; line-height:1.15; font-weight:800;
+}
 .ar-sign:focus-visible { outline:3px solid #fff; outline-offset:3px; }
 @media (hover:hover) {
   .ar-sign:hover { opacity:1!important; border-color:#fff; box-shadow:0 0 0 1px #fff,0 4px 15px #031b369e; }

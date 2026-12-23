@@ -20,6 +20,16 @@ export function turnBearing(p,exit,mark,remaining){
   return exit.bearing+t*t*(3-2*t)*delta;
 }
 
+// A rider needs time to read a steering cue, but an early sustained
+// press can overshoot a narrow fork. Only prompt in the final second.
+// Actual left/right is relative to the moving skier, never the number key.
+export function steeringCue(remaining,speed,grounded,direction,touch){
+  if(!grounded||speed<1.5||remaining>clamp(speed,9,27))return '已锁定';
+  if(direction==='straight')return '已对准';
+  if(direction==='left')return touch?'向左转':'轻点 A';
+  return touch?'向右转':'轻点 D';
+}
+
 export class JunctionGuidance {
   constructor(world,phys){
     this.world=world;

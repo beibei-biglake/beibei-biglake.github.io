@@ -399,7 +399,7 @@ async function init() {
   const zones = new SpecialZonesSystem(scene, world);
   const phys = new SkiPhysics(world);
   phys.specialZones = zones;
-  const guides=new ArGuides(world,phys,ui.arTrailLayer,scene,renderer.domElement);
+  const guides=new ArGuides(world,phys,ui.arTrailLayer,scene,renderer.domElement,ui.touchLayer);
 
   const riderVis = new RiderVisuals(scene, modelSlots, sceneAnim.mountainLight.uniforms, atmosphere.sky.uniforms);
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
@@ -1925,10 +1925,16 @@ async function init() {
     if(isMissionWrong){
       ui.hudHeroMeta.textContent='偏离任务路线　·　按 R 返回岔口';
     }else if(lock){
-      ui.hudHeroMeta.textContent='引导至 '+lock.display+'　·　再选取消';
+      const target=lock.info.code||lock.display;
+      ui.hudHeroMeta.textContent=target+' 已锁定　·　'+(ui.touchLayer.hidden?'A / D 转向':'手动转向');
     }else if(phys.practiceGate){
       const again=ui.touchLayer.hidden?'按 R 重试':'更多里可重试';
-      ui.hudHeroMeta.textContent='岔口练习　·　'+again;
+      const atGate=guides.nav.node===phys.practiceGate&&arMarkersEnabled;
+      const entered=phys.practiceGate.branches.some(b=>b.targetTrail===tr);
+      const keys=guides.nav.exits.length===2?'1 / 2':'1';
+      ui.hudHeroMeta.textContent=atGate
+        ?(ui.touchLayer.hidden?keys+' 选线　·　A / D 转向':'点路牌选线　·　手动转向')
+        :(entered?'已进入支线':'岔口练习')+'　·　'+again;
     }else if(hasOffTrail){
       ui.hudHeroMeta.textContent='往 '+shortBase+'　·　按 R 返回岔口';
     }else if(j?.code&&!arMarkersEnabled){

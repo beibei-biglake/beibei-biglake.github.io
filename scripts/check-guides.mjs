@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readWorld} from './terrain/read-world.mjs';
 import {SkiPhysics} from '../sim/js/physics.js';
-import {JunctionGuidance,guideLayout,placeGuide,turnBearing} from '../sim/js/junction-guidance.js';
+import {JunctionGuidance,guideLayout,placeGuide,steeringCue,turnBearing} from '../sim/js/junction-guidance.js';
 import {samplePiste} from '../sim/js/piste-index.js';
 import {TurnRibbon} from '../sim/js/turn-ribbon.js';
 import {GhostSystem} from '../sim/js/ghost.js';
@@ -147,6 +147,34 @@ for(const board of ['snowboard','ski'])for(const pinned of [false,true]){
   }
 }
 console.log('J1 switch frames',samples.map(s=>s[3]).join(' '));
+
+// A single short tap on seeing the cue takes either line from practice.
+assert.equal(steeringCue(31,32,true,'right',false),'已锁定');
+assert.equal(steeringCue(15,10,true,'right',false),'已锁定');
+assert.equal(steeringCue(6,18,false,'left',false),'已锁定');
+assert.equal(steeringCue(8,14,true,'straight',false),'已对准');
+assert.equal(steeringCue(12,18,true,'right',true),'向右转');
+for(const board of ['snowboard','ski'])for(const side of [-1,1]){
+  p.setBoardType(board);
+  p.resetToTrail('d14-qingyun',first);
+  g.clear();g.update(dt);
+  const index=side===1?1:0,b=g.exits[index];
+  g.toggle(index);
+  let pressed=0;
+  for(let i=0;i<510;i++){
+    const cue=steeringCue(b.hostDistM-g.along,p.speed,p.grounded,b.dir,false);
+    if(!pressed&&cue!=='已锁定'){
+      assert.equal(cue,side===1?'轻点 D':'轻点 A');
+      pressed=i;
+    }
+    const tap=pressed&&i-pressed<8?side:0;
+    p.step(dt,{left:tap<0,right:tap>0});
+    g.update(dt,tap);
+    if(pressed&&i>pressed+125)break;
+  }
+  assert.ok(pressed);
+  assert.equal(p.currentTrail,b.targetTrail);
+}
 
 // Practice drops must start with the requested choice, including on runs
 // where two turnoffs are less than one approach length apart.

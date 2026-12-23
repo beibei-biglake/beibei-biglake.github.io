@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import {JunctionGuidance,guideLayout,placeGuide,sightRange,turnBearing} from './junction-guidance.js';
+import {JunctionGuidance,guideLayout,placeGuide,sightRange,steeringCue,turnBearing} from './junction-guidance.js';
 import {TurnRibbon,wayColors} from './turn-ribbon.js';
 import {turnSample} from './piste-joins.js';
 
@@ -156,7 +156,8 @@ function pointTo(slot,box,sx,sy,show){
 }
 
 export class ArGuides {
-  constructor(world,p,layer,scene,canvas){
+  constructor(world,p,layer,scene,canvas,touchLayer){
+    this.touchLayer=touchLayer;
     this.world=world;
     this.p=p;
     this.layer=layer;
@@ -346,7 +347,14 @@ export class ArGuides {
         slot.alpha=opacity;
       }
       text(slot.measure,dist>2?dist+' m':'入口');
-      const detail=locked?'已锁定':b===suggested?'任务路线':slot.crest?'坡后':near?direction[slot.liveDir]:slot.length;
+      const detail=locked
+        ?steeringCue(left,this.p.speed,this.p.grounded,slot.liveDir,this.touchLayer?.hidden===false)
+        :b===suggested?'任务路线':slot.crest?'坡后':near?direction[slot.liveDir]:slot.length;
+      const cue=locked&&detail!=='已锁定';
+      if(cue!==slot.cue){
+        slot.cue=cue;
+        card.classList.toggle('ar-steer',cue);
+      }
       text(slot.detail,detail);
       pointTo(slot,box,sx,sy,anchor);
       const weight=locked?1:on?.85:focus?0:.36;
