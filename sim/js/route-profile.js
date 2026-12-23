@@ -71,6 +71,7 @@ export class RouteProfile {
   constructor(parent,track){
     const card=this.card=document.createElement('div');
     this.track=track;
+    this.practice=document.getElementById('btn-practice');
     card.className='sb-profile';
     card.hidden=true;
     card.innerHTML=`
@@ -129,6 +130,7 @@ export class RouteProfile {
   }
   choose(route){
     this.route=route?.section?route:null;
+    this.offer(this.route?.section.nodes[0]);
     this.card.hidden=!this.route;
     if(!this.route)return;
     const section=route.section;
@@ -144,6 +146,15 @@ export class RouteProfile {
     this.gateCount=gates.length;
     this.input.title=gates.length?'沿曲线查看坡度和分道方向，上下键切换岔口':'沿曲线查看海拔和坡度';
     this.rest();
+  }
+  offer(node){
+    this.gate=node||null;
+    this.practice.hidden=!node;
+    if(node){
+      const m=Math.round(node.distM);
+      this.practice.textContent='练习 '+m+' m 岔口';
+      this.practice.title='从岔口前出发，不计个人纪录。沿剖面图选择其他岔口';
+    }
   }
   rest(){
     const {route}=this;
@@ -172,7 +183,9 @@ export class RouteProfile {
   seek(fraction,snap=0){
     if(!this.route)return;
     const {section}=this.route;
-    this.track(section.read(fraction*section.total,snap*section.total));
+    const loc=section.read(fraction*section.total,snap*section.total);
+    if(loc.gate&&loc.gate!==this.gate)this.offer(loc.gate);
+    this.track(loc);
   }
   stop(){this.track(null)}
 }

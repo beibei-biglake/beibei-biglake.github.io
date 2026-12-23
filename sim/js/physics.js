@@ -1,4 +1,5 @@
 import {queueParkJump} from './park-surface.js';
+import {samplePiste} from './piste-index.js';
 import {PisteTracker} from './piste-tracker.js';
 import {timingZone} from './piste-distance.js';
 import * as THREE from '../vendor/three.module.min.js';
@@ -110,15 +111,25 @@ export class SkiPhysics {
     this.resetToTrail(this.activeTrail?.id || this.world.heroTrail.id);
   }
 
-  resetToTrail(trailId) {
+  resetToTrail(trailId,practiceGate=null) {
     const tr = this.world.trails.find((t) => t.id === trailId) || this.world.heroTrail;
     this.activeTrail = tr;
     this.currentTrail = tr;
     const pts = tr.points;
     const p0 = pts[0];
     const p1 = pts[2] || pts[1];
-    const yaw = Math.atan2(p1[0] - p0[0], p1[2] - p0[2]);
-    this.spawnAt(p0[0], p0[2], yaw, 4.8);
+    this.practiceGate=practiceGate&&this.world.arJunctionsByTrail.get(tr.id)?.includes(practiceGate)?practiceGate:null;
+    if(this.practiceGate){
+      // Face the opening on the approach chord. Skip a previous fork if
+      // it also falls within the 76 m lead-in to the requested junction.
+      const m=practiceGate.distM;
+      const entry=samplePiste(this.world,tr,Math.max(0,m-76));
+      const turn=samplePiste(this.world,tr,m);
+      this.spawnAt(entry.x,entry.z,Math.atan2(turn.x-entry.x,turn.z-entry.z),9);
+      this.tracker.skipThrough=m-.1;
+    }else{
+      this.spawnAt(p0[0],p0[2],Math.atan2(p1[0]-p0[0],p1[2]-p0[2]),4.8);
+    }
     this.startElev = this.pos.y;
     this.verticalDrop = 0;
     this.runDistanceM = 0;
@@ -127,9 +138,9 @@ export class SkiPhysics {
     this.finished = false;
     this.finishBase = '';
     this.visitedJunctions.clear();
-    this.routeChain = [tr.startLift || '起点发车台', tr.name];
+    this.routeChain = [this.practiceGate?'岔口练习':tr.startLift || '起点发车台', tr.name];
     this.breadcrumb = [[this.pos.x, this.pos.z]];
-    this.lastCheckpoint = { x: p0[0], z: p0[2], yaw, label: `${tr.name}起点` };
+    this.lastCheckpoint = {x:this.pos.x,z:this.pos.z,yaw:this.heading,label:this.practiceGate?.name||tr.name+'起点'};
     this.offTrailHint = null;
   }
 
@@ -152,6 +163,7 @@ export class SkiPhysics {
   }
 
   rewindToLastJunction() {
+    if(this.practiceGate)return this.resetToTrail(this.activeTrail.id,this.practiceGate);
     if (!this.lastCheckpoint) {
       this.resetToSummit();
       return;
@@ -164,6 +176,7 @@ export class SkiPhysics {
   }
 
   resetToPowderZone() {
+    this.practiceGate=null;
     const pz = this.world.manifest.powderZone;
     if (!pz) { this.resetToTrail(this.world.heroTrail.id); return; }
     this.activeTrail = this.world.heroTrail;
@@ -595,7 +608,9 @@ export class SkiPhysics {
     // The start trail still controls timing, including after a turn.
     const activeEnd = this.activeTrail.points[this.activeTrail.points.length - 1];
     const distToActiveEnd = Math.hypot(x - activeEnd[0], z - activeEnd[2]);
-    if (!this.finished && timingZone(this.activeTrail,this.verticalDrop,this.pos.y,distToActiveEnd,this.grounded,this.pos)) {
+    const trainingEnd=this.practiceGate&&this.grounded&&this.runDistanceM>96&&
+      (distToActiveEnd<38||this.world.manifest.baseAreas.some(b=>Math.hypot(x-b.x,z-b.z)<60));
+    if (!this.finished && (trainingEnd||timingZone(this.activeTrail,this.verticalDrop,this.pos.y,distToActiveEnd,this.grounded,this.pos))) {
       let nearestBase = this.world.manifest.baseAreas[0];
       let minBD = Infinity;
       for (const b of this.world.manifest.baseAreas) {

@@ -4,6 +4,7 @@ import {SkiPhysics} from '../sim/js/physics.js';
 import {JunctionGuidance,guideLayout,placeGuide} from '../sim/js/junction-guidance.js';
 import {samplePiste} from '../sim/js/piste-index.js';
 import {TurnRibbon} from '../sim/js/turn-ribbon.js';
+import {GhostSystem} from '../sim/js/ghost.js';
 import {Group} from '../sim/vendor/three.module.min.js';
 
 const world=readWorld();
@@ -128,3 +129,52 @@ for(const board of ['snowboard','ski'])for(const pinned of [false,true]){
   }
 }
 console.log('J1 switch frames',samples.map(s=>s[3]).join(' '));
+
+// Practice drops must start with the requested choice, including on runs
+// where two turnoffs are less than one approach length apart.
+const ghost=new GhostSystem(new Group());
+let tested=0;
+for(const tr of world.featuredTrails){
+  for(const node of world.arJunctionsByTrail.get(tr.id)||[]){
+    for(const board of ['snowboard','ski']){
+      p.setBoardType(board);
+      p.resetToTrail(tr.id,node);
+      const start=p.pos.clone();
+      assert.ok(p.practiceGate===node);
+      assert.equal(p.verticalDrop,0);
+      g.clear();
+      g.update(dt);
+      assert.ok(g.node===node);
+      assert.ok(node.distM-g.along>38&&node.distM-g.along<77);
+      g.toggle(0);
+      let arrived=false;
+      for(let i=0;i<720;i++){
+        p.step(dt,{});
+        g.update(dt);
+        assert.ok(!p.finished&&!p.netBounceTimer&&!p.crashTimer,node.id);
+        assert.ok(p.currentTrail===tr&&g.node===node,node.id+' lost during approach');
+        if(node.distM-g.along<=6){arrived=true;break}
+      }
+      assert.ok(arrived,node.id);
+      p.rewindToLastJunction();
+      g.clear();g.update(dt);
+      assert.ok(g.node===node&&p.pos.distanceTo(start)<.001);
+      assert.equal(p.tracker.pin,null);
+      assert.equal(p.elapsedSec,0);
+      assert.equal(p.runDistanceM,0);
+      tested++;
+    }
+    // Even a previously initialized competition cannot persist a cut run.
+    ghost.startRun(tr.id);
+    p.elapsedSec=20;
+    const result=ghost.finishRun(p,120);
+    assert.equal(result.isNewPB,false);
+    assert.equal(result.shareToken,null);
+    assert.equal(ghost.recording.length,0);
+    ghost.startRun(null);
+    assert.equal(ghost.ghostVisible,false);
+    p.resetToTrail(tr.id);
+    assert.equal(p.practiceGate,null);
+  }
+}
+console.log(tested,'practice drops with R, no accidental records or share tokens');

@@ -884,7 +884,7 @@ async function init() {
   }
 
   // 空降开滑
-  function launchDrop(dropId, mission = null, immediate = false) {
+  function launchDrop(dropId, mission = null, immediate = false, practiceGate = null) {
     clearFinish();
     audio.unlock();
     activeMission = mission;
@@ -899,8 +899,9 @@ async function init() {
       phys.resetToPowderZone();
       ghost.startRun('zone-powder');
     } else {
-      phys.resetToTrail(dropId);
-      ghost.startRun(dropId);
+      phys.resetToTrail(dropId,mission?null:practiceGate);
+      ghost.startRun(phys.practiceGate?null:dropId);
+      if(phys.practiceGate)setArMarkersEnabled(true);
     }
 
     npcSkiers.seedAroundPlayer(phys);
@@ -1241,6 +1242,16 @@ async function init() {
     riderVis.snapRig(phys);
   }
 
+  function retryGate(){
+    phys.rewindToLastJunction();
+    resetContact();
+    if(phys.practiceGate){
+      zones.resetRun();
+      npcSkiers.seedAroundPlayer(phys);
+    }
+    camRig.snap(phys);
+  }
+
   function toggleBoard() {
     const next = phys.boardType === 'snowboard' ? 'ski' : 'snowboard';
     phys.setBoardType(next);
@@ -1331,7 +1342,7 @@ async function init() {
     if (e.code === 'KeyH') { e.preventDefault(); setMinimalHud(!minimalHud); return; }
     if (e.code === 'KeyV') { e.preventDefault(); cycleCamPreset(); return; }
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
-    if (e.code === 'KeyR') { e.preventDefault(); phys.rewindToLastJunction(); resetContact(); camRig.snap(phys); return; }
+    if (e.code === 'KeyR') { e.preventDefault(); if(!e.repeat)retryGate(); return; }
     if (e.code === 'KeyY') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
     if (e.code === 'Space') { e.preventDefault(); jumpQueued = true; return; }
     const action = keyMap[e.code];
@@ -1352,6 +1363,10 @@ async function init() {
   });
 
   if (ui.btnSbLiftDrop) ui.btnSbLiftDrop.addEventListener('click', () => launchLiftExit(selectedLiftExitId, false));
+  $('btn-practice').addEventListener('click',()=>{
+    const gate=sandbox.profile.gate;
+    if(gate&&gate.trailId===selectedDropId)launchDrop(selectedDropId,null,true,gate);
+  });
   ui.btnSbDrop.addEventListener('click', () => launchDrop(selectedDropId, null, false));
   ui.btnSbStartMission.addEventListener('click', () => {
     if (selectedMission) launchDrop(selectedMission.startTrailId, selectedMission, false);
@@ -1394,7 +1409,7 @@ async function init() {
   });
   ui.btnCam.addEventListener('click', toggleCamera);
   ui.btnBoardToggle.addEventListener('click', toggleBoard);
-  ui.btnRewind.addEventListener('click', () => { phys.rewindToLastJunction(); resetContact(); camRig.snap(phys); });
+  ui.btnRewind.addEventListener('click',retryGate);
   ui.btnMap.addEventListener('click', toggleFullMap);
   ui.btnMapExpand.addEventListener('click', toggleFullMap);
   ui.btnFullmapClose.addEventListener('click', toggleFullMap);
@@ -1512,7 +1527,10 @@ async function init() {
     const startId = params.get('trail') || 'd14-qingyun';
     selectedDropId=startId;
     mapMode='free';
-    launchDrop(startId, null, true);
+    const gateNumber=Number(params.get('practice'));
+    const gate=Number.isSafeInteger(gateNumber)&&gateNumber>0
+      ?world.arJunctionsByTrail.get(startId)?.[gateNumber-1]:null;
+    launchDrop(startId, null, true, gate);
   } else if(params.get('map')==='1'){
     enterSandbox();
   } else {
@@ -1544,6 +1562,7 @@ async function init() {
       npcCount: npcSkiers.agents.length,
       liftExitCount: (world.liftExits || []).length,
       arMarkersEnabled,
+      practiceGate:phys.practiceGate?.id||null,
       arMarkersCount: guides.markers.length,
       arMarkers: guides.markers.map(item=>({...item})),
       arDebug: {...guides.debug},
@@ -1902,6 +1921,9 @@ async function init() {
       ui.hudHeroMeta.textContent='偏离任务路线　·　按 R 返回岔口';
     }else if(lock){
       ui.hudHeroMeta.textContent='引导至 '+lock.display+'　·　再选取消';
+    }else if(phys.practiceGate){
+      const again=ui.touchLayer.hidden?'按 R 重试':'更多里可重试';
+      ui.hudHeroMeta.textContent='岔口练习　·　'+again;
     }else if(hasOffTrail){
       ui.hudHeroMeta.textContent='往 '+shortBase+'　·　按 R 返回岔口';
     }else if(j?.code&&!arMarkersEnabled){
@@ -1938,7 +1960,7 @@ async function init() {
     $('speed-ruler-fill').style.transform='scaleX('+Math.min(1,spdKmh/120).toFixed(3)+')';
     ui.hudTime.textContent = formatTime(phys.elapsedSec);
 
-    let stanceText = '自由滑行';
+    let stanceText = phys.practiceGate?'岔口练习':'自由滑行';
     if (phys.crashTimer > 0) stanceText = '摔倒起身';
     else if (zones.isJibbing) stanceText = phys.boardType==='ski'?'双板直滑':'横板滑箱';
     else if (phys.isGrabbing&&!phys.grounded) stanceText = phys.boardType==='ski'?'空中收腿':'空中抓板';
@@ -2043,12 +2065,12 @@ async function init() {
       ui.finPbBadge.hidden=!pbRes.isNewPB;
       ui.finTitle.textContent=phys.finishBase.replace(/^Base-\d+\s*·?\s*/,'').split(/[(（]/)[0].trim();
       ui.finSub.classList.toggle('race-line',ghost.isChallengerActive);
-      ui.finSub.textContent=ghost.isChallengerActive?raceResult(phys.elapsedSec,ghost.challengerData):activeMission?'任务「'+activeMission.name+'」结束':'';
+      ui.finSub.textContent=phys.practiceGate?'岔口练习结束':ghost.isChallengerActive?raceResult(phys.elapsedSec,ghost.challengerData):activeMission?'任务「'+activeMission.name+'」结束':'';
       ui.finTime.textContent = formatTimeTenths(phys.elapsedSec);
       ui.finMaxSpd.textContent = `${Math.round(phys.maxSpeedReached * 3.6)} km/h`;
       ui.finDrop.textContent = `${Math.round(phys.verticalDrop)} m`;
       ui.finTrick.textContent = String(zones.trickScore);
-      ui.finPbDelta.textContent=pbRes.deltaSec===null?'首次完赛':
+      ui.finPbDelta.textContent=phys.practiceGate?'练习不计纪录':pbRes.deltaSec===null?'首次完赛':
         Math.abs(pbRes.deltaSec)<.05?'追平纪录':
         '比纪录'+(pbRes.deltaSec<0?'快':'慢')+Math.abs(pbRes.deltaSec).toFixed(1)+' 秒';
       ui.finRouteChain.innerHTML = phys.routeChain
@@ -2091,9 +2113,9 @@ async function init() {
       imprints.advance(rawDt,atmosphere.precipitation);
       ribbon.update(phys);
       spray.update(rawDt, phys, QUALITY_TIERS[qualityIdx].particleScale);
-      ghost.update(rawDt, phys, phys.runDistanceM);
+      if(!phys.practiceGate)ghost.update(rawDt, phys, phys.runDistanceM);
       npcSkiers.update(rawDt, phys);
-      passport.update(rawDt, phys, atmosphere.getCurrent().id);
+      if(!phys.practiceGate)passport.update(rawDt,phys,atmosphere.getCurrent().id);
       camRig.update(rawDt, phys, world);
       updateArTrailMarkers(rawDt, false);
       audio.update(phys, true);

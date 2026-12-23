@@ -218,10 +218,10 @@ export class GhostSystem {
     this.sampleScale=1;
     this.recording = [];
     this.recordTimer = 0;
-    this.pbData = this.loadPB(trailId);
+    this.pbData = trailId?this.loadPB(trailId):null;
     this.splitDeltaSec = null;
 
-    const useChallenger = Boolean(this.challengerData && this.challengerData.trailId === trailId);
+    const useChallenger = Boolean(trailId&&this.challengerData&&this.challengerData.trailId===trailId);
     this.isChallengerActive = useChallenger;
     this.ghostLabel = useChallenger ? this.challengerData.nick || '雪友' : '个人最佳';
 
@@ -310,7 +310,7 @@ export class GhostSystem {
   }
 
   finishRun(phys, progressDistM) {
-    if (!this.activeTrailId || phys.elapsedSec < 4) {
+    if (phys.practiceGate||!this.activeTrailId||phys.elapsedSec<4) {
       return { isNewPB: false, prevBest: this.pbData?.bestTime ?? null, deltaSec: null, shareToken: null };
     }
     this.recording.push(snapshot(phys,progressDistM));
