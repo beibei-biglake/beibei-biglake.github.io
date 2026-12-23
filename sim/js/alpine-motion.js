@@ -25,7 +25,7 @@ export function palmBasis(bones, side) {
 
 // Closed-form shoulder and elbow solve. Keep the authored forearm twist
 // and change the flexion in the plane through the elbow guide.
-function twoBoneArm(bones, side) {
+export function twoBoneArm(bones, side) {
   const upper = bones['upper_arm_'+side], elbow = bones['forearm_'+side];
   const wrist = bones['hand_'+side], board = bones.board_root;
   const a = elbow.position.length(), b = wrist.position.length();
@@ -54,7 +54,7 @@ function twoBoneArm(bones, side) {
       v.premultiply(swing.setFromUnitVectors(current,lowerDir));
       upper.quaternion.slerp(goal.copy(base).invert().multiply(u),weight);
       elbow.quaternion.slerp(goal.copy(u).invert().multiply(v),weight);
-      wrist.quaternion.slerp(goal.copy(v).invert().multiply(grip),weight);
+      if(grip)wrist.quaternion.slerp(goal.copy(v).invert().multiply(grip),weight);
     },
   };
 }
@@ -147,6 +147,15 @@ function skiArm(rig, side) {
           +.026*unweight+.043*rig.landSquash,
         shoulder.z+MathUtils.lerp(.309+.056*outer-.084*inside+drive-cycle-.14*air,.381,tuck)
       );
+      const action=phys.action;
+      if(action){
+        const beat=side*action.reach;
+        const danger=Math.max(0,side*action.glance);
+        waypoint.x+=side*(.054*action.novice-.024*action.expert-.092*danger+.052*inside)*use;
+        waypoint.z+=(.102*beat+.034*outer-.048*inside+.038*action.expert-.065*danger)*use;
+        waypoint.y+=(.06*beat+.049*action.rise-.073*inside+.053*outer+.035*action.wave*side+
+          .049*action.novice+.068*danger)*use;
+      }
       elbow.set(side*(.351+.13*inside+.28*tuck),-.883,-.61);
       forward.set(side*(.15-.44*tuck+.062*inside),-.119-.132*speed+.224*open-.193*tuck+.32*air,1).normalize();
       v.set(side*forward.z,0,-side*forward.x).normalize();

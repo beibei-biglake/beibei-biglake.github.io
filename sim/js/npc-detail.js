@@ -1,3 +1,5 @@
+import {fitSkierBalance} from './npc-motion.js';
+import {CrowdView} from './crowd-view.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { RiderRigController } from './rider-rig.js';
 import { cloneGuest } from './npc-poses.js';
@@ -32,6 +34,7 @@ function makeGuest(source, player, spec) {
   const ski=template.isSki;
   const {group,mesh}=cloneGuest(template.skinnedMesh);
   const rig=new RiderRigController(group,template.modelKey,spec);
+  fitSkierBalance(rig);
   const palette=wardrobeUniforms();
   const site={value:group.position};
   const light={uniforms:{...player.kitLight.uniforms,uKitSite:site}};
@@ -86,6 +89,7 @@ function makeGuest(source, player, spec) {
       phys.vel.copy(c.forward).multiplyScalar(ag.speed);
       phys.vel.y+=ag.vy;
       phys.speed=ag.speed;
+      phys.action=ag.action;
       phys.grounded=ag.hop<.002;
       phys.leanAngle=ag.lean*Math.max(0,1-ag.hop);
       phys.tuckAmount=Math.min(1,ag.tuck*(advanced?1.21:.97));
@@ -108,68 +112,41 @@ function makeGuest(source, player, spec) {
 }
 
 export function nearSkiers(system,player,spec) {
-  if(!player?.kitLight)return null;
-  const sources=[wardrobeSource(player.snowboardRig),wardrobeSource(player.skiRig)];
-  if(!sources.some(Boolean))return null;
-  const pool=[], nearby=[], active=new Set();
-  const hidden=new THREE.Matrix4().makeTranslation(0,-100000,0);
-  const heading=new THREE.Vector3(), delta=new THREE.Vector3();
-  const saved=new Map();
+  const sources=player?.kitLight
+    ?[wardrobeSource(player.snowboardRig),wardrobeSource(player.skiRig)]
+    :[null,null];
+  const view=new CrowdView(),middle=[false,false];
+  for(const batch of system.instancedBatches){
+    if(batch.level===2)middle[Number(batch.isSki)]=true;
+  }
+  const pool=[];
   function reset(){
     for(const slot of pool)slot.release();
-    active.clear();
-    for(const batch of system.instancedBatches)for(const a of batch.list){
-      if(saved.has(a))for(const mesh of batch.meshes){
-        mesh.setMatrixAt(a.batchSlot,saved.get(a));
-        mesh.instanceMatrix.needsUpdate=true;
-      }
+    for(const a of system.agents){a.level=0;a.batchSlot=-1}
+    Object.assign(view.stats,{visible:0,near:0,middle:0,far:0});
+    for(const batch of system.instancedBatches)for(const mesh of batch.meshes){
+      mesh.visible=false;
+      mesh.count=0;
     }
-    saved.clear();
   }
   return {
-    pool,active,reset,
-    sync(camera,segments){
+    pool,reset,stats:view.stats,
+    sync(camera,segments,options){
       if(!system.enabled||!system.group.visible)return;
-      const budget=segments>=128?5:segments>=64?4:segments>=48?2:1;
-      const radius=segments>=128?49:segments>=64?38:segments>=48?26:13;
-      camera.getWorldDirection(heading);
-      nearby.length=0;
-      for(const a of system.agents){
-        if(!sources[Number(a.isSki)])continue;
-        delta.subVectors(a.contact.center,camera.position);
-        const d=delta.length();
-        // Hold a slot through a pass, even as two riders cross one
-        // another. Drop anyone comfortably behind the camera.
-        if(d>radius+(a.close?7:0)||delta.dot(heading)<-4)continue;
-        a.priority=d-(a.close?5:0);
-        nearby.push(a);
-      }
-      nearby.sort((a,b)=>a.priority-b.priority);
-      active.clear();
-      for(let i=0;i<Math.min(budget,nearby.length);i++)active.add(nearby[i]);
-      for(const slot of pool)if(slot.guest&&!active.has(slot.guest))slot.release();
-      for(const a of active){
+      view.choose(system.agents,camera,segments,sources,middle,options);
+      for(const slot of pool)if(slot.guest&&slot.guest.level!==3)slot.release();
+      for(const a of view.list){
+        if(a.level!==3)continue;
         const source=sources[Number(a.isSki)];
-        let slot=pool.find(o=>o.guest===a) || pool.find(o=>!o.guest&&o.source===source);
-        if(!slot) {
+        let slot=pool.find(o=>o.guest===a)||pool.find(o=>!o.guest&&o.source===source);
+        if(!slot){
           slot=makeGuest(source,player,spec);
           pool.push(slot);
           system.group.add(slot.group);
         }
         slot.update(a,system.world,system.elapsed);
       }
-      // Swap only the matching instance. This also works when the camera
-      // is moved around during a paused photograph or a cable-car ride.
-      for(const batch of system.instancedBatches)for(const a of batch.list){
-        if(!saved.has(a)&&!a.close)continue;
-        const matrix=a.close?hidden:saved.get(a);
-        if(a.close)saved.set(a,a.skierMatrix);
-        else saved.delete(a);
-        for(const mesh of batch.meshes){
-          mesh.setMatrixAt(a.batchSlot,matrix);
-          mesh.instanceMatrix.needsUpdate=true;
-        }
-      }
+      for(const batch of system.instancedBatches)view.submit(batch);
     },
   };
 }

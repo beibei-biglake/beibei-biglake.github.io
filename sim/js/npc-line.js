@@ -133,12 +133,15 @@ function yieldTo(a,dx,dz,vx,vz,rival=-1) {
   // A short controlled skid can open the last metre when a faster
   // rider changes edge during a pass. Correct perpendicular to the
   // relative velocity. Never move or slow down the human player.
-  const target=isPlayer?1.93:1.42;
-  if(seconds>0&&seconds<.68&&miss2<target*target&&!a.airDuration){
+  // A slow catch-up needs more lead time than overtaking at race speed.
+  // At 24 Hz, two skiers can each cover a boot length in a single tick.
+  const target=isPlayer?1.93:1.81;
+  const horizon=isPlayer?.68:.97;
+  if(seconds>0&&seconds<horizon&&miss2<target*target&&!a.airDuration){
     const length=Math.max(1,Math.hypot(vx,vz));
     const normalX=-vz/length,normalZ=vx/length;
     const miss=dx*normalX+dz*normalZ;
-    const scale=(isPlayer?1:.73)*(1-smoothstep(seconds,.42,.68));
+    const scale=(isPlayer?1:.79)*(1-smoothstep(seconds,isPlayer?.42:.58,horizon));
     const drift=scale*clamp((target-Math.abs(miss))/(seconds+.042),0,isPlayer?4.83:3.2);
     const sign=miss<0?1:-1;
     a.correctX+=sign*normalX*drift;
@@ -258,6 +261,7 @@ export function advanceSkier(a,agents,phys,dt) {
   const sine=Math.sin(angle);
   const steering=2*speed*(Math.cos(angle)>0?sine:Math.sign(sine))/gap;
   const targetRate=clamp(steering,-limit*inward,limit*inward);
+  a.targetRate=targetRate;
   const airborne=a.airDuration>0;
   if(airborne) a.rate*=Math.exp(-dt*12);
   else a.rate+=clamp((targetRate-a.rate)*(1-Math.exp(-dt*13.8)),-dt*6.4,dt*6.4);

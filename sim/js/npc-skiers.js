@@ -2,7 +2,8 @@ import { buildGuide, nearestDistance, startLine, joinLine, advanceSkier, animate
 import { nearSkiers } from './npc-detail.js';
 import { jacketColors as JACKET_COLORS, wardrobeFor, dressCrowd } from './npc-wardrobe.js';
 import { SnowContact } from './snow-contact.js';
-import { blendNpcPose, makeNpcPoses } from './npc-poses.js';
+import {skierAction,readSkier} from './npc-motion.js';
+import { makeNpcPoses } from './npc-poses.js';
 import { NpcWake } from './npc-wake.js';
 import * as THREE from '../vendor/three.module.min.js';
 
@@ -191,7 +192,6 @@ export class NpcSkiersSystem {
     }
 
     this.wake = new NpcWake(this.group,NPC_COUNT,light,air);
-    this.pose = {morphTargetInfluences:new Float32Array(5)};
     this.night = {value:0};
     this.surfaceInput = {
       pos:new THREE.Vector3(),vel:new THREE.Vector3(),grounded:true,
@@ -205,10 +205,6 @@ export class NpcSkiersSystem {
     const hasGlbNpc = Boolean(modelSlots?.npcSnowboardParts?.length && modelSlots?.npcSkiParts?.length);
     this.useInstancedGlb = hasGlbNpc;
     this.instancedBatches = [];
-    this._dummy = new THREE.Object3D();
-    this._bank = new THREE.Quaternion();
-    this._bankAngles = new THREE.Euler();
-
     const baseTables = this.featuredTables.length ? this.featuredTables : [...this.trailTables.values()];
     for (let i = 0; i < NPC_COUNT; i++) {
       const style = STYLE_PROFILES[i % STYLE_PROFILES.length];
@@ -236,8 +232,8 @@ export class NpcSkiersSystem {
       const speed = style.minSpd + rnd() * (style.maxSpd - style.minSpd);
 
       this.agents.push({
-        id: i, look: wardrobeFor(i), close: false, skierMatrix: new THREE.Matrix4(),
-        style,
+        id: i, look: wardrobeFor(i), close: false, level:0,
+        style,action:skierAction(style.id),
         isSki,
         jacketHex,
         table,
@@ -258,7 +254,6 @@ export class NpcSkiersSystem {
         yaw: 0,
         lean: 0,
         hopPhase: rnd() * Math.PI * 2,
-        batchSlot: -1,
         contact: new SnowContact(),
         pitch: 0, hop: 0, tuck: 0, emit: 0, landing: 0,
         detail: false,
@@ -267,41 +262,47 @@ export class NpcSkiersSystem {
 
     // 两种滑行姿态各自合批，换色和背包由实例属性控制。
     if (hasGlbNpc) {
-      const colorTmp = new THREE.Color();
-      const buildTypeBatch = (isSkiType, parts) => {
-        const list = this.agents.filter((a) => a.isSki === isSkiType);
-        if (list.length === 0) return;
-        list.forEach((ag, slotIdx) => { ag.batchSlot = slotIdx; });
-
-        const meshes = [];
-        const posedParts = makeNpcPoses(parts,isSkiType,modelSlots);
-        for (const part of posedParts || parts) {
-          const mat = part.material ? part.material.clone() : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68 });
-          if (part.geometry?.attributes?.color) {
-            mat.vertexColors = true;
+      this.group.name='On-piste skiers';
+      const buildBatch=(isSki,parts,level)=>{
+        if(!parts?.length)return;
+        const list=this.agents.filter(a=>a.isSki===isSki);
+        if(!list.length)return;
+        const posed=makeNpcPoses(parts,isSki,modelSlots);
+        if(level===2&&!posed)return;
+        const meshes=[],dress=[];
+        for(const part of posed||parts){
+          const mat=part.material?part.material.clone():new THREE.MeshStandardMaterial({roughness:.68});
+          if(part.geometry.attributes.color){
+            mat.vertexColors=true;
             mat.color?.setHex(0xffffff);
           }
-          const isJacket = mat.name === 'NPC_Jacket';
-          const inst = new THREE.InstancedMesh(part.geometry, mat, list.length);
-          if (posedParts) dressCrowd(inst,list,this.night);
+          const inst=new THREE.InstancedMesh(part.geometry,mat,list.length);
           inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-          inst.castShadow = true;
-          inst.receiveShadow = true;
-          inst.frustumCulled = false;
-          if (isJacket) {
-            list.forEach((ag, slotIdx) => {
-              colorTmp.setHex(ag.jacketHex);
-              inst.setColorAt(slotIdx, colorTmp);
+          inst.castShadow=inst.receiveShadow=true;
+          inst.frustumCulled=false;
+          inst.name=(level===2?'Approach ':'Distant ')+(isSki?'ski':'board');
+          if(posed){
+            dress.push(dressCrowd(inst,list,this.night));
+            // Allocate the full morph texture before the visible count is
+            // reduced. It must also fit a later frame with more skiers.
+            inst.setMorphAt(0,{morphTargetInfluences:new Float32Array(part.geometry.morphAttributes.position.length)});
+          }else if(mat.name==='NPC_Jacket'){
+            const tint=new THREE.Color();
+            dress.push((i,look)=>{
+              inst.setColorAt(i,tint.setHex(look.palette[0]));
+              inst.instanceColor.needsUpdate=true;
             });
-            if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-          }
+          }else dress.push(null);
+          inst.visible=false;
           this.group.add(inst);
           meshes.push(inst);
         }
-        this.instancedBatches.push({ list, meshes, animated:Boolean(posedParts) });
+        this.instancedBatches.push({list,meshes,dress,level,isSki,animated:!!posed});
       };
-      buildTypeBatch(false, modelSlots.npcSnowboardParts);
-      buildTypeBatch(true, modelSlots.npcSkiParts);
+      buildBatch(false,modelSlots.npcSnowboardParts,1);
+      buildBatch(true,modelSlots.npcSkiParts,1);
+      buildBatch(false,modelSlots.guestSnowboardParts,2);
+      buildBatch(true,modelSlots.guestSkiParts,2);
     }
 
     this.proximity = hasGlbNpc ? nearSkiers(this,player,modelSlots.rigSpec) : null;
@@ -507,6 +508,7 @@ export class NpcSkiersSystem {
       advanceSkier(ag,this.agents,phys,safeDt);
       const height=this.world.snowHeight || this.world.getHeight;
       const landed=animateSkier(ag,height,safeDt);
+      readSkier(ag,phys,safeDt,this.elapsed,fresh);
       const {wx,wz,contact:c,hop:hopY}=ag;
       const wasNear=ag.detail;
       ag.detail=ag.close || (wx-px)**2+(wz-pz)**2<125*125;
@@ -536,6 +538,7 @@ export class NpcSkiersSystem {
         c.fresh=false;
       }
       ag.wy=c.center.y+c.lift*c.normal.y+hopY;
+      ag.action.bank=c.roll;
 
       if (!this.useInstancedGlb && ag.root) {
         ag.root.position.copy(c.center).addScaledVector(c.normal,c.lift);
@@ -545,31 +548,7 @@ export class NpcSkiersSystem {
       }
     }
 
-    // 先更新远景批次，出图时依当前相机切换至近景骨架。
-    if (this.useInstancedGlb) {
-      const dummy = this._dummy;
-      for (const batch of this.instancedBatches) {
-        for (let k=0; k<batch.list.length; k++) {
-          const ag=batch.list[k], c=ag.contact;
-          dummy.scale.setScalar(ag.look.height);
-          dummy.position.copy(c.center).addScaledVector(c.normal,c.lift*ag.look.height);
-          dummy.position.y+=ag.hop;
-          const roll = ag.isSki && batch.animated ? 0 : c.roll;
-          this._bank.setFromEuler(this._bankAngles.set(ag.pitch,ag.spin,roll));
-          dummy.quaternion.copy(c.ground).multiply(this._bank);
-          dummy.updateMatrix();
-          ag.skierMatrix.copy(dummy.matrix);
-          if (batch.animated) blendNpcPose(this.pose.morphTargetInfluences,ag.lean,ag.tuck,ag.hop/.42);
-          for (const inst of batch.meshes) {
-            inst.setMatrixAt(k,dummy.matrix);
-            if (batch.animated) inst.setMorphAt(k,this.pose);
-          }
-        }
-        for (const inst of batch.meshes) {
-          inst.instanceMatrix.needsUpdate=true;
-          if (batch.animated) inst.morphTexture.needsUpdate=true;
-        }
-      }
-    }
+    // The active camera (including a paused photograph) chooses and
+    // submits each skier exactly once, immediately before rendering.
   }
 }

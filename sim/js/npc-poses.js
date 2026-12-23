@@ -1,5 +1,6 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { RiderRigController } from './rider-rig.js';
+import {fitSkierBalance,skierAction} from './npc-motion.js';
 import { fitPoles } from './ski-poles.js';
 
 export function cloneGuest(model,geometry=model.geometry){
@@ -29,16 +30,39 @@ export function cloneGuest(model,geometry=model.geometry){
   return {group,mesh};
 }
 
-export function blendNpcPose(weights,lean,tuck,air) {
-  tuck = THREE.MathUtils.clamp(tuck,0,1);
-  const flight = THREE.MathUtils.clamp(air,0,1);
-  const carve = THREE.MathUtils.clamp(lean/.54,-1,1)*(1-flight);
-  const spare = Math.max(0,1-flight-Math.abs(carve));
-  weights[0]=spare*(1-tuck);
-  weights[1]=Math.max(0,-carve);
-  weights[2]=Math.max(0,carve);
-  weights[3]=spare*tuck;
-  weights[4]=flight;
+// Neutral, two loaded edges, fast tuck, open flight, two edge changes,
+// compression and a fully reached grab. The deck and cuffs are sampled
+// from the same bind matrices as the live skeleton.
+const poses=[
+  {lean:0},{lean:-.54},{lean:.54},{tuck:1,speed:22},{air:true},
+  {reach:1,aim:-.66},{reach:-1,aim:.66},
+  {impact:1,tuck:.57,brake:.13},{air:true,grab:true},
+];
+export const poseCount=poses.length;
+
+export function blendNpcPose(weights,lean,tuck,air,action){
+  const {clamp}=THREE.MathUtils;
+  const fold=clamp(tuck,0,1),flight=clamp(air,0,1);
+  const grab=action?.grab||0;
+  const compression=action?Math.max(action.impact,action.preload,action.slip*.57):0;
+  const shift=action?clamp(action.reach+action.wave*.082,-1,1):0;
+  const carve=clamp(lean/.54,-1,1);
+  const load=(1-flight)*clamp(compression,0,1);
+  const edge=(1-flight-load)*(1-.21*fold)*Math.abs(carve);
+  const free=Math.max(0,1-flight-load-edge);
+  const release=free*Math.min(1,Math.abs(shift)+(action?.rise||0)*.53)*(1-fold);
+  weights[0]=Math.max(0,free*(1-fold)-release);
+  weights[1]=carve<0?edge:0;
+  weights[2]=carve>0?edge:0;
+  weights[3]=free*fold;
+  weights[4]=flight*(1-grab);
+  // Pressure can be low while the torso is still rising. Cross-fade
+  // through that instant so the pole hand never swaps in a single frame.
+  const across=THREE.MathUtils.smoothstep(shift,-.19,.19);
+  weights[5]=release*across;
+  weights[6]=release*(1-across);
+  weights[7]=load;
+  weights[8]=flight*grab;
 }
 
 // Bake absolute positions and normals only once. All far skiers in a
@@ -54,6 +78,7 @@ export function makeNpcPoses(parts,isSki,slots) {
   if(!model || model.skeleton.bones.length!==37)return null;
   const {group,mesh}=cloneGuest(model,low);
   const rig=new RiderRigController(group,isSki?'rider-ski':'rider-snowboard',slots.rigSpec);
+  fitSkierBalance(rig);
   const poles=fitPoles(rig,{value:0});
   const g=low.clone();
   g.deleteAttribute('skinIndex');
@@ -66,8 +91,13 @@ export function makeNpcPoses(parts,isSki,slots) {
   const flat={getHeight:()=>0};
   g.morphAttributes.position=[];
   g.morphAttributes.normal=[];
-  for(const [lean,tuck,air] of [[0,0,false],[-.54,0,false],[.54,0,false],[0,1,false],[0,0,true]]) {
-    const input={speed:14,leanAngle:lean,tuckAmount:tuck,brakeAmount:0,grounded:!air,airTime:air ? .28 : 0};
+  for(const pose of poses){
+    const {lean=0,tuck=0,speed=14,brake=0,air=false,grab=false,reach=0,aim=lean/.54,impact=0}=pose;
+    const action=skierAction();
+    Object.assign(action,{load:Math.abs(lean/.54),bank:isSki?0:lean*.73,aim,
+      reach,rise:Math.abs(reach),impact,grab:Number(grab),expert:.4,slip:brake});
+    const input={speed,action,leanAngle:lean,tuckAmount:tuck,brakeAmount:brake,
+      grounded:!air,airTime:air?.33:0,isGrabbing:grab};
     rig.time=0;
     rig.snapFromPhysics(input);
     rig.edgeAngle=isSki?lean*.66:0;
