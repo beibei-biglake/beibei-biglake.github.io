@@ -306,3 +306,74 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
   #hud .minipill-speed strong { text-shadow:0 2px 5px #001931ac; }
 
 }
+
+/* Trail entrance. The persistent corner readout already announces the name
+   to screen readers. This layer is purely visual, including the two rules. */
+@font-face {
+  font-family:"Trail Serif"; font-style:normal; font-weight:600;
+  src:url("./fonts/trail-serif.woff2") format("woff2"); font-display:swap;
+}
+.trail-arrival {
+  --size:clamp(26px,5.9vh,76px);
+  --space:72vw;
+  position:absolute; z-index:5; top:max(11.2vh,calc(var(--top) + 76px)); left:50%;
+  transform:translateX(-50%); width:max-content; text-align:center;
+  font:600 min(var(--size),calc(var(--space) / (var(--letters) * 1.55 - .55)))/1.15
+    "Trail Serif","Noto Serif SC","Songti SC",SimSun,serif;
+  color:white; white-space:nowrap; pointer-events:none; user-select:none;
+  text-shadow:0 .045em .085em #101927a8,0 .08em .34em #131b2aba,0 0 .86em #151f32b0;
+  animation:arrival-fade 2.8s ease-in-out both;
+}
+.arrival-name { display:block; letter-spacing:.55em; margin-right:-.55em; }
+.arrival-code {
+  display:flex; align-items:center; gap:.75em; margin-top:.35em;
+  font-size:.45em; line-height:1.18; letter-spacing:.36em;
+  text-shadow:0 .06em .14em #142030cc,0 .08em .48em #112237d9;
+}
+.arrival-code:empty { display:none; }
+.arrival-code::before,.arrival-code::after {
+  content:""; flex:1; height:max(1px,.055em);
+  background:linear-gradient(90deg,#fff2,#ffff 65%,#fffb);
+  box-shadow:0 1px .23em #1823378c;
+  transform-origin:right; animation:arrival-rule .67s .09s ease-out both;
+}
+.arrival-code::after {
+  margin-left:-.36em; transform-origin:left;
+  background:linear-gradient(270deg,#fff2,#ffff 65%,#fffb);
+}
+@keyframes arrival-fade {
+  0%,100% { opacity:0; }
+  16%,75% { opacity:1; }
+}
+@keyframes arrival-rule { from { transform:scaleX(0); } }
+@media(prefers-reduced-motion:reduce) {
+  .arrival-code::before,.arrival-code::after { animation:none; }
+}
+@media(min-width:1001px) {
+  body:not(.hud-minimal) .trail-arrival { --space:calc(95vw - 784px); }
+  .hud-minimal .trail-arrival { --space:min(72vw,calc(94vw - 416px)); }
+}
+@media(max-width:1000px),(max-height:600px) {
+  .trail-arrival { --size:clamp(22px,min(5.9vh,4.9vw),48px); top:max(11.2vh,calc(var(--top) + 70px)); }
+  body:not(.hud-minimal) .trail-arrival { visibility:hidden; }
+}
+@media(max-width:615px) and (min-height:491px),(max-width:537px) {
+  .trail-arrival { --size:min(8vw,4.8vh); --space:87vw; top:max(16vh,calc(var(--top) + 120px)); }
+  .hud-topleft:has(.mini-chip:not([hidden]):not(#hud-dist-left),.mission-cue:not([hidden])) ~ .trail-arrival {
+    top:max(18vh,calc(var(--top) + 146px));
+  }
+}
+@media(max-width:615px) and (min-height:491px) and (max-height:660px) {
+  /* On the smallest screens use the chip row for the duration of the title. */
+  #hud .hud-topleft:has(~ .trail-arrival:not([hidden])) .progress-chips { visibility:hidden; }
+  #hud .hud-topleft:not(:has(.mission-cue:not([hidden]))) ~ .trail-arrival {
+    top:calc(var(--top) + 114px); --size:min(7.5vw,4vh);
+  }
+}
+/* A summit stamp often unlocks on the very first downhill frame. */
+@media(min-width:616px) {
+  #hud .passport-toast { top:auto; bottom:calc(var(--low) + 62px); }
+}
+@media(min-height:500px) {
+  #hud.has-touch .passport-toast { bottom:calc(var(--low) + 118px); }
+}

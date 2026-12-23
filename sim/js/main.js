@@ -30,6 +30,7 @@ import { SpecialZonesSystem } from './zones.js';
 import { loadOptionalModelSlots } from './model-slots.js';
 import { NpcSkiersSystem } from './npc-skiers.js';
 import { formatTrailInfo } from './trail-format.js';
+import {TrailArrival} from './trail-arrival.js';
 import { AtmosphereController, buildNightFloodlightSystem } from './atmosphere.js';
 import { PassportSystem } from './passport.js';
 import {visorCenter} from './photo-lens.js';
@@ -400,6 +401,8 @@ async function init() {
   const phys = new SkiPhysics(world);
   phys.specialZones = zones;
   const guides=new ArGuides(world,phys,ui.arTrailLayer,scene,renderer.domElement,ui.touchLayer);
+  const arrivalLayer=$('trail-arrival');
+  const arrival=arrivalLayer&&new TrailArrival(arrivalLayer);
 
   const riderVis = new RiderVisuals(scene, modelSlots, sceneAnim.mountainLight.uniforms, atmosphere.sky.uniforms);
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
@@ -869,6 +872,7 @@ async function init() {
     const play=()=>{
       camRig.snap(phys);
       state='playing';
+      arrival?.start(phys);
       syncShadowActive();
       ui.hud.hidden=false;
       syncTouchUi();
@@ -1880,21 +1884,6 @@ async function init() {
   let smoothedSlopeDeg = 12;
   let lastHeroTrailKey = '';
   let hudTrail=null,hudPin=null;
-  let heroSwitchTimer = null;
-
-  function parseTrailCodeAndName(tr, inPowder) {
-    return formatTrailInfo(tr, inPowder);
-  }
-
-  function triggerHeroTrailSwitch() {
-    ui.hudTrailHero.classList.remove('is-switching');
-    void ui.hudTrailHero.offsetWidth;
-    ui.hudTrailHero.classList.add('is-switching');
-    if (heroSwitchTimer) clearTimeout(heroSwitchTimer);
-    heroSwitchTimer = setTimeout(() => {
-      ui.hudTrailHero.classList.remove('is-switching');
-    }, 1050);
-  }
 
   function updateArTrailMarkers(dt=.016,snap=false){
     if(!arMarkersEnabled||ui.hud.hidden||state!=='playing'&&state!=='inspect'){
@@ -1905,12 +1894,11 @@ async function init() {
   }
 
   function updateTriwingHud(slopeDisplay, tr, destText) {
-    const info = parseTrailCodeAndName(tr, phys.inPowderZone);
+    const info = formatTrailInfo(tr, phys.inPowderZone);
     const hasOffTrail=Boolean(phys.offTrailHint);
     const isMissionWrong=hasOffTrail&&activeMission&&!activeMission.highlightTrailIds.includes(tr?.id);
     const heroKey=[info.diffKey,info.code,info.name,isMissionWrong?'wrong':'route'].join('|');
     if (heroKey !== lastHeroTrailKey) {
-      const isSubsequent = lastHeroTrailKey !== '';
       lastHeroTrailKey = heroKey;
       ui.hudTrailHero.className = `tw-center tw-center--${info.diffKey}${isMissionWrong ? ' is-alert' : ''}`;
       ui.hudHeroShape.className = `tw-dot tw-dot--${info.diffKey}`;
@@ -1919,7 +1907,6 @@ async function init() {
       ui.hudHeroSep.hidden = !info.code||onlyCode;
       ui.hudHeroCode.textContent = info.code;
       ui.hudHeroName.textContent = onlyCode?'':info.name;
-      if (isSubsequent) triggerHeroTrailSwitch();
     }
 
     if (tr.isPark) {
@@ -2063,7 +2050,7 @@ async function init() {
       ui.hudGhostSplit.hidden = true;
     }
 
-    // 顶部横幅仅在触碰防护网时轻显（岔口预告与切道提醒已由风格 A 三翼 HUD 统一承接，避免重复叠加）
+    // 触网警告优先于雪道名。
     if (phys.netBounceTimer > 0) {
       ui.hudBanner.hidden = false;
       ui.hudBanner.classList.add('is-warn');
@@ -2107,6 +2094,7 @@ async function init() {
   function frame(now) {
     requestAnimationFrame(frame);
     if (pageHidden) { lastTs = now; return; }
+    if(state!=='playing')arrival?.dismiss();
     if(state==='photo'){lastTs=now;studio.frame();return;}
     if(state==='playing'||state==='ride'||state==='tour')trackFrame(now-lastTs);
     const rawDt = Math.max(0, Math.min(0.05, (now - lastTs) / 1000));
@@ -2148,6 +2136,8 @@ async function init() {
         updateHud();
         minimap.drawMini(phys, ghost);
       }
+      if(state==='playing'&&ui.hudBanner.hidden&&ui.trickToast.hidden)arrival?.update(phys,rawDt,guides);
+      else arrival?.dismiss();
     } else {
       audio.update(phys, false);
       if (state === 'sandbox' || state === 'swoop') {
