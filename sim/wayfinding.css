@@ -174,3 +174,9 @@
   .sb-depart .glyph { display:none; }
   .sb-depart .btn { font-size:11px; padding-inline:1px; }
 }
+
+.ar-aim { pointer-events:all; cursor:pointer; touch-action:manipulation; }
+.ar-on .ar-ray { stroke-width:2.7; }
+.ar-on .ar-aim circle { fill:var(--way); stroke:#f9fdff; stroke-width:2; }
+.ar-on .ar-aim path { fill:#071c32; }
+.ar-aim:hover circle { stroke:white; stroke-width:3.5; }

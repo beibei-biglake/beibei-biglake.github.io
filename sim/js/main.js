@@ -399,7 +399,7 @@ async function init() {
   const zones = new SpecialZonesSystem(scene, world);
   const phys = new SkiPhysics(world);
   phys.specialZones = zones;
-  const guides=new ArGuides(world,phys,ui.arTrailLayer,scene);
+  const guides=new ArGuides(world,phys,ui.arTrailLayer,scene,renderer.domElement);
 
   const riderVis = new RiderVisuals(scene, modelSlots, sceneAnim.mountainLight.uniforms, atmosphere.sky.uniforms);
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);

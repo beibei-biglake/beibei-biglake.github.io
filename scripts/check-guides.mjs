@@ -5,7 +5,7 @@ import {JunctionGuidance,guideLayout,placeGuide} from '../sim/js/junction-guidan
 import {samplePiste} from '../sim/js/piste-index.js';
 import {TurnRibbon} from '../sim/js/turn-ribbon.js';
 import {GhostSystem} from '../sim/js/ghost.js';
-import {Group} from '../sim/vendor/three.module.min.js';
+import {Group,Raycaster,Vector3} from '../sim/vendor/three.module.min.js';
 
 const world=readWorld();
 const p=new SkiPhysics(world);
@@ -22,6 +22,7 @@ function approach(node,remaining=10){
   assert.ok(g.node===node,'Missing approach to '+node.id);
 }
 const ribbon=new TurnRibbon(new Group());
+const cursor=new Raycaster(new Vector3(),new Vector3(0,-1,0)),results=[];
 const dimensions=[[320,568],[360,800],[430,932],[844,390],[568,320],[768,1024],[912,540],
   [1024,768],[1280,720],[1366,768],[1920,1080],[3440,1440]];
 let layouts=0,choices=0,vertices=0;
@@ -45,7 +46,15 @@ for(const node of nodes){
     g.toggle(i);
     assert.equal(p.tracker.pin,null);
     ribbon.draw(world,b,exits.length===1?0:i?1:-1,18,.7,1,3,0);
-    const pos=ribbon.mesh.geometry.attributes.position;
+    const {position:pos,uv}=ribbon.mesh.geometry.attributes;
+    let index=0;
+    for(let k=2;k<pos.count;k+=5)if(Math.abs(uv.getY(k)-6)<.4){index=k;break}
+    assert.ok(index>0);
+    cursor.ray.origin.fromBufferAttribute(pos,index);
+    cursor.ray.origin.y+=9;
+    assert.ok(ribbon.pick(cursor,results),'missed painted centre '+b.key);
+    ribbon.mesh.visible=false;
+    assert.equal(ribbon.pick(cursor,results),null);
     for(let j=0;j<pos.count;j++){
       const clearance=pos.getY(j)-world.getHeight(pos.getX(j),pos.getZ(j));
       assert.ok(clearance>.07&&clearance<.076,b.key+' paint clearance');

@@ -11,7 +11,7 @@ const px=x=>Math.round(x*2)*.5;
 const text=(el,v)=>{if(el.textContent!==v)el.textContent=v};
 const target=new THREE.Vector3();
 
-function createSlot(index,layer,svg,group,toggle){
+function createSlot(index,layer,svg,group,toggle,preview){
   const key=index+1;
   const card=document.createElement('button');
   card.type='button';
@@ -43,8 +43,26 @@ function createSlot(index,layer,svg,group,toggle){
   });
 
   const wire=document.createElementNS(ns,'g');
-  wire.innerHTML='<path class="ar-trace"/><path class="ar-ray"/><g class="ar-aim"><circle r="8"/><path d="M0 -4 4 0 0 4 -4 0Z"/></g>';
+  wire.innerHTML='<path class="ar-trace"/><path class="ar-ray"/><g class="ar-aim"><circle class="ar-hit" r="17" style="fill:transparent;stroke:none"/><circle r="8"/><path d="M0 -4 4 0 0 4 -4 0Z"/></g>';
   svg.appendChild(wire);
+  // Pointer previews do not select a route or change the course tracker.
+  // The endpoint can be tapped even when the card is far above it.
+  const dot=wire.lastElementChild;
+  for(const control of [card,dot]){
+    control.addEventListener('pointermove',e=>{
+      if(e.pointerType==='mouse'&&!e.buttons)preview(slot.exit);
+    });
+    control.addEventListener('pointerleave',()=>preview(null));
+  }
+  let mark=null;
+  dot.addEventListener('pointerdown',e=>{
+    mark=slot.exit;
+    dot.setPointerCapture(e.pointerId);
+  });
+  dot.addEventListener('click',()=>{
+    if(mark===slot.exit)toggle(index);
+    mark=null;
+  });
   const find=sel=>card.querySelector(sel);
   const slot={
     card,wire,measure:find('.ar-metre'),code:find('strong'),title:find('.ar-label'),
@@ -119,7 +137,7 @@ function pointTo(slot,box,sx,sy,show){
 }
 
 export class ArGuides {
-  constructor(world,p,layer,scene){
+  constructor(world,p,layer,scene,canvas){
     this.world=world;
     this.p=p;
     this.layer=layer;
@@ -135,15 +153,53 @@ export class ArGuides {
     const svg=document.createElementNS(ns,'svg');
     svg.setAttribute('aria-hidden','true');
     layer.replaceChildren(svg);
-    this.slots=[0,1].map(i=>createSlot(i,layer,svg,this.group,index=>this.select(index)));
+    this.slots=[0,1].map(i=>createSlot(i,layer,svg,this.group,index=>this.select(index),
+      exit=>this.preview(exit)));
+    this.bindSnow(canvas);
     this.hide();
   }
+  preview(exit){
+    if(this.layer.hidden||this.hover===exit||this.p.tracker.pin)return;
+    this.hover=exit;
+    this.draw(this.camera,this.quality,0,false);
+  }
+  bindSnow(canvas){
+    if(!canvas)return;
+    const ray=new THREE.Raycaster(),cursor=new THREE.Vector2(),results=[];
+    let down=null;
+    canvas.addEventListener('pointerdown',e=>{
+      down=null;
+      // A touch on the piste is reserved for edge control. The AR cards
+      // and their endpoint markers remain available for a deliberate tap.
+      if(e.button!==0||e.pointerType==='touch'||this.layer.hidden||!this.camera)return;
+      const rect=canvas.getBoundingClientRect();
+      cursor.set((e.clientX-rect.left)*2/rect.width-1,1-(e.clientY-rect.top)*2/rect.height);
+      ray.setFromCamera(cursor,this.camera);
+      let score=Infinity;
+      for(let i=0;i<this.nav.exits.length;i++){
+        const slot=this.slots[i];
+        const hit=slot.strip.pick(ray,results);
+        if(!hit||Math.abs(hit.uv.x)>=score)continue;
+        if(sightline(this.world,this.camera.position,hit.point)<-.46)continue;
+        score=Math.abs(hit.uv.x);
+        down={i,exit:slot.exit,id:e.pointerId,x:e.clientX,y:e.clientY};
+      }
+    });
+    canvas.addEventListener('pointerup',e=>{
+      if(down&&down.id===e.pointerId&&this.nav.exits[down.i]===down.exit&&
+        Math.hypot(e.clientX-down.x,e.clientY-down.y)<7)this.select(down.i);
+      down=null;
+    });
+    canvas.addEventListener('pointercancel',()=>{down=null});
+  }
   select(index){
+    this.hover=null;
     if(this.layer.hidden||!this.nav.toggle(index))return false;
     this.draw(this.camera,this.quality,0,false);
     return true;
   }
   hide(reset=true){
+    this.hover=null;
     this.group.visible=false;
     this.layer.hidden=true;
     this.markers.length=0;
@@ -173,6 +229,7 @@ export class ArGuides {
     }
     const steer=Number(input.right)-Number(input.left)||(Math.abs(p.leanAngle)>.17?Math.sign(p.leanAngle):0);
     const next=nav.update(dt,steer);
+    if(next!==prior||steer)this.hover=null;
     this.clock+=dt;
     if(!next&&!this.layer.hidden){
       this.hide(false);
@@ -198,8 +255,9 @@ export class ArGuides {
     this.draw(camera,quality,dt,snap||next!==prior||this.layer.hidden);
   }
   draw(camera,quality,dt,snap){
-    const {world,slots,nav,debug,markers}=this,{exits,focus,suggested,along}=nav;
+    const {world,slots,nav,debug,markers}=this,{exits,suggested,along}=nav;
     const {pin}=this.p.tracker;
+    const focus=pin||this.hover||nav.focus;
     const w=window.innerWidth,h=window.innerHeight;
     this.layer.hidden=false;
     this.group.visible=true;
@@ -233,6 +291,7 @@ export class ArGuides {
       const selected=locked?'pinned':on?'aimed':focus?'secondary':'';
       if(card.dataset.focus!==selected){
         card.dataset.focus=selected;
+        wire.classList.toggle('ar-on',on);
         card.setAttribute('aria-pressed',String(locked));
       }
       const near=left<34;

@@ -19,8 +19,8 @@ const fragmentShader=`
   void main(){
     float a=abs(paint.x);
     float s=paint.y;
-    float start=mix(-22.,-49.,weight);
-    float fade=smoothstep(start,start+15.,s)*(1.-smoothstep(50.,78.,s));
+    float start=mix(-24.,-93.,weight);
+    float fade=smoothstep(start,start+14.,s)*(1.-smoothstep(50.,78.,s));
     fade*=smoothstep(2.,13.,remaining+s);
     float edge=max(.006,fwidth(a)*.65);
     float r=1.-smoothstep(.72-edge,.92+edge,a);
@@ -44,14 +44,14 @@ const fragmentShader=`
   }
 `;
 
-const start=-50,rows=172,cols=5;
+const start=-94,rows=231,cols=5;
 // Fit a five-column strip to the rendered mesh, including the snow overlay.
 // Only rebuilt on a new decision or terrain detail change.
 export function traceTurn(world,b,lane,positions,uv){
   const ground=world.snowHeight||world.getHeight;
   let k=0,j=0;
   for(let row=0;row<rows;row++){
-    const s=start+row*.75;
+    const s=Math.max(start+row*.75,-b.hostDistM);
     const t=turnSample(world,b,s);
     const shift=lane*1.96*THREE.MathUtils.smootherstep(17-s,0,24);
     for(let col=0;col<cols;col++){
@@ -87,6 +87,21 @@ export class TurnRibbon {
     this.mesh.name='Snow · turn guide';
     this.mesh.renderOrder=2;
     group.add(this.mesh);
+  }
+
+  // The snow and the cursor use the same UV coordinates. Geometry extends
+  // beyond the visible paint for fades, so reject the transparent ends.
+  pick(ray,results){
+    if(!this.mesh.visible||this.uniforms.opacity.value<.075)return null;
+    const min=-24-69*this.uniforms.weight.value+3;
+    const remaining=this.uniforms.remaining.value;
+    results.length=0;
+    ray.intersectObject(this.mesh,false,results);
+    for(const hit of results){
+      const {x,y}=hit.uv;
+      if(Math.abs(x)<.95&&y>min&&y<69&&remaining+y>5)return hit;
+    }
+    return null;
   }
 
   draw(world,b,lane,left,emphasis,alpha,clock,quality){
