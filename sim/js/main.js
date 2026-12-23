@@ -1213,10 +1213,15 @@ async function init() {
       audio.unlock();
       pointers.add(e.pointerId);
       sync();
+      if(touchState.leftCount&&touchState.rightCount)guides.nav.tap=null;
+      else if(state==='playing')guides.tapEdge(sideKey==='leftCount'?'left':'right');
     });
     const end = (e) => { pointers.delete(e.pointerId); sync(); };
     el.addEventListener('pointerup', end);
-    el.addEventListener('pointercancel', end);
+    el.addEventListener('pointercancel', e=>{
+      if(pointers.has(e.pointerId))guides.nav.tap=null;
+      end(e);
+    });
     el.addEventListener('pointerleave', end);
   }
   bindTouchZone(ui.touchLeft, 'leftCount');
@@ -1351,7 +1356,12 @@ async function init() {
     if (e.code === 'KeyY') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
     if (e.code === 'Space') { e.preventDefault(); jumpQueued = true; return; }
     const action = keyMap[e.code];
-    if (action) { e.preventDefault(); input[action] = true; }
+    if (action) {
+      e.preventDefault();
+      if(!e.repeat&&(action==='left'||action==='right'))guides.tapEdge(action);
+      if(action==='down')guides.nav.tap=null;
+      input[action]=true;
+    }
   });
   window.addEventListener('keyup', (e) => {
     const action = keyMap[e.code];
@@ -2106,6 +2116,7 @@ async function init() {
       acc += rawDt;
       while (acc >= FIXED_DT) {
         const merged = getMergedInput();
+        guides.nav.consumeTap(merged);
         phys.step(FIXED_DT, merged);
         if (phys.collisionEvent) {
           const ev = phys.collisionEvent;

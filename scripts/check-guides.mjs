@@ -154,7 +154,7 @@ assert.equal(steeringCue(15,10,true,'right',false),'已锁定');
 assert.equal(steeringCue(6,18,false,'left',false),'已锁定');
 assert.equal(steeringCue(8,14,true,'straight',false),'已对准');
 assert.equal(steeringCue(12,18,true,'right',true),'向右转');
-for(const board of ['snowboard','ski'])for(const side of [-1,1]){
+for(const board of ['snowboard','ski'])for(const side of [-1,1])for(const duration of [0,8]){
   p.setBoardType(board);
   p.resetToTrail('d14-qingyun',first);
   g.clear();g.update(dt);
@@ -166,10 +166,23 @@ for(const board of ['snowboard','ski'])for(const side of [-1,1]){
     if(!pressed&&cue!=='已锁定'){
       assert.equal(cue,side===1?'轻点 D':'轻点 A');
       pressed=i;
+      const key=side<0?'left':'right';
+      g.tapEdge(key,null);
+      assert.equal(g.tap,null);
+      g.tapEdge(key,key);
+      const cancel={down:true};
+      g.consumeTap(cancel);
+      assert.deepEqual(cancel,{down:true});
+      assert.equal(g.tap,null);
+      g.tapEdge(key,key);
     }
-    const tap=pressed&&i-pressed<8?side:0;
-    p.step(dt,{left:tap<0,right:tap>0});
-    g.update(dt,tap);
+    const tap=pressed&&i-pressed<duration?side:0;
+    const keys={left:tap<0,right:tap>0};
+    g.consumeTap(keys);
+    const value=Number(keys.right)-Number(keys.left);
+    assert.equal(value,pressed&&i-pressed<Math.max(duration,6)?side:0);
+    p.step(dt,keys);
+    g.update(dt,value);
     if(pressed&&i>pressed+125)break;
   }
   assert.ok(pressed);

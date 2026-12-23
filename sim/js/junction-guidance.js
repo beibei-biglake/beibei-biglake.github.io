@@ -38,6 +38,7 @@ export class JunctionGuidance {
   }
   clear(){
     this.phys.tracker.pin=null;
+    this.tap=null;
     this.node=this.focus=this.suggested=null;
     this.exits=noExits;
     this.along=0;
@@ -45,10 +46,32 @@ export class JunctionGuidance {
     this.intentTime=0;
     this.hold=0;
   }
+  // A quick press and release can both arrive between renders. Keep
+  // exactly the requested edge for at most six physics steps, exclusively
+  // on the displayed cue. A pin by itself cannot generate an input.
+  tapEdge(key,cue){
+    const {tracker}=this.phys;
+    this.tap=null;
+    if(!tracker.pin||!this.node||cue!==key)return;
+    this.tap={exit:tracker.pin,key,steps:6,trail:this.phys.currentTrail};
+  }
+  consumeTap(keys){
+    const tap=this.tap;
+    if(!tap)return;
+    const p=this.phys;
+    if(tap.exit!==p.tracker.pin||tap.trail!==p.currentTrail||!p.grounded||
+      p.crashTimer>0||keys.down||keys.jump||keys[tap.key==='left'?'right':'left']){
+      this.tap=null;
+      return;
+    }
+    keys[tap.key]=true;
+    if(!--tap.steps)this.tap=null;
+  }
   toggle(index){
     const b=this.exits[index];
     if(!b)return false;
     const tracker=this.phys.tracker;
+    this.tap=null;
     tracker.pin=tracker.pin===b?null:b;
     this.focus=tracker.pin||this.suggested;
     return true;

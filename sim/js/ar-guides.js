@@ -212,6 +212,10 @@ export class ArGuides {
     });
     canvas.addEventListener('pointercancel',()=>{down=null});
   }
+  tapEdge(key){
+    const slot=this.slots.find(s=>s.exit===this.p.tracker.pin);
+    this.nav.tapEdge(key,slot?.cue&&!this.layer.hidden?slot.liveDir:null);
+  }
   select(index){
     this.hover=null;
     if(this.layer.hidden||!this.nav.toggle(index))return false;
@@ -219,6 +223,7 @@ export class ArGuides {
     return true;
   }
   hide(reset=true){
+    this.nav.tap=null;
     this.hover=null;
     this.group.visible=false;
     this.layer.hidden=true;
