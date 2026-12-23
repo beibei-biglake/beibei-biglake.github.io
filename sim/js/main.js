@@ -30,6 +30,7 @@ import { SpecialZonesSystem } from './zones.js';
 import { loadOptionalModelSlots } from './model-slots.js';
 import { NpcSkiersSystem } from './npc-skiers.js';
 import { formatTrailInfo } from './trail-format.js';
+import {liftApproach} from './lift-transfer.js';
 import {TrailArrival} from './trail-arrival.js';
 import { AtmosphereController, buildNightFloodlightSystem } from './atmosphere.js';
 import { PassportSystem } from './passport.js';
@@ -597,13 +598,13 @@ async function init() {
         point.set(0,1.18,0).applyMatrix4(ride.car.matrix);
         code=ride.route.name;
         title=code+' 索上行';
-        detail=(ride.car.id+1)+' 号厢';
+        detail=(ride.car.id+1)+(ride.route.chair?' 号椅':' 号厢');
         code='';
       }else{
         point.copy(tour.subject);
         title=tour.stop.title;
         code=tour.trip?tour.stop.lift:'';
-        detail=tour.trip?(tour.trip.car.id+1)+' 号厢':'';
+        detail=tour.trip?(tour.trip.car.id+1)+(tour.trip.route.chair?' 号椅':' 号厢'):'';
       }
       heading=Math.atan2(camera.position.x-point.x,camera.position.z-point.z);
     }
@@ -873,6 +874,7 @@ async function init() {
       camRig.snap(phys);
       state='playing';
       arrival?.start(phys);
+      updateBoarding();
       syncShadowActive();
       ui.hud.hidden=false;
       syncTouchUi();
@@ -889,7 +891,13 @@ async function init() {
   }
 
   // 空降开滑
-  function launchDrop(dropId, mission = null, immediate = false, practiceGate = null) {
+  function launchApproach(dock){
+    selectedLiftExitId=dock.exitId;
+    selectedDropId=dock.link;
+    launchDrop(dock.link,null,true,null,true);
+  }
+
+  function launchDrop(dropId, mission = null, immediate = false, practiceGate = null,shortTransfer=false) {
     clearFinish();
     audio.unlock();
     activeMission = mission;
@@ -904,8 +912,8 @@ async function init() {
       phys.resetToPowderZone();
       ghost.startRun('zone-powder');
     } else {
-      phys.resetToTrail(dropId,mission?null:practiceGate);
-      ghost.startRun(phys.practiceGate?null:dropId);
+      phys.resetToTrail(dropId,mission?null:practiceGate,shortTransfer);
+      ghost.startRun(phys.practiceGate||phys.transfer?null:dropId);
       if(phys.practiceGate)setArMarkersEnabled(true);
     }
 
@@ -1023,7 +1031,16 @@ async function init() {
         board.className='sw-board';
         board.textContent='乘'+ex.liftCode+'观景';
         board.addEventListener('click',()=>enterRide(ex.id));
+        const lower=world.liftDocks.find(d=>d.exitId===ex.id&&!d.upper);
         item.append(btn,board);
+        if(lower){
+          const approach=document.createElement('button');
+          approach.className='sw-board sw-approach';
+          approach.type='button';
+          approach.textContent='滑向 '+lower.code+' 索下站';
+          approach.addEventListener('click',()=>launchApproach(lower));
+          item.append(approach);
+        }
         ui.switcherLiftGrid.appendChild(item);
       }
     }
@@ -1131,8 +1148,29 @@ async function init() {
   let restoreTrip=null;
   const rideUI=ridePanel(ride,renderer.domElement,atmosphere,{
     sun:cycleAtmosphere,snow:cycleWeather,
-    exit:()=>leaveRide(false),ski:()=>leaveRide(true),
+    exit:()=>leaveRide(false),ski:()=>leaveRide(true),alternate:()=>leaveRide(true,true),
   });
+  const liftButton=$('lift-board');
+  function updateBoarding(){
+    const next=liftApproach(phys);
+    liftButton.hidden=!next?.ready;
+    if(next?.ready&&liftButton.dataset.lift!==next.dock.code){
+      const dock=next.dock;
+      liftButton.dataset.lift=dock.code;
+      $('lift-board-name').textContent='乘 '+dock.code+' 索';
+      $('lift-board-place').textContent=dock.title;
+      liftButton.setAttribute('aria-label','乘 '+dock.code+' 索前往'+dock.title);
+    }
+    return next;
+  }
+  function boardHere(){
+    if(state!=='playing'||ui.hud.hidden)return false;
+    const here=liftApproach(phys);
+    if(!here?.ready)return false;
+    return enterRide(here.dock.exitId,{view:'outside'});
+  }
+  liftButton.addEventListener('click',boardHere);
+
   function enterRide(exitId,options={}){
     const st=world.liftExits.find(ex=>ex.id===exitId);
     const car=rideFor(sceneAnim.lifts,st);
@@ -1148,7 +1186,12 @@ async function init() {
     state='ride';
     syncShadowActive();
     jumpQueued=false;
-    ride.start(st,car,options);
+    for(const key in input)input[key]=false;
+    touchState.leftCount=touchState.rightCount=0;
+    touchState.tuck=touchState.jump=false;
+    ui.touchBrakePill.hidden=true;
+    guides.nav.tap=null;
+    ride.start(st,car,{...options,board:phys.boardType});
     sceneAnim.lifts.update(0,0,ride);
     ride.aim(0);
     rideUI.open();
@@ -1156,9 +1199,10 @@ async function init() {
     return true;
   }
 
-  function leaveRide(ski){
+  function leaveRide(ski,alternate=false){
     if(!ride.car)return;
     const id=ride.station.id;
+    const dock=ride.route.towers[0].dock;
     const prev=restoreTrip;
     ride.stop();
     rideUI.close();
@@ -1168,6 +1212,13 @@ async function init() {
     restoreTrip=null;
     sceneAnim.lifts.update(0,0);
     if(ski){
+      hudTrail=null;
+      if(alternate&&dock){
+        selectedDropId=dock.alternate;
+        selectedLiftExitId=world.liftDocks.find(d=>d.link===selectedDropId)?.exitId||id;
+        launchDrop(selectedDropId,null,true);
+        return;
+      }
       launchLiftExit(id,true);
       return;
     }
@@ -1344,6 +1395,11 @@ async function init() {
       if (state === 'playing') { e.preventDefault(); openSwitcher(); return; }
     }
     if (state !== 'playing') return;
+    if((e.code==='Enter'||e.code==='NumpadEnter')&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&
+        (!e.target?.closest?.('button,input,a')||e.target===liftButton)&&boardHere()){
+      e.preventDefault();
+      return;
+    }
     if(e.code==='F3'){
       e.preventDefault();
       if(!e.repeat)meter.hidden=!meter.hidden;
@@ -1526,6 +1582,8 @@ async function init() {
   pendingChallenger=parseChallengerFromHash()||(params.get('challenge')==='park'?parkChallenger(world):null);
   if(params.get('board')==='ski'&&phys.boardType!=='ski')toggleBoard();
 
+  const approachCode=params.get('approach')?.toUpperCase();
+  const lower=world.liftDocks.find(d=>!d.upper&&d.code===approachCode);
   if(pendingChallenger){
     if(!reqAtmo&&pendingChallenger.trailId==='zone-park')setAtmosphereMode('morning');
     showChallenger(pendingChallenger);
@@ -1542,6 +1600,8 @@ async function init() {
       progress:params.get('position'),rate:params.get('pace'),view:params.get('cam'),
       paused:params.get('hold')==='1',clean:params.get('clean')==='1',
     });
+  } else if(lower){
+    launchApproach(lower);
   } else if (params.get('autostart') === '1') {
     const startId = params.get('trail') || 'd14-qingyun';
     selectedDropId=startId;
@@ -1893,8 +1953,10 @@ async function init() {
     guides.update(camera,dt,snap,getMergedInput(),qualityIdx);
   }
 
-  function updateTriwingHud(slopeDisplay, tr, destText) {
-    const info = formatTrailInfo(tr, phys.inPowderZone);
+  function updateTriwingHud(slopeDisplay, tr, destText, approach) {
+    const info=approach?.guiding
+      ?{diffKey:'intermediate',code:approach.dock.code+' 索',name:approach.ready?'下站乘车区':'换乘连接道'}
+      :formatTrailInfo(tr,phys.inPowderZone);
     const hasOffTrail=Boolean(phys.offTrailHint);
     const isMissionWrong=hasOffTrail&&activeMission&&!activeMission.highlightTrailIds.includes(tr?.id);
     const heroKey=[info.diffKey,info.code,info.name,isMissionWrong?'wrong':'route'].join('|');
@@ -1919,6 +1981,14 @@ async function init() {
     const j=phys.upcomingJunction?.junction;
     const lock=phys.tracker.pin;
     const shortBase=(destText||'').replace(/^Base-\d+\s*·\s*/,'').split(/[（(]/)[0];
+    if(approach){
+      const {dock,ready,guiding}=approach;
+      const steer=ui.touchLayer.hidden?'A / D 接管':'左右转向接管';
+      const meta=ready?dock.vehicle+' → '+dock.title:guiding?'引导中 · '+steer:'往 '+dock.title;
+      ui.hudHeroMeta.textContent=(guiding?ready?'':'往下站　·　':dock.code+' 索下站　·　')+meta;
+      ui.twProg.hidden=true;
+      return;
+    }
     if(isMissionWrong){
       ui.hudHeroMeta.textContent='偏离任务路线　·　按 R 返回岔口';
     }else if(lock){
@@ -1968,8 +2038,10 @@ async function init() {
     $('speed-ruler-fill').style.transform='scaleX('+Math.min(1,spdKmh/120).toFixed(3)+')';
     ui.hudTime.textContent = formatTime(phys.elapsedSec);
 
+    const approach=updateBoarding();
     let stanceText = phys.practiceGate?'岔口练习':'自由滑行';
     if (phys.crashTimer > 0) stanceText = '摔倒起身';
+    else if(approach?.guiding)stanceText=phys.speed<.2?'候车区':'换乘滑行';
     else if (zones.isJibbing) stanceText = phys.boardType==='ski'?'双板直滑':'横板滑箱';
     else if (phys.isGrabbing&&!phys.grounded) stanceText = phys.boardType==='ski'?'空中收腿':'空中抓板';
     else if (!phys.grounded) stanceText = '腾空飞跃';
@@ -1993,7 +2065,7 @@ async function init() {
     if (tr) {
       const tInfo = formatTrailInfo(tr, phys.inPowderZone);
       ui.hudTrailName.textContent = tInfo.display;
-      const destText = phys.inPowderZone ? '自然汇回 D14-青云 / D9-九号' : tr.targetBase;
+      const destText=approach?approach.dock.code+' 索下站 → '+approach.dock.title:phys.inPowderZone ? '自然汇回 D14-青云 / D9-九号' : tr.targetBase;
       ui.hudTrailDest.textContent = `去向：${destText}`;
       const dotCls = phys.inPowderZone
         ? 'level-dot--powder'
@@ -2004,11 +2076,11 @@ async function init() {
         : 'level-dot--blue';
       ui.hudTrailDot.className = `level-dot ${dotCls}`;
 
-      updateTriwingHud(slopeDisplay, tr, destText);
+      updateTriwingHud(slopeDisplay,tr,destText,approach);
     }
 
     const where=pisteLocation(world,phys);
-    const label=where.onPiste?'距道尾 '+metresLabel(where.remaining):
+    const label=approach?'距闸机 '+Math.round(approach.distance)+' m':where.onPiste?'距道尾 '+metresLabel(where.remaining):
       phys.inPowderZone?'粉雪区':'道外';
     ui.hudDistLeft.textContent=label;
     ui.hudMiniDist.textContent=label;

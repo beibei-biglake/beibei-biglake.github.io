@@ -154,6 +154,7 @@ export class ResortMesh {
     sign.applyMatrix4(this.frame);
     sign.renderOrder=3;
     this.group.add(sign);
+    return sign;
   }
 
   build(){

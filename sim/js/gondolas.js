@@ -5,6 +5,7 @@ import {badges} from './gondola-badge.js';
 import {createKitLight} from './alpine-material.js';
 import {gondolaShell,gripMesh} from './gondola-shell.js';
 import {carriageFinish,panoramicGlass} from './gondola-finish.js';
+import {chairFleet} from './chairlift.js';
 import {cabinPivot} from './lift-path.js';
 
 const dockHeight=.085,dockPivot=3.567-dockHeight;
@@ -17,17 +18,19 @@ export function parkedCabins(world,routes){
     const route=routes.find(r=>r.name===st.liftCode[0]);
     if(!route)continue;
     const matrix=new T.Matrix4().makeRotationY(st.exitYaw).setPosition(st.stationX,st.stationY,st.stationZ)
-      .multiply(new T.Matrix4().makeTranslation(-3.55,dockHeight,1.581));
+      .multiply(new T.Matrix4().makeTranslation(route.chair?-4.254:-3.55,dockHeight,route.chair?-.414:1.581));
+    if(route.chair)matrix.scale(new T.Vector3(.855,1,1));
     const clamp=matrix.clone().multiply(new T.Matrix4().makeTranslation(0,dockPivot,0));
     fleet.push({matrix,route,id:route.cars,parked:true,clamp,grip:new T.Vector3().setFromMatrixPosition(clamp)});
   }
   return fleet;
 }
 
-export function gondolas(world,light,weather,add,fleet,slots){
+export function gondolas(world,light,weather,add,fleet,slots,metal){
   prepareSeats(fleet);
 
   const count=fleet.length;
+  const chairs=chairFleet(add,fleet,metal,dockPivot);
   const racks=skiRack(fleet,add,light);
   const plate=badges(fleet,light,add);
   const hull=carriageFinish(light);
@@ -52,17 +55,23 @@ export function gondolas(world,light,weather,add,fleet,slots){
       const d=camera.distanceToSquared(car.grip);
       car.detailed=d<(car.detailed?126**2:114**2);
       if(car.parked&&!car.detailed)return;
+      if(car.route.chair)chairs.put(car);
       if(!car.detailed){
+        if(car.route.chair)return;
         remote.setMatrixAt(remote.count++,car.matrix);
         return;
       }
-      passengers?.put(car,d,time,car.viewer);
+      if(!car.route.chair||(!car.parked&&car.time<=car.route.path[car.route.endUphill].seconds+.85)){
+        passengers?.put(car,d,time,car.viewer);
+        if(!car.route.chair||d<69**2)racks(car);
+      }
       plate(car);
-      racks(car);
-      const body=car.parked?docked:cars;
-      body.setMatrixAt(body.count++,car.matrix);
+      if(!car.route.chair){
+        const body=car.parked?docked:cars;
+        body.setMatrixAt(body.count++,car.matrix);
+        panes.setMatrixAt(panes.count++,car.matrix);
+      }
       clamps.setMatrixAt(clamps.count++,car.clamp);
-      panes.setMatrixAt(panes.count++,car.matrix);
       if(d<closest){
         closest=d;
         site.copy(car.grip);
@@ -72,7 +81,7 @@ export function gondolas(world,light,weather,add,fleet,slots){
     finish(dt){
       if(closest<Infinity)probe?.update(world,site,dt);
     },
-    get count(){return remote.count+cars.count+docked.count;},
-    get near(){return cars.count+docked.count;},
+    get count(){return remote.count+cars.count+docked.count+(chairs?.count||0);},
+    get near(){return cars.count+docked.count+(chairs?.near||0);},
   };
 }

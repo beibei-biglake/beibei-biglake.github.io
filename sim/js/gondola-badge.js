@@ -55,7 +55,7 @@ function graphics(fleet,height) {
   return tex;
 }
 
-function badgeGeometry(h,count){
+function badgeGeometry(h,count,chair=false){
   const xyz=[],uv=[],n=[],idx=[],number=[];
   const v=new T.Vector3();
   function glue(yaw,x,y,z,w,height,l,top,r,b,serial=0){
@@ -68,15 +68,21 @@ function badgeGeometry(h,count){
     }
     idx.push(i,i+1,i+2,i+1,i+3,i+2);
   }
-  for(const side of [-1,1]){
-    const theta=side<0?Math.PI:0;
-    glue(theta,0,.391,side*1.067,.753,.262,0,0,778,271);
-    glue(theta,-.578*side,.449,side*1.064,.242,.136,0,head,128,head+72,1);
+  if(chair){
+    glue(Math.PI,0,1.135,-.619,.894,.312,0,0,778,271);
+    glue(Math.PI,-.862,1.135,-.619,.358,.201,0,head,128,head+72,1);
+    glue(0,0,2.272,-.42,.391,.218,0,head,128,head+72,1);
+  }else{
+    for(const side of [-1,1]){
+      const theta=side<0?Math.PI:0;
+      glue(theta,0,.391,side*1.067,.753,.262,0,0,778,271);
+      glue(theta,-.578*side,.449,side*1.064,.242,.136,0,head,128,head+72,1);
+    }
+    glue(Math.PI/2,1.172,.405,-.334,.419,.087,778,24,1510,170);
+    glue(Math.PI/2,1.172,.412,.347,.303,.171,0,head,128,head+72,1);
+    glue(-Math.PI/2,-1.177,.955,-.353,.228,.101,1587,24,2036,224);
+    glue(-Math.PI/2,-1.177,.955,.354,.181,.102,0,head,128,head+72,1);
   }
-  glue(Math.PI/2,1.172,.405,-.334,.419,.087,778,24,1510,170);
-  glue(Math.PI/2,1.172,.412,.347,.303,.171,0,head,128,head+72,1);
-  glue(-Math.PI/2,-1.177,.955,-.353,.228,.101,1587,24,2036,224);
-  glue(-Math.PI/2,-1.177,.955,.354,.181,.102,0,head,128,head+72,1);
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
   geo.setAttribute('normal',new T.Float32BufferAttribute(n,3));
@@ -106,11 +112,18 @@ export function badges(fleet,light,add){
     `);
   };
   fleet.forEach((car,k)=>{car.badge=k;});
-  const mesh=add(geo,mat,fleet.length,'Car numbers');
-  mesh.castShadow=false;
-  const locations=geo.attributes.serialLocation;
-  locations.setUsage(T.DynamicDrawUsage);
+  const numbers=(geometry,n,name)=>{
+    const mesh=add(geometry,mat,n,name);
+    mesh.castShadow=false;
+    const locations=geometry.attributes.serialLocation;
+    locations.setUsage(T.DynamicDrawUsage);
+    return {mesh,locations};
+  };
+  const count=fleet.filter(c=>c.route.chair).length;
+  const cabins=numbers(geo,fleet.length,'Car numbers');
+  const chairs=count&&numbers(badgeGeometry(h,count,true),count,'Chair numbers');
   return car=>{
+    const {mesh,locations}=car.route.chair?chairs:cabins;
     const i=car.badge;
     locations.setXY(mesh.count,i%cols/cols,-Math.floor(i/cols)*strideY/h);
     if(!mesh.count)locations.needsUpdate=true;

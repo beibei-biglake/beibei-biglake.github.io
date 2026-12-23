@@ -57,16 +57,33 @@ function rackBatch(ski,add,count,light){
 }
 
 export function skiRack(fleet,add,light){
-  const skis=rackBatch(true,add,fleet.length*4,light);
+  const chairCount=fleet.filter(c=>c.route.chair).length;
+  const skis=rackBatch(true,add,(fleet.length-chairCount)*4+chairCount*12,light);
   const boards=rackBatch(false,add,fleet.length*2,light);
   for(const [i,car] of fleet.entries()){
+    if(car.route.chair){
+      const rider=car.seats.find(s=>s.index===2);
+      if(rider){
+        const frame=new T.Matrix4().makeRotationY(-Math.PI/2).setPosition(-.148,.185,.421);
+        car.riderDeck={matrices:[rider.pose.clone().multiply(frame)],tone:new T.Color(0xe23336)};
+      }
+      car.gear=car.seats.map(({pose,look,index})=>({
+        rider:index===2,
+        matrices:[-1,1].map(side=>pose.clone().multiply(new T.Matrix4().makeTranslation(.149*side,.19,.49))),
+        tone:new T.Color(look.palette[0]),ski:true,
+      }));
+      continue;
+    }
     car.gear=car.seats.slice(0,2).map(({look,ski},j)=>({
       matrices:rackFrames(ski,(j?1:-1)*(i%2?1:-1),i+.74*j),
       tone:new T.Color(look.palette[0]), ski,
     }));
   }
   return car=>{
-    for(const set of car.gear)(set.ski?skis:boards)(car,set);
+    for(const set of car.gear){
+      if(set.rider&&car.riderBoard==='snowboard')boards(car,car.riderDeck);
+      else (set.ski?skis:boards)(car,set);
+    }
   };
 }
 

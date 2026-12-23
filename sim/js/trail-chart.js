@@ -102,6 +102,7 @@ export class TrailChart{
     this.relief=relief(world);
     this.trails=world.trails.filter(t=>t.points.length>1).map(route);
     this.lifts=world.lifts.filter(t=>t.points.length>1).map(route);
+    this.transfers=(world.transferLanes||[]).map(route);
     this.worldSize=world.manifest.worldSizeM;
     this.startX=Math.min(...this.trails.map(t=>t.x0));
     this.endX=Math.max(...this.trails.map(t=>t.x1));
@@ -138,6 +139,12 @@ export class TrailChart{
       line(ctx,r.p,width*lane,color[tr.isPark?'park':tr.difficulty]||color.intermediate);
     }
     ctx.globalAlpha=1;
+    const transfer=phys.transfer?.lane;
+    for(const r of this.transfers){
+      if(!visible(r))continue;
+      if(r.tr===transfer)focus=r;
+      else line(ctx,r.p,width*(mini?1.73:1.27),'#9eeac4b3');
+    }
     if(focus){
       line(ctx,focus.p,width*(full?7.7:6.32),'#101921');
       line(ctx,focus.p,width*(full?4.8:4.1),gold);
@@ -221,6 +228,13 @@ export class TrailChart{
       const m=turnSample(world,pin,mini?48:Math.min(230,pin.lenM*.35));
       const title=pin.info.code||pin.info.name;
       label(title,...screen(m.x,m.z),selected[pin.levelKey]||gold,true);
+    }
+    if(full||mini)for(const {tr:{dock}} of this.transfers){
+      const [x,y]=screen(dock.gate.x,dock.gate.z);
+      if(x<0||x>w||y<0||y>h)continue;
+      const color=dock.chair?'#ff928b':'#79d9ff';
+      dot(ctx,x,y,3.5,color,'#fff');
+      label(dock.code+(mini?'索':'索下站'),x,y-15,color,true,true);
     }
     if(full){
       for(const b of world.manifest.baseAreas){

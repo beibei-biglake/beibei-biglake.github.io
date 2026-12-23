@@ -1,4 +1,4 @@
-import {rates} from './lift-ride.js';
+import {rates,views} from './lift-ride.js';
 
 const clock=sec=>Math.floor(sec/60)+'∶'+String(sec%60).padStart(2,'0');
 const $=id=>document.getElementById('ride-'+id);
@@ -54,7 +54,10 @@ export function ridePanel(ride,canvas,atmosphere,actions){
     if(lastPlay!==label){
       $('symbol').setAttribute('d',ride.arrived||ride.paused?'M6 3 21 12 6 21z':'M7 4h3v16H7zM14 4h3v16h-3z');
       play.setAttribute('aria-label',label);
-      if(ride.arrived)hint('已到上站，点「上站开滑」出发');
+      if(ride.arrived){
+        const d=ride.route.towers[0].dock;
+        hint(d?'已到'+d.title+'　·　'+d.primary+' / '+d.altName:'已到上站，点「上站开滑」出发');
+      }
       lastPlay=label;
     }
     put($('time'),status);
@@ -76,7 +79,16 @@ export function ridePanel(ride,canvas,atmosphere,actions){
     clear(false);
     put($('line'),ride.route.name);
     put($('place'),ride.station.title.split('·').pop().trim());
-    put($('serial'),String(ride.car.id+1).padStart(2,'0')+' 号厢');
+    const dock=ride.route.towers[0].dock;
+    put($('serial'),String(ride.car.id+1).padStart(2,'0')+(ride.route.chair?' 号椅':' 号厢'));
+    const names=ride.route.chair?['外景','座位','前视']:views;
+    controls.forEach((b,i)=>{
+      put(b,names[i]);
+      b.title=names[i]+'  '+(i+1);
+    });
+    $('alt').hidden=!dock;
+    if(dock)put($('alt'),dock.altName);
+    put($('ski').querySelector('span'),dock?.primary||'上站开滑');
     bar.replaceChildren();
     for(const distance of ride.saddles){
       const tick=document.createElement('i');
@@ -142,6 +154,7 @@ export function ridePanel(ride,canvas,atmosphere,actions){
   $('snow').addEventListener('click',snow);
   $('close').addEventListener('click',actions.exit);
   $('ski').addEventListener('click',actions.ski);
+  $('alt').addEventListener('click',actions.alternate);
   $('clean').addEventListener('click',()=>clear(true));
 
   function gap(){

@@ -81,7 +81,8 @@ function windrow(out,mask,s,side) {
 // in snowHeightSampler. The board still rides the centre's 28cm snow layer.
 export function buildPisteGeometry(world) {
   const opening=makeOpeningMask(world.trails);
-  const runs=world.trails.filter(t=>t.isFeatured||t.isBranch).map(tr=>{
+  const pistes=world.trails.filter(t=>t.isFeatured||t.isBranch);
+  const runs=pistes.concat(world.transferLanes||[]).map(tr=>{
     const dense=resampleDense(tr.points,tr.isFeatured?2.6:4.25);
     const side=shoulder.map(v=>tr.halfWidth+v);
     const inner=side[0];
@@ -91,15 +92,16 @@ export function buildPisteGeometry(world) {
     offsets.push(...side);
     return {tr,dense,offsets};
   }).filter(t=>t.dense.length>=2);
-  const exits=world.liftExits||[];
+  const exits=world.stations||world.liftExits||[];
   const total=runs.reduce((n,t)=>n+t.dense.length*t.offsets.length,exits.length*apronWidth*apronDepth);
   const quads=runs.reduce((n,t)=>n+(t.dense.length-1)*(t.offsets.length-1),exits.length*(apronWidth-1)*(apronDepth-1));
   const pos=new Float32Array(total*3), normal=new Float32Array(total*3);
   const uv=new Float32Array(total*2), course=new Float32Array(total*3);
   const color=new Uint8Array(total*3), index=new Uint32Array(quads*6);
   const tmpN=new THREE.Vector3();
-  let k=0, write=0;
+  let k=0, write=0,transferStart;
   for(const {tr,dense,offsets} of runs) {
+    if(tr.dock)transferStart??=k;
     let dist=0;
     const hw=tr.halfWidth, cols=offsets.length;
     const tint=tr.difficulty==='advanced' ? [.939,.967,1] : tr.difficulty==='easy' ? [.995,1,.988] : [1,.995,.983];
@@ -112,8 +114,8 @@ export function buildPisteGeometry(world) {
       dx/=l; dz/=l;
       const rx=-dz, rz=dx;
       const endFade=smooth(dist,4,17)*smooth((dense.length-i-1)*(tr.isFeatured?2.6:4.25),4,17);
-      const left=opening(p[0]-rx*hw,p[2]-rz*hw,tr)*endFade;
-      const right=opening(p[0]+rx*hw,p[2]+rz*hw,tr)*endFade;
+      const left=tr.dock?0:opening(p[0]-rx*hw,p[2]-rz*hw,tr)*endFade;
+      const right=tr.dock?0:opening(p[0]+rx*hw,p[2]+rz*hw,tr)*endFade;
       for(let j=0;j<cols;j++,k++){
         const cross=offsets[j], out=Math.abs(cross)-hw, sign=cross<0?-1:1;
         const wx=p[0]+rx*cross, wz=p[2]+rz*cross;
@@ -152,6 +154,7 @@ export function buildPisteGeometry(world) {
   }
   const geo=new THREE.BufferGeometry();
   geo.userData.pisteCount=pisteCount;
+  geo.userData.transferStart=transferStart??pisteCount;
   geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
   geo.setAttribute('normal',new THREE.BufferAttribute(normal,3));
   geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));
@@ -381,7 +384,7 @@ export function buildSafetyNetting(scene, world) {
         const ex = p[0] + rx * side * netOff;
         const ez = p[2] + rz * side * netOff;
 
-        let isOpen = cumD < 34 || cumD > tr.lengthM - 55 || inStation(ex,ez,world.liftExits);
+        let isOpen = cumD < 34 || cumD > tr.lengthM - 55 || inStation(ex,ez,world.stations||world.liftExits);
 
         if (!isOpen) {
           for (const j of junctions) {
@@ -477,7 +480,7 @@ export function buildSafetyNetting(scene, world) {
         const ex = p[0] + rx * side * brOff;
         const ez = p[2] + rz * side * brOff;
 
-        const blocked=inStation(ex,ez,world.liftExits)||openLane(ex,ez,br,2.5);
+        const blocked=inStation(ex,ez,world.stations||world.liftExits)||openLane(ex,ez,br,2.5);
         if (blocked) {
           prevEdge = null;
           continue;

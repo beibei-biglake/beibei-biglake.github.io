@@ -11,7 +11,7 @@ const world=readWorld(),piste=buildPisteGeometry(world);
 let step,error=0,checks=0;
 const snow=snowHeightSampler(world,piste,()=>step);
 const ray=new T.Raycaster(new T.Vector3(),new T.Vector3(0,-1,0));
-for(const sections of [128,64,48,32])for(const st of world.liftExits){
+for(const sections of [128,64,48,32])for(const st of world.stations){
   step=1024/sections;
   const n=Math.ceil(27/step), w=n*2+1;
   const x0=Math.round((st.stationX+4096)/step)-n;
@@ -27,7 +27,7 @@ for(const sections of [128,64,48,32])for(const st of world.liftExits){
   geo.setAttribute('position',new T.Float32BufferAttribute(values,3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
-  cutPlatforms(geo,[st]);
+  cutPlatforms(geo,world.terrainCuts);
   const mesh=new T.Mesh(geo);
   const pos=geo.attributes.position;
   for(const buf of Object.values(geo.attributes))assert.ok(buf.array.every(Number.isFinite));
@@ -66,10 +66,10 @@ for(const sections of [128,64,48,32])for(const st of world.liftExits){
     error=Math.max(error,delta);
     assert.ok(delta<.002,st.id+' floor error '+delta);
     if(Math.abs(u)<6.44&&v>=-5.66&&v<4.55){
-      assert.ok(Math.abs(snow(x,z)-(st.stationY-.004))<.001,st.id+' snow protrusion');
+      assert.ok(Math.abs(snow(x,z)-(st.stationY-(st.dock?0:.004)))<.001,st.id+' snow protrusion');
       assert.ok(hit.point.y<st.stationY-.17,st.id+' foundation');
     }
     checks++;
   }
 }
-console.log(checks+' platform ray tests, '+world.liftExits.length+' stations, four terrain settings, max error '+(error*1000).toFixed(2)+' mm');
+console.log(checks+' platform ray tests, '+world.stations.length+' stations, four terrain settings, max error '+(error*1000).toFixed(2)+' mm');

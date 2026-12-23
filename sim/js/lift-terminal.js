@@ -20,11 +20,11 @@ function lineBadge(code,ctx,w,h){
   ctx.fillStyle='#8deec9';ctx.font='bold 27px Arial';ctx.fillText('E  X  I  T     ↓',1036,134);
 }
 
-function decorate(m){
+function decorate(m,chair){
   // Service wall behind the boarding lanes covers the uphill retaining cut.
   m.box(0,1.839,-4.644,12.325,4.028,.284,dark);
   for(const side of [-1,1]){
-    const x=3.551*side;
+    const x=chair&&side<0?-4.254:3.551*side;
     m.box(x,1.934,-4.469,2.798,3.824,.154,steel(0x121b23));
     m.box(x,3.567,-.517,.073,.067,8.395,metal);
     m.box(x+.176,3.712,-.517,.129,.113,8.395,rim);
@@ -92,14 +92,16 @@ export function addTerminal(parent,st,world,slots,uniforms,pools){
     m.box(0,5.61,0,13.748,.19,10.463,frost);
     for(const side of [-1,1])m.box(side*6.263,2.01,0,.708,4.068,9.739,metal);
   }
-  decorate(m);
+  const chair=world.liftDocks?.some(d=>d.chair&&d.code===code);
+  decorate(m,chair);
   m.box(0,4.828,5.351,6.997,1.033,.182,dark);
   m.box(0,5.385,5.363,7.146,.118,.395,frost);
   m.label(0,4.829,5.447,6.864,.995,(ctx,w,h)=>lineBadge(code,ctx,w,h),1216);
   // The platform cabin and its occupants are drawn by the lift fleet.
-  for(const x of [-3.55,3.55]){
-    m.box(x,.015,1.176,2.304,.036,3.213,dark);
-    for(const s of [-1,1])m.box(x+s*1.088,.037,1.176,.083,.012,3.213,0xfac228);
+  for(const x of [chair?-4.254:-3.55,3.55]){
+    const wide=chair&&x<0,w=wide?3.574:2.304,z=wide?-.441:1.176;
+    m.box(x,.015,z,w,.036,3.213,dark);
+    for(const s of [-1,1])m.box(x+s*(w/2-.064),.037,z,.083,.012,3.213,0xfac228);
   }
   const terminal=m.build();
   terminal.position.set(st.stationX,st.stationY,st.stationZ);

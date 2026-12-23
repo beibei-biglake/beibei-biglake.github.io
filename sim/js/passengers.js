@@ -1,4 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
+import {chairSeat} from './chairlift.js';
 import {seatGesture,sleeveSkin,gestureShader} from './seat-gestures.js';
 import {terrainReflection} from './visor-probe.js';
 import {dressCrowd,wardrobeFor} from './npc-wardrobe.js';
@@ -143,7 +144,7 @@ function passengerBatch(geometry,count,add,light,probe,clock,name){
       `);
   };
   const wardrobe=mat.onBeforeCompile;
-  mat.customProgramCacheKey=()=>'cabin-passengers-1';
+  mat.customProgramCacheKey=()=>'cabin-passengers-2';
   mat.onBeforeCompile=shader=>{
     wardrobe(shader);
     Object.assign(shader.uniforms,light,probe?.uniforms);
@@ -166,6 +167,12 @@ function passengerBatch(geometry,count,add,light,probe,clock,name){
         transformed+=pivot;
         transformed.y+=torso*.0074*sin(phase+uRide*1.99);
         headGlass=vec2(float(abs(_kit.x*255.-5.)<.5),fit2.a);
+      `)
+      .replace('#include <project_vertex>',`
+        #include <project_vertex>
+        // The seat camera can see its own gloves, legs and bindings.
+        // Exclude the helmet only in this view. Its shadow stays intact.
+        if(movement.w>8.&&head>.5)gl_Position=vec4(2.,2.,2.,1.);
       `);
     shader.fragmentShader=`
       varying vec2 headGlass;
@@ -196,9 +203,10 @@ function passengerBatch(geometry,count,add,light,probe,clock,name){
         #include <opaque_fragment>
       `);
   };
-  return (frame,seat)=>{
-    assign(mesh.count,seat.look);
-    seatGesture(control,seat,clock.value);
+  return (frame,seat,uniform=seat.look,viewer=false)=>{
+    assign(mesh.count,uniform);
+    if(viewer)control.set(0,0,0,9);
+    else seatGesture(control,seat,clock.value);
     movement.setXYZW(mesh.count,control.x,control.y,control.z,control.w);
     if(!mesh.count){
       movement.clearUpdateRanges();
@@ -221,6 +229,8 @@ export function prepareSeats(fleet){
     const x=(i%3-1)*.648;
     return new T.Matrix4().makeRotationY(s>0?0:Math.PI).setPosition(x,0,-.664*s);
   });
+  const bench=Array.from({length:6},(_,i)=>new T.Matrix4()
+    .makeScale(.975,.975,.975).setPosition(chairSeat(i),-.125,-.163));
   for(const [k,c] of fleet.entries()){
     const row=seatOrder[(k*11+c.id*2)%seatOrder.length];
     const occupancy=c.parked?1+k%2:[3,2,5,4,3,1,2,3,2,4,6,2][(k*11+3)%12];
@@ -230,7 +240,8 @@ export function prepareSeats(fleet){
       look.pack=false;
       const arm=index%3===2?-1:index%3===0?1:(j%2?1:-1);
       const offset=(k*3.689+j*5.836+index*.311)%18.7;
-      return {index,pose:seats[index],look,ski:(id+j*2)%5!==2,arm,offset,wave:(k+j*3)%5===0};
+      const pose=(c.route.chair?bench:seats)[index];
+      return {index,pose,look,ski:c.route.chair||(id+j*2)%5!==2,arm,offset,wave:(k+j*3)%5===0};
     });
   }
 }
@@ -241,6 +252,9 @@ export function travellers(slots,fleet,add,light,probe){
   const low=slots?.npcSkiParts?.[0].geometry;
   if(!source||!low?.attributes._kit)return null;
   const clock={value:0};
+  const player={...wardrobeFor(8),helmet:0,pack:false,cut:0,
+    palette:[0xda2e31,0x20293a,0xffbd47,0x26384a,0xf5ece4,0xffbd47,.14]};
+  const skier={...player,palette:[0x259aca,0x243d56,0xd1fcf5,0x28405a,0xf1faff,0x23304c,.71]};
   const near=passengerBatch(seatedPose(source,source.geometry),fleet.length*6,add,light,probe,clock,'Passengers near');
   const far=passengerBatch(seatedPose(source,low),fleet.length*6,add,light,probe,clock,'Passengers');
   const world=new T.Matrix4();
@@ -248,13 +262,18 @@ export function travellers(slots,fleet,add,light,probe){
     put(car,d,time,exclude){
       if(d>69**2)return;
       clock.value=time;
-      const show=d<14**2?near:far;
+      // At a busy dock up to three carriers can be in view. Reserve
+      // the full rider mesh for the occupied car or a genuine close-up.
+      const radius=car.route.towers[0].dock&&!car.ridden?6:14;
+      const show=d<radius*radius?near:far;
       for(const seat of car.seats){
-        if(seat.index===5&&exclude===2){
+        if(seat.index===5&&exclude===2&&!car.route.chair){
           if(seat.greetAt==null)seat.greetAt=time;
         }else seat.greetAt=null;
-        if(seat.index===exclude)continue;
-        show(world.multiplyMatrices(car.matrix,seat.pose),seat);
+        const viewer=seat.index===exclude;
+        if(viewer&&!car.route.chair)continue;
+        const look=car.riderBoard&&seat.index===2?(car.riderBoard==='ski'?skier:player):seat.look;
+        show(world.multiplyMatrices(car.matrix,seat.pose),seat,look,viewer);
       }
     }
   };

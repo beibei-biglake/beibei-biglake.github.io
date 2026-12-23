@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as T from '../sim/vendor/three.module.min.js';
 import {readWorld} from './terrain/read-world.mjs';
 import {createLiftSystem} from '../sim/js/lift-system.js';
-import {rideLift,cabinPivot,sheaveRadius} from '../sim/js/lift-path.js';
+import {rideLift,cabinPivot,sheaveRadius,swayFactor} from '../sim/js/lift-path.js';
 import {createMountainLight} from '../sim/js/mountain-light.js';
 import {snowHeightSampler} from '../sim/js/snow-contact.js';
 import {buildPisteGeometry} from '../sim/js/trail-assets.js';
@@ -23,6 +23,10 @@ for(const s of [-1,1]){
   for(const x of [-1.161,0,1.161])undercarriage.push(new T.Vector3(x,-.034-cabinPivot,s*1.095));
   undercarriage.push(new T.Vector3(-1.36,.154-cabinPivot,s*.634));
   undercarriage.push(new T.Vector3(-1.68,.75-cabinPivot,s*.671));
+}
+const chairEdges=[];
+for(const x of [-2.1,-1.78,0,1.78,2.1])for(const z of [-.65,1.24]){
+  chairEdges.push(new T.Vector3(x,-cabinPivot,z));
 }
 const rotation=new T.Euler(0,0,0,'YXZ'),pose=new T.Quaternion(),edge=new T.Vector3();
 const p=new T.Vector3(),d=new T.Vector3(),last=new T.Vector3();
@@ -64,7 +68,8 @@ console.log(routes.length+' routes, '+pylons.length+' supports, '+cars.length+' 
   ' m, '+minSpeed.toFixed(2)+'–'+maxSpeed.toFixed(2)+' m/s');
 for(const segs of [128,64,48,32]){
   step=1024/segs;
-  let min=Infinity,place,count=0,corners=Infinity,cornerSite;
+  let min=Infinity,place,count=0,corners=Infinity,cornerSite,dockMin=Infinity;
+  const closeToDeck=(q,t)=>t.dock&&Math.hypot(q.x-t.x,q.z-t.z)<25;
   for(const r of routes){
     for(const t of r.towers){
       assert.ok(t.foot<=world.snowHeight(t.x,t.z),r.name+' footing');
@@ -75,12 +80,15 @@ for(const segs of [128,64,48,32]){
         p.lerpVectors(a.point,b.point,j/n);
         d.lerpVectors(a.direction,b.direction,j/n);
         const yaw=Math.atan2(d.x,d.z);
+        const platform=closeToDeck(p,r.towers[0])||closeToDeck(p,r.towers.at(-1));
+        const sway=swayFactor(r,T.MathUtils.lerp(a.speed,b.speed,j/n));
         for(const sign of [-1,1]){
-          pose.setFromEuler(rotation.set(.054*sign,yaw,.081*sign));
-          for(const q of undercarriage){
+          pose.setFromEuler(rotation.set(.054*sign*sway,yaw,.081*sign*sway));
+          for(const q of r.chair?chairEdges:undercarriage){
             edge.copy(q).applyQuaternion(pose).add(p);
             const gap=edge.y-world.snowHeight(edge.x,edge.z);
-            if(gap<corners){
+            if(platform)dockMin=Math.min(dockMin,gap);
+            else if(gap<corners){
               corners=gap;
               cornerSite=[r.name,i,Math.round(p.x),Math.round(p.z),q.toArray()];
             }
@@ -89,12 +97,15 @@ for(const segs of [128,64,48,32]){
         const clear=p.y-cabinPivot-world.snowHeight(p.x,p.z);
         assert.ok(Number.isFinite(clear));
         count++;
-        if(clear<min){min=clear;place=[r.name,Math.round(p.x),Math.round(p.z)]}
+        if(platform)assert.ok(clear>.135,r.name+' boarding ramp');
+        else if(clear<min){min=clear;place=[r.name,Math.round(p.x),Math.round(p.z)]}
       }
     }
   }
   console.log(segs+' segments, '+count+' tests, minimum cabin center clearance '+min.toFixed(2)+' m at '+place);
   console.log('Minimum under floor edges and rack',corners.toFixed(3),cornerSite);
+  console.log('Lowest corner in loading or unloading run',dockMin.toFixed(3));
+  assert.ok(dockMin>.08&&dockMin<.15);
   assert.ok(min>5.5);
   assert.ok(corners>5.5);
 }

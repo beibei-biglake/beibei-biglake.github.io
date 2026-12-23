@@ -35,7 +35,9 @@ for(let i=0;i<position.count;i++){
   assert.ok(Number.isFinite(x+y+z+uv.getX(i)+uv.getY(i)));
   const off=y-world.getHeight(x,z);
   assert.ok(i<piste.userData.pisteCount ? off>=-.40&&off<=1.33 : Math.abs(off)<4);
-  if(i<piste.userData.pisteCount && Math.abs(uv.getX(i))<13)eq(off,.28,.001);
+  // The two 15 m-wide connectors have the same shoulders (3.7 m in).
+  const core=i<piste.userData.transferStart?13:3.8;
+  if(i<piste.userData.pisteCount && Math.abs(uv.getX(i))<core)eq(off,.28,.001);
   eq(Math.hypot(normal.getX(i),normal.getY(i),normal.getZ(i)),1);
   const amount=course.getZ(i);
   assert.ok(amount>=0&&amount<=1);

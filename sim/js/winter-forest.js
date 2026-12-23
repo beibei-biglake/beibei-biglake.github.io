@@ -76,7 +76,10 @@ export function collectTrees(world) {
       offset-=len;
     }
   }
-  return result;
+  // The upper D approach passes low over the decorative tree rows.
+  // Keep the moving carrier and the outboard tracking lens clear.
+  return result.filter((t,i)=>i<world.treeCount||!world.liftDocks?.some(d=>
+    (t.x-d.stationX)**2+(t.z-d.stationZ)**2<19**2));
 }
 
 // Grow short stands under the haul ropes. Preserve every original trunk

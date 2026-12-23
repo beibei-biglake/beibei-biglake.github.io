@@ -46,22 +46,30 @@ export function addApron(world,st,buffers,start,write){
   const {sin,cos,stationX,stationY,stationZ}=st;
   const C=apronWidth,D=apronDepth;
   let k=start;
+  // Rope terminals need a full-width level deck on both sides of the
+  // turning wheel. Blend the apron into the cross slope on all four edges.
+  const apronEdge=t=>Math.sign(t)*T.MathUtils.lerp(8,21,Math.abs(t)*2-1);
+  const extent=t=>Math.abs(t)<=.5?t*16:apronEdge(t);
   const origin=4.6, length=9.7;
   for(let i=0;i<D;i++){
-    const t=i/(D-1),z=origin+length*t;
+    const t=i/(D-1),z=st.dock?extent(2*t-1):origin+length*t;
     const ease=T.MathUtils.smoothstep(t,.08,.94);
     for(let j=0;j<C;j++,k++){
       const side=j===0||j===C-1;
       const u=(j-8)/7;
       const w=Math.max(-1,Math.min(1,u));
-      const across=w*(6.798-1.449*t)+(side ? .156*Math.sign(u):0);
+      const across=st.dock?extent((j-8)/8):w*(6.798-1.449*t)+(side ? .156*Math.sign(u):0);
       const x=stationX+z*sin-across*cos;
       const y=stationZ+z*cos+across*sin;
       const ground=world.getHeight(x,y);
       const target=ground+.212-.54*T.MathUtils.smoothstep(t,.76,1);
       let h=stationY+.037+T.MathUtils.smoothstep(t,0,.19)*.042;
       h+=(target-h)*ease;
-      if(side)h=Math.min(ground-1,h-.44);
+      if(st.dock){
+        const radius=Math.max(across,-across-(st.upper?0:2.4),Math.abs(z));
+        h=T.MathUtils.lerp(stationY,ground+.155,T.MathUtils.smoothstep(radius,8,19.2));
+        if(side||i===0||i===D-1)h=Math.min(ground-1,h-.48);
+      }else if(side)h=Math.min(ground-1,h-.44);
       pos[k*3]=x;pos[k*3+1]=h;pos[k*3+2]=y;
       uv[k*2]=across;uv[k*2+1]=z;
       course[k*3]=-cos;course[k*3+1]=sin;

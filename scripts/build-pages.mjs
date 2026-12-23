@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
  * 构建静态站点到 public/（GitHub Pages 使用）
- * 纯复制文件，无编译：把 index.html、assets/、data/ 复制进 public/
+ * 复制网站文件并为模拟器的模块生成缓存版本。
  * 用法：node scripts/build-pages.mjs
  */
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import {createHash} from 'node:crypto';
+import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -26,6 +27,23 @@ for (const item of ITEMS) {
     filter: (p) => !/[\\/]sim[\\/]models[\\/]src([\\/]|$)/.test(p),
   });
 }
+
+// A cached terrain module must not be reused by a newer boarding UI.
+// Resolve every relative module URL to its own content version. Keep the
+// source tree and all data, model and texture URLs unchanged.
+const sim=path.join(OUT,'sim');
+const imports={};
+for(const file of readdirSync(path.join(sim,'js')).sort()){
+  if(!file.endsWith('.js'))continue;
+  const url='./js/'+file;
+  const content=readFileSync(path.join(sim,url),'utf8').replaceAll('\r\n','\n');
+  imports[url]=url+'?v='+createHash('sha256').update(content).digest('hex').slice(0,12);
+}
+const entry=path.join(sim,'index.html');
+const page=readFileSync(entry,'utf8')
+  .replace('</head>','  <script type="importmap">'+JSON.stringify({imports})+'</script>\n</head>')
+  .replace(/src="\.\/js\/main\.js[^"]*"/,'src="'+imports['./js/main.js']+'"');
+writeFileSync(entry,page);
 
 // 避免 Pages 把 .git 等无关内容扫进去；同时生成一个占位 404 页
 writeFileSync(

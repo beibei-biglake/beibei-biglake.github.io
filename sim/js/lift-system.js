@@ -1,5 +1,5 @@
 import * as T from '../vendor/three.module.min.js';
-import {liftRoutes,rideLift,cabinPivot,wheelRadius} from './lift-path.js';
+import {liftRoutes,rideLift,cabinPivot,wheelRadius,swayFactor} from './lift-path.js';
 import { gondolas, parkedCabins } from './gondolas.js';
 import { supports } from './lift-support.js';
 import {ResortMesh,steel,backlit,frost} from './resort-mesh.js';
@@ -153,7 +153,7 @@ export function createLiftSystem(scene,world,slots,uniforms,weather){
   const wheelMesh=add(wheel.geometry,wheel.material,routes.length*2,'Return wheels');
   const parked=parkedCabins(world,routes);
   const fleet=cars.concat(parked);
-  const vehicles=gondolas(world,uniforms,weather,add,fleet,slots);
+  const vehicles=gondolas(world,uniforms,weather,add,fleet,slots,steelwork);
   const unit=new T.Vector3(1,1,1),q=new T.Quaternion(),e=new T.Euler(),v=new T.Vector3();
   const wheelTurn=new T.Matrix4(),hub=new T.Matrix4();
   const stats={cars:0,pylons:0,routeCount:routes.length};
@@ -188,7 +188,9 @@ export function createLiftSystem(scene,world,slots,uniforms,weather){
         c.roll+=c.sway*k;
         c.pitch+=c.surge*k;
       }
-      q.setFromEuler(e.set(c.pitch,yaw,c.roll,'YXZ'));
+      // Platform guide rollers hold the carrier level while boarding.
+      const damp=swayFactor(c.route,c.speed);
+      q.setFromEuler(e.set(c.pitch*damp,yaw,c.roll*damp,'YXZ'));
       v.set(0,-cabinPivot,0).applyQuaternion(q).add(c.grip);
       c.matrix.compose(v,q,unit);
     }

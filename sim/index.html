@@ -9,7 +9,7 @@
   <link rel="preload" href="./fonts/trail-serif.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9B%B7%EF%B8%8F%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./styles.css?v=arrival1" />
-  <link rel="stylesheet" href="./ride.css" />
+  <link rel="stylesheet" href="./ride.css?v=boarding1" />
   <link rel="stylesheet" href="./result.css" />
   <link rel="stylesheet" href="./mountain.css" />
   <link rel="stylesheet" href="./tour.css" />
@@ -222,6 +222,18 @@
       </div>
     </div>
 
+    <button id="lift-board" type="button" hidden>
+      <span class="lift-board__badge" aria-hidden="true">
+        <svg viewBox="0 0 28 28">
+          <path d="M2 9 26 2M14 6v5"/>
+          <path class="lift-chair" d="M14 11 6 14v5h16v-5l-8-3m-4 8-1 5m9-5 1 5M6 24h5m6 0h5"/>
+          <path class="lift-cabin" d="M7 11h14l3 6-1 6H5l-1-6zM5 18h18m-9-6v6"/>
+        </svg>
+      </span>
+      <strong id="lift-board-name"></strong>
+      <span id="lift-board-place"></span>
+      <kbd>Enter</kbd>
+    </button>
     <div class="hud-banner" id="hud-banner" hidden>
       <div class="hud-banner__tag" id="hud-banner-tag"></div>
       <div class="hud-banner__text" id="hud-banner-text"></div>
@@ -554,14 +566,17 @@
           <button type="button" data-ride="1" title="车内  2">车内</button>
           <button type="button" data-ride="2" title="车头  3">车头</button>
         </div>
-        <button id="ride-ski" type="button">
-          <span>上站开滑</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
-        </button>
+        <div class="ride__depart">
+          <button id="ride-alt" type="button" hidden></button>
+          <button id="ride-ski" type="button">
+            <span>上站开滑</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+          </button>
+        </div>
       </div>
     </aside>
   </section>
 
-  <script type="module" src="./js/main.js?v=arrival1"></script>
+  <script type="module" src="./js/main.js?v=boarding1"></script>
 </body>
 </html>

@@ -11,6 +11,8 @@ import { addFoothills } from './foothills.js';
 import { createLiftSystem } from './lift-system.js';
 import { plazaLight } from './resort-light.js';
 import { addTerminal } from './lift-terminal.js';
+import { addLiftPlatform } from './lift-platform.js';
+import { liftDocks, transferLanes, clearDockTrees } from './lift-docks.js';
 import { stationLayouts } from './station-layout.js';
 import {createSpectators} from './spectators.js';
 import {makeStartGate} from './start-gate.js';
@@ -158,6 +160,7 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     };
   }
 
+  const docks=liftDocks(liftsData.lifts,getHeight);
   const treeCount = treeBuf.byteLength / 8;
   const view = new DataView(treeBuf);
   const trees = new Float32Array(treeCount * 5);
@@ -165,12 +168,13 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
   const treeGrid = new Map();
   for (let i = 0; i < treeCount; i++) {
     const off = i * 8;
-    const tx = view.getInt16(off, true);
-    const tz = view.getInt16(off + 2, true);
+    const x=view.getInt16(off,true),z=view.getInt16(off+2,true);
+    const moved=clearDockTrees(docks,x,z);
+    const tx=moved?.x??x,tz=moved?.z??z;
     const yq = view.getUint16(off + 4, true);
     const sc = view.getUint8(off + 6) / 100;
     const rot = (view.getUint8(off + 7) / 255) * Math.PI * 2;
-    const ty = minElev + (yq / 65535) * elevRange;
+    const ty = moved?getHeight(tx,tz):minElev + (yq / 65535) * elevRange;
     const ti = i * 5;
     trees[ti] = tx; trees[ti + 1] = ty; trees[ti + 2] = tz; trees[ti + 3] = sc; trees[ti + 4] = rot;
 
@@ -224,7 +228,10 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     netSegmentCount: 0,
   };
   world.liftExits=stationLayouts(world);
-  world.terrainCuts=[...world.liftExits,...villageCuts(world)];
+  world.liftDocks=docks;
+  world.transferLanes=transferLanes(world);
+  world.stations=[...world.liftExits,...docks];
+  world.terrainCuts=[...world.stations,...villageCuts(world)];
   buildFullMountainTopology(world);
   return world;
 }
@@ -737,6 +744,10 @@ export function buildBeidahuSceneObjects(
   animatedFlags.push(flagLine1200);
 
   // (1f) V0.85 北大湖实景设施：7 大主力索道上站大棚（lift-station.glb，4.8m 净宽出口直对雪道）、一步青云打卡石碑、红色压雪车、红底雪道参数牌、道边造雪炮阵！
+  for(const dock of world.liftDocks){
+    const line=lifts.routes.find(r=>r.name===dock.code);
+    if(line)addLiftPlatform(landmarkGroup,world,dock,mountainLight.uniforms,snow.pools,line);
+  }
   for (const exitDef of world.liftExits) {
     const tr=world.trails.find(t=>t.id===exitDef.primaryTrailId)||world.heroTrail;
     const {stationX:stX,stationZ:stZ,exitYaw,sin:edx,cos:edz}=exitDef;

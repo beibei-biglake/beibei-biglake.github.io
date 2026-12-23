@@ -5,7 +5,13 @@ export const wheelRadius=3.55;
 export const cabinPivot=4.07; // floor to rope axis, metres
 export const sheaveRadius=.207;
 const sheaveHeight=15.65;
+export const dockFloor=.142;
+const terminalRun=36;
 const terminalSpeed=1.37;
+
+export function swayFactor(route,speed){
+  return route.towers[0].dock?T.MathUtils.smoothstep(speed,1.46,2.55):1;
+}
 const major=/^(G|大G|K|H|J|M|E|D|C|A索|B)$/;
 const clamp=T.MathUtils.clamp;
 
@@ -55,11 +61,20 @@ function grip(p,side){
 function span(path,a,b,side){
   const p=grip(a,side),q=grip(b,side);
   const d=Math.hypot(q.x-p.x,q.z-p.z),drop=sag(d);
-  const count=Math.max(6,Math.ceil(d/11));
+  const terminal=a.dock?a:b.dock?b:null;
+  const count=Math.max(6,Math.ceil(d/(terminal?1.25:11)));
   for(let j=1;j<=count;j++){
     const u=j/count;
     const v=new T.Vector3().lerpVectors(p,q,u);
     v.y-=4*drop*u*(1-u);
+    if(terminal){
+      // Level guide at the wheel, then a smooth compression transition
+      // that rejoins the surveyed span below its first line support.
+      const f=terminal===a?u:1-u;
+      const mix=T.MathUtils.smoothstep(f*d,2.6,Math.min(terminalRun,d));
+      v.y+=(terminal.haul-terminal.anchor)*(1-f);
+      v.y=T.MathUtils.lerp(terminal.anchor,v.y,mix);
+    }
     path.push({point:v});
   }
 }
@@ -129,11 +144,18 @@ function fitClearance(towers,upper,lower,park){
   for(let i=towers.length-2;i>=0;i--)adjust(towers[i],towers[i+1]);
 }
 
-export function buildLiftPath(line,height,upper=height,lower=height,park=null){
+export function buildLiftPath(line,height,upper=height,lower=height,park=null,docks=[]){
   const towers=supports(line.points,height);
   if(towers.length<2)return null;
   fitClearance(towers,upper,lower,park);
   const first=towers[0],last=towers.at(-1);
+  for(const dock of docks){
+    if(dock.code!==line.name)continue;
+    const p=dock.upper?last:first;
+    p.haul=p.anchor;
+    p.anchor=dock.stationY+cabinPivot+dockFloor;
+    p.dock=dock;
+  }
   const path=[{point:grip(first,-1)}];
   for(const tower of towers)tower.saddles=[];
   for(let i=1;i<towers.length;i++){
@@ -170,10 +192,12 @@ export function buildLiftPath(line,height,upper=height,lower=height,park=null){
     }
     n.seconds=total;
   }
+  const interval=first.dock?.interval||32;
   return {
-    name:line.name, towers,path,seconds:total,cruise,
-    distance:path.at(-1).distance,endUphill,endDownhill,
-    cars:major.test(line.name)?Math.max(5,Math.round(total/32)):0,
+    name:line.name,chair:!!first.dock?.chair,towers,path,seconds:total,cruise,
+    distance:path.at(-1).distance,endUphill,startDownhill:top,endDownhill,
+    // Keep a carrier in sight from the queue even during a short stop.
+    cars:major.test(line.name)?Math.max(5,Math.round(total/interval)):0,
   };
 }
 
@@ -189,7 +213,7 @@ export function liftRoutes(world){
   for(const lift of world.lifts){
     const a=lift.points[0],b=lift.points.at(-1);
     if(!a||!b||Math.hypot(a[0]-b[0],a[2]-b[2])<120)continue;
-    const route=buildLiftPath(lift,world.getHeight,upper,lower,world.manifest.parkZone);
+    const route=buildLiftPath(lift,world.getHeight,upper,lower,world.manifest.parkZone,world.liftDocks);
     if(route)routes.push(route);
   }
   return routes;

@@ -1,3 +1,4 @@
+import {beginTransfer,transferSteering,transferGlide,stationBounds} from './lift-transfer.js';
 import {queueParkJump} from './park-surface.js';
 import {samplePiste} from './piste-index.js';
 import {PisteTracker} from './piste-tracker.js';
@@ -111,10 +112,11 @@ export class SkiPhysics {
     this.resetToTrail(this.activeTrail?.id || this.world.heroTrail.id);
   }
 
-  resetToTrail(trailId,practiceGate=null) {
+  resetToTrail(trailId,practiceGate=null,shortTransfer=false) {
     const tr = this.world.trails.find((t) => t.id === trailId) || this.world.heroTrail;
     this.activeTrail = tr;
     this.currentTrail = tr;
+    const lane=!this.activeMission&&this.world.transferLanes?.find(l=>l.dock.link===tr.id);
     const pts = tr.points;
     const p0 = pts[0];
     const p1 = pts[2] || pts[1];
@@ -127,6 +129,8 @@ export class SkiPhysics {
       const turn=samplePiste(this.world,tr,m);
       this.spawnAt(entry.x,entry.z,Math.atan2(turn.x-entry.x,turn.z-entry.z),9);
       this.tracker.skipThrough=m-.1;
+    }else if(lane){
+      beginTransfer(this,lane,shortTransfer);
     }else{
       this.spawnAt(p0[0],p0[2],Math.atan2(p1[0]-p0[0],p1[2]-p0[2]),4.8);
     }
@@ -199,6 +203,7 @@ export class SkiPhysics {
 
   spawnAt(x, z, yaw, initSpeed = 3.5) {
     this.departure=null;
+    this.transfer=null;
     this.tracker.reset();
     this.upcomingJunction=this.lookaheadJunction=null;
     this.inPowderZone=false;
@@ -279,7 +284,8 @@ export class SkiPhysics {
       return;
     }
 
-    const steer = (input.left ? 1 : 0) - (input.right ? 1 : 0); // 左转 +yaw，右转 -yaw
+    const assist=this.transfer?transferSteering(this,input):0;
+    const steer = assist||((input.left ? 1 : 0) - (input.right ? 1 : 0)); // 左转 +yaw，右转 -yaw
     const tuck = input.up ? 1 : 0;
     const brake = input.down ? 1 : 0;
 
@@ -351,6 +357,10 @@ export class SkiPhysics {
       const speedCap = this.inPowderZone
         ? p.maxSpeed * 0.78
         : p.maxSpeed * (1 - offPisteFactor * 0.30);
+      if(this.transfer){
+        vFwd=transferGlide(this,dt,vFwd);
+        if(vFwd===0)vLat=0;
+      }
       if (vFwd > speedCap) vFwd = speedCap;
 
       this.vel.x = fwdX * vFwd + rightX * vLat;
@@ -559,6 +569,7 @@ export class SkiPhysics {
       this.specialZones.update(dt, this, input);
     }
 
+    stationBounds(this);
     this.speed = Math.hypot(this.vel.x, this.vel.z);
     if (this.speed > this.maxSpeedReached) this.maxSpeedReached = this.speed;
     if (!this.finished) this.runDistanceM += this.speed * dt;
@@ -610,7 +621,11 @@ export class SkiPhysics {
     const distToActiveEnd = Math.hypot(x - activeEnd[0], z - activeEnd[2]);
     const trainingEnd=this.practiceGate&&this.grounded&&this.runDistanceM>96&&
       (distToActiveEnd<38||this.world.manifest.baseAreas.some(b=>Math.hypot(x-b.x,z-b.z)<60));
-    if (!this.finished && (trainingEnd||timingZone(this.activeTrail,this.verticalDrop,this.pos.y,distToActiveEnd,this.grounded,this.pos))) {
+    // Small access lanes are untimed. The original 95 m finish radius
+    // would otherwise end them before the first boarding prompt.
+    const link=!this.activeMission&&!this.practiceGate&&this.world.liftDocks?.some(d=>
+      !d.upper&&(this.activeTrail.id===d.link||this.activeTrail.id===d.access));
+    if (!link&&!this.finished && (trainingEnd||timingZone(this.activeTrail,this.verticalDrop,this.pos.y,distToActiveEnd,this.grounded,this.pos))) {
       let nearestBase = this.world.manifest.baseAreas[0];
       let minBD = Infinity;
       for (const b of this.world.manifest.baseAreas) {

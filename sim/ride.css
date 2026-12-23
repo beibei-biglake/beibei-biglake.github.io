@@ -277,3 +277,80 @@ body.ride-clean #canvas-wrap canvas { cursor: none; }
   .ride__bar { width:min(560px, 100% - 100px); bottom: max(6px,env(safe-area-inset-bottom)); }
   #ride-help { bottom: calc(100% + 4px); font-size: 10px; padding: 4px 10px; }
 }
+
+/* Keep the prompt clear of both the skier and the mobile brake controls. */
+#lift-board:not([hidden]) {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  position:absolute;
+  bottom:max(42px,8.5vh);
+  left:50%;
+  z-index:24;
+  transform:translateX(-50%);
+  min-height:51px;
+  padding:6px 13px 6px 7px;
+  border:1px solid #ecf8ff80;
+  border-radius:15px;
+  background:linear-gradient(118deg,#102b40f5,#091725f5);
+  color:#fff;
+  white-space:nowrap;
+  font:600 15px var(--font);
+  box-shadow:0 5px 19px #0618284d,inset 0 1px #ffffff19;
+  cursor:pointer;
+  pointer-events:auto;
+  touch-action:manipulation;
+}
+#lift-board:not([hidden]):hover { background:#173a56; border-color:#fff; }
+#lift-board:active { scale:.985; transform-origin:left; }
+#lift-board:focus-visible { outline:3px solid #ffcd72; outline-offset:3px; }
+.lift-board__badge {
+  width:36px; height:36px; display:grid; place-items:center;
+  background:#db253a; border-radius:10px;
+}
+[data-lift=D] .lift-board__badge { background:#0877ac; }
+.lift-board__badge svg {
+  fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round;
+  width:28px; height:28px;
+}
+[data-lift=D] .lift-chair,[data-lift=B] .lift-cabin { display:none; }
+#lift-board-place { color:#d3e2ec; font-size:13px; }
+#lift-board kbd {
+  margin-left:4px;
+  padding:5px 9px;
+  border-radius:6px;
+  background:#ffd280;
+  color:#21334c;
+  font:750 13px Arial,sans-serif;
+  box-shadow:0 2px #b97e36;
+}
+#hud.has-touch #lift-board { bottom:max(106px,16vh); }
+#hud.has-touch #lift-board kbd { display:none; }
+.ride__depart { display:flex; gap:7px; }
+#ride-alt:not([hidden]) {
+  display:flex; align-items:center; justify-content:center;
+  padding:0 14px;
+  height:41px;
+  background:#27445f;
+  color:#f3f9ff;
+  font-weight:700;
+}
+#ride-alt:hover { background:#38618a; }
+.sw-departure .sw-approach { color:#ffda99; }
+@media (max-width:610px),(max-height:540px) {
+  .ride__depart { gap:4px; }
+  #ride-alt:not([hidden]) { height:36px; padding:0 9px; }
+  #ride-alt:not([hidden]) + #ride-ski svg { display:none; }
+  #lift-board:not([hidden]) { min-height:44px; padding:5px 11px 5px 6px; gap:7px; font-size:14px; }
+  .lift-board__badge { width:32px; height:32px; }
+}
+@media (max-width:430px) {
+  .ride__controls:has(#ride-alt:not([hidden])) { flex-wrap:wrap; gap:6px; }
+  .ride__depart:has(#ride-alt:not([hidden])) { flex:1 0 100%; }
+  .ride__depart:has(#ride-alt:not([hidden])) button { flex:1; }
+  #lift-board:not([hidden]) { bottom:max(106px,16vh); }
+}
+@media (max-height:660px) and (orientation:landscape) {
+  #hud.has-touch #lift-board, #lift-board:not([hidden]) { bottom:8%; }
+  #hud.has-touch #lift-board { left:72%; bottom:23%; }
+}

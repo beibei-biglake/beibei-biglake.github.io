@@ -44,6 +44,11 @@ export function rideFor(lifts,station){
   // Reserve the right-hand seat, leaving a direct view of the other
   // bench, the ski rack behind the doors and descending gondolas.
   const eligible=cars.filter(c=>c.seats.length===4&&c.seats.some(s=>s.index===2));
+  // A board on one foot spans the vacant places either side of the rider.
+  if(route?.chair){
+    const clear=eligible.find(c=>!c.seats.some(s=>s.index===1||s.index===3));
+    if(clear)return clear;
+  }
   return eligible[Math.floor(eligible.length/2)]||cars[0];
 }
 
@@ -69,6 +74,8 @@ export class LiftRide {
     this.station=station;
     this.car=car;
     this.route=car.route;
+    car.ridden=true;
+    if(this.route.chair)car.riderBoard=options.board;
     this.duration=end(this.route).seconds;
     this.total=end(this.route).distance;
     this.rate=rates.includes(+options.rate)?+options.rate:this.rate;
@@ -91,7 +98,7 @@ export class LiftRide {
 
   resetAngle(){
     const i=this.mode;
-    const windowView=this.camera.aspect<.86?1.163:.664;
+    const windowView=this.route.chair?0:this.camera.aspect<.86?1.163:.664;
     this.azimuth=this.desiredAngle=[-.76,windowView,0][i];
     this.pitch=this.desiredPitch=[.108,-.111,-.083][i];
     this.zoom=this.desiredZoom=1;
@@ -151,7 +158,8 @@ export class LiftRide {
       // frame. Anchor the horizon to the valley instead of pitching it
       // with each cable joint.
       const inset=this.visibleMargin;
-      focus.set(0,1.884-inset*.392,0).applyMatrix4(car.matrix);
+      const bench=this.route.chair;
+      focus.set(0,bench?1.795-inset*.528:1.884-inset*.392,0).applyMatrix4(car.matrix);
       const orbit=horizontal+angle;
       // Draw in on the broadside arc, retaining the field of view at
       // the cabin plane. This keeps side and low shots clear of treetops.
@@ -160,13 +168,16 @@ export class LiftRide {
       const radius=span-1.825*T.MathUtils.smoothstep(along,.687,.987);
       const r=radius-.92*T.MathUtils.smoothstep(-this.pitch,.03,.3);
       eye.set(Math.sin(orbit),Math.tan(this.pitch),Math.cos(orbit)).multiplyScalar(r).add(focus);
-      eye.y=Math.max(eye.y,this.world.snowHeight(eye.x,eye.z)+1.657);
+      const headroom=this.route.towers[0].dock&&car.speed<2.6?2.12:1.657;
+      eye.y=Math.max(eye.y,this.world.snowHeight(eye.x,eye.z)+headroom);
       near=.426;
-      const vertical=40+22.6*portrait+(4.98-1.82*portrait)*inset;
+      const vertical=40+22.6*portrait+(4.98-1.82*portrait)*inset+(bench?6.1+5*portrait:0);
       fov=360/Math.PI*Math.atan(Math.tan(vertical*Math.PI/360)*span/r);
     }else{
       if(mode===1){
-        eye.set(.587,1.512,-.536).applyMatrix4(car.matrix);
+        if(this.route.chair)eye.set(-.327,1.455,.077);
+        else eye.set(.587,1.512,-.536);
+        eye.applyMatrix4(car.matrix);
         const pitch=this.pitch;
         forward.set(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch));
         tilt.setFromRotationMatrix(car.matrix);
@@ -203,6 +214,8 @@ export class LiftRide {
     c.zoom=p.zoom;
     c.updateProjectionMatrix();
     this.car.viewer=undefined;
+    this.car.riderBoard=undefined;
+    this.car.ridden=false;
     for(const seat of this.car.seats)seat.greetAt=null;
     this.car=null;
     this.route=null;

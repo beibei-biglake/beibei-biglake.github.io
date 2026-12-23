@@ -7,6 +7,10 @@ import * as T from '../vendor/three.module.min.js';
 const halfWidth=6.984,back=6.07,front=5.957,grade=1.162;
 export const platformReach=32;
 const reach=platformReach;
+const dockEdge=8.05,dockGrade=.345;
+const dockSide=st=>st.upper?dockEdge:10.453;
+// Cut further into the bank under the outer seat of the B return lane.
+const dockFront=st=>st.chair&&!st.upper?11.8:dockEdge;
 export function platformHeight(world,x,z,value,deck=false) {
   const list=world.terrainCuts??world.liftExits;
   if(!list)return value;
@@ -15,9 +19,14 @@ export function platformHeight(world,x,z,value,deck=false) {
     const a=x-st.stationX,b=z-st.stationZ;
     if(Math.abs(a)>reach||Math.abs(b)>reach)continue;
     const u=a*st.cos-b*st.sin,v=a*st.sin+b*st.cos;
+    if(st.dock){
+      const edge=Math.max(0,u-dockSide(st),-u-dockEdge,-v-dockEdge,v-dockFront(st));
+      value=Math.min(value,st.stationY-.185+dockGrade*edge);
+      continue; // D summit and its piste exit share a terrain tile.
+    }
     if(deck&&!st.court&&Math.abs(u)<6.764&&v>-5.892&&v<5.918)return st.stationY-.004;
     const edge=Math.max(0,Math.abs(u)-halfWidth,-v-back,v-front);
-    return Math.min(value,st.stationY-.185+grade*edge);
+    value=Math.min(value,st.stationY-.185+grade*edge);
   }
   return value;
 }
@@ -25,11 +34,12 @@ export function platformHeight(world,x,z,value,deck=false) {
 function faces(st,piste){
   const {sin,cos,stationX,stationY,stationZ}=st;
   const h=stationY-(piste ? .104 : .185);
-  return [[0,0,0],[cos,-sin,halfWidth],[-cos,sin,halfWidth],[-sin,-cos,back],[sin,cos,front]]
+  const w=st.dock?dockEdge:halfWidth,slope=st.dock?dockGrade:grade;
+  return [[0,0,0],[cos,-sin,st.dock?dockSide(st):w],[-cos,sin,w],[-sin,-cos,st.dock?w:back],[sin,cos,st.dock?dockFront(st):front]]
     .map(([a,b,edge])=>{
-      const x=a*grade,z=b*grade;
+      const x=a*slope,z=b*slope;
       const n=new T.Vector3(-x,1,-z).normalize();
-      return {n,y:v=>h+x*(v[0]-stationX)+z*(v[2]-stationZ)-edge*grade};
+      return {n,y:v=>h+x*(v[0]-stationX)+z*(v[2]-stationZ)-edge*slope};
     });
 }
 
@@ -144,6 +154,43 @@ export function cutPlatforms(geo,exits,apronStart=Infinity){
     }
     for(let j=2;j<poly.length;j++)indices.push(base,base+j-1,base+j);
   }
+  function footprint(tri,planes){
+    let cut=tri;
+    for(const face of planes){
+      const delta=p=>p[1]-face.y(p);
+      if(!cut.some(p=>delta(p)>1e-6))return null;
+      if(cut.some(p=>delta(p)<0))cut=divide(cut,delta)[0];
+      if(cut.length<3)return null;
+    }
+    return cut;
+  }
+  // On the 32 m grid a single triangle can reach both the D unloading
+  // platform and the trailhead. Keep trimming its uncut pieces so the
+  // neighbouring triangle gets exactly the same vertices on shared edges.
+  function excavate(tri,cut,i){
+    const {planes}=specs[i];
+    apron(tri,cut,part=>{
+      for(let j=i+1;j<specs.length;j++){
+        const {st,planes:other}=specs[j];
+        if(part.every(v=>v[0]<st.stationX-reach)||part.every(v=>v[0]>st.stationX+reach)||
+           part.every(v=>v[2]<st.stationZ-reach)||part.every(v=>v[2]>st.stationZ+reach))continue;
+        const next=footprint(part,other);
+        if(next)return excavate(part,next,j);
+      }
+      emit(part);
+    });
+    const regions=[];
+    for(const face of planes){
+      let part=cut;
+      for(const other of planes){
+        if(other===face)continue;
+        part=divide(part,p=>face.y(p)-other.y(p))[0];
+        if(part.length<3)break;
+      }
+      if(part.length>=3)regions.push({poly:part,face});
+    }
+    seal(regions,emit);
+  }
   for(let t=0;t<src.length&&src[t]<apronStart;t+=3){
     const a=src[t]*3,b=src[t+1]*3,c=src[t+2]*3;
     const left=Math.min(p[a],p[b],p[c])-reach,right=Math.max(p[a],p[b],p[c])+reach;
@@ -152,30 +199,11 @@ export function cutPlatforms(geo,exits,apronStart=Infinity){
       const {st,planes}=specs[i];
       if(st.stationX<left||st.stationX>right||st.stationZ<top||st.stationZ>bottom)continue;
       const tri=[take(src[t]),take(src[t+1]),take(src[t+2])];
-      let cut=tri;
-      for(const face of planes){
-        const delta=p=>p[1]-face.y(p);
-        if(!cut.some(p=>delta(p)>1e-6)){cut=[];break;}
-        if(cut.some(p=>delta(p)<0)){
-          cut=divide(cut,delta)[0];
-        }
-      }
-      if(cut.length<3)continue;
+      const cut=footprint(tri,planes);
+      if(!cut)continue;
       for(;from<t;from++)indices.push(src[from]);
       from=t+3;
-      apron(tri,cut,emit);
-      const regions=[];
-      // Assign each point to its highest plane, projecting only that part.
-      for(const face of planes){
-        let part=cut;
-        for(const other of planes){
-          if(other===face)continue;
-          part=divide(part,p=>face.y(p)-other.y(p))[0];
-          if(part.length<3)break;
-        }
-        if(part.length>=3)regions.push({poly:part,face});
-      }
-      seal(regions,emit);
+      excavate(tri,cut,i);
       break;
     }
   }
