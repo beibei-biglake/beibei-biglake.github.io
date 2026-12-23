@@ -5,7 +5,9 @@
 ```sh
 blender -b --factory-startup --python-exit-code 1 -P sim/models/src/alpine-kit/build.py -- --ao 48
 blender -b --factory-startup --python-exit-code 1 -P sim/models/src/alpine-kit/build.py -- --crowd --ao 24
+blender -b --factory-startup --python-exit-code 1 -P sim/models/src/alpine-kit/build.py -- --guest --ao 32
 node scripts/check-mountain.mjs
+node scripts/check-guest-motion.mjs
 node scripts/check-alpine.mjs
 node scripts/check-rider.mjs
 ```
@@ -14,7 +16,10 @@ node scripts/check-rider.mjs
 
 ## 结构
 
-- 加上 `--crowd` 后，`crowd.py` 用相同的剪裁和关节权重生成两套远景雪友。初始化时从独立骨架采样中立、左右转、收身和腾空五个姿态，每种板型一次实例化绘制。近景雪友复用主角模型的顶点和雪具，骨架和配色彼此独立。高低模的 `_KIT` 染色编号一致。
+- 近景雪友复用主角的 37 骨模型，每人有独立骨架、配色和雪具。可选针织头盔套和运动相机通过 `guest-helmet.js` 挂到头骨。双板的每只雪靴和对应板体共用位置与转角。
+- `--guest` 用 `guests.py` 将同一套裁片简化到每人约两万三角面。中景模型上的部件 10、11 是双杖，12、13 是针织头套和运动相机。相机看远时切到 `--crowd` 生成的两套低面数模型。三档共用 `_KIT` 染色编号。
+- 中远景共用十个姿态，分别是直滑、左右压刃、收身、腾空、左右换刃、着地吸震、抓板和初学者站姿。先用独立骨架求解关节约束，随后每种板型、每档各用一次实例化绘制。镜头外的角色继续模拟线路，无需提交体网格。
+- `check-guest-motion.mjs` 检查换刃、避让、抓板、旋转、落地和雪靴对位。`check-mountain.mjs` 检查不同机位下的实例数量、着色属性、骨架和视野切换。
 
 - `tailor.py` 在 Blender 进程中用截面放样生成衣片、曲面和绳带，用网格法线与 BVH 烘焙局部环境遮蔽。沿用 `rig-spec.json` 的 37 根骨骼名称和层级，调整了双板的直滑中线、手臂长度与关节位置。导出使用米制坐标，Y 向上，Z 朝板头。
 - `outerwear.py` 生成风帽、外套、雪裤和手套。接缝与衣片共享局部起伏和骨骼权重。

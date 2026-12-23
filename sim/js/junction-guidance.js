@@ -5,6 +5,21 @@ const side=b=>b.dir==='left'?-1:b.dir==='right'?1:0;
 const noExits=Object.freeze([]);
 export const sightRange=225;
 
+// On approach show the surveyed fork. Near the gate, a rider may already
+// have followed the bend or aimed down one arm. Read the correction in
+// the rider's travel frame, independent of a panning spectator camera.
+export function turnBearing(p,exit,mark,remaining){
+  if(remaining>=46||!p.grounded)return exit.bearing;
+  const x=mark.x-p.pos.x,z=mark.z-p.pos.z;
+  const vx=p.vel.x,vz=p.vel.z;
+  if(vx*vx+vz*vz<1||x*x+z*z<4)return exit.bearing;
+  const angle=Math.atan2(vx*z-vz*x,vx*x+vz*z);
+  const t=clamp((46-remaining)/36,0,1);
+  const offset=angle-exit.bearing;
+  const delta=Math.atan2(Math.sin(offset),Math.cos(offset));
+  return exit.bearing+t*t*(3-2*t)*delta;
+}
+
 export class JunctionGuidance {
   constructor(world,phys){
     this.world=world;

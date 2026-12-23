@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readWorld} from './terrain/read-world.mjs';
 import {SkiPhysics} from '../sim/js/physics.js';
-import {JunctionGuidance,guideLayout,placeGuide} from '../sim/js/junction-guidance.js';
+import {JunctionGuidance,guideLayout,placeGuide,turnBearing} from '../sim/js/junction-guidance.js';
 import {samplePiste} from '../sim/js/piste-index.js';
 import {TurnRibbon} from '../sim/js/turn-ribbon.js';
 import {GhostSystem} from '../sim/js/ghost.js';
@@ -38,6 +38,9 @@ for(const node of nodes){
     const gate=samplePiste(world,b.hostTrail,b.hostDistM);
     const aim=samplePiste(world,b.targetTrail,b.targetEntryDistM+30);
     const lateral=(gate.x-incoming.x)*(aim.z-gate.z)-(gate.z-incoming.z)*(aim.x-gate.x);
+    const aligned={pos:gate,vel:{x:aim.x-gate.x,z:aim.z-gate.z},grounded:true};
+    assert.equal(turnBearing(aligned,b,aim,60),b.bearing);
+    assert.ok(Math.abs(turnBearing(aligned,b,aim,0))<1e-5,'arrow should be straight when aligned');
     if(b.dir!=='straight')assert.equal(Math.sign(lateral),b.dir==='left'?-1:1,b.key);
     assert.ok(g.toggle(i));
     g.update(dt,b.dir==='left'?1:-1);
@@ -77,6 +80,12 @@ for(const node of nodes){
 const junction=id=>world.junctions.find(n=>n.id===id).exit;
 approach(junction('S-D16'));
 assert.deepEqual(g.exits.map(b=>[b.info.code,b.dir]),[['D18','left'],['D17','right']]);
+const curve=samplePiste(world,p.currentTrail,g.node.distM+6);
+const late={pos:curve,vel:{x:curve.tx,z:curve.tz},grounded:true};
+for(const b of g.exits){
+  const correction=turnBearing(late,b,samplePiste(world,b.targetTrail,b.targetEntryDistM+24),-6);
+  assert.ok(correction<0,'a missed D16 turn should point back to the left');
+}
 approach(junction('J1'),80);
 assert.deepEqual(g.exits.map(b=>b.info.code),['D13','D9']);
 g.update(dt,-1);

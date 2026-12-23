@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three.module.min.js';
-import {JunctionGuidance,guideLayout,placeGuide,sightRange} from './junction-guidance.js';
+import {JunctionGuidance,guideLayout,placeGuide,sightRange,turnBearing} from './junction-guidance.js';
 import {TurnRibbon,wayColors} from './turn-ribbon.js';
 import {turnSample} from './piste-joins.js';
 
@@ -79,18 +79,17 @@ function bind(slot,b,i,world){
   slot.exit=b;
   card.style.setProperty('--way',color);
   wire.style.setProperty('--way',color);
-  card.dataset.dir=b.dir;
+  slot.liveDir=null;
+  slot.deg=null;
+  slot.bearing=b.bearing;
   card.dataset.level=b.levelKey;
   text(slot.code,info.code);
   const destination=b.destText.replace('奥体中心','奥体').replace('北美时光','北美')
     .replace('J索酒店群','J索').replace('M索山谷','M索');
   text(slot.title,info.name===info.code?'往'+destination:info.name);
-  card.style.setProperty('--bearing',Math.sign(b.bearing)*clamp(Math.abs(b.bearing)*180/Math.PI+10,25,85)+'deg');
   text(slot.grade,shortLevel[b.levelKey]||info.diffText);
   slot.length=b.lenM<1000?b.lenM+' m':(b.lenM/1000).toFixed(1)+' km';
-  const hint=`${direction[b.dir]} · ${info.display} · ${info.diffText} · ${slot.length} · 往${b.destText}`;
-  card.title=hint+'　点击或按 '+(i+1)+' 锁定 / 取消引导';
-  card.setAttribute('aria-label',hint+'，锁定引导，快捷键 '+(i+1));
+  slot.hint=`${info.display} · ${info.diffText} · ${slot.length} · 往${b.destText}`;
   // A sighting point just above the actual entry. Visibility is tested
   // against the terrain; no leader or target is drawn through a ridge.
   const p=turnSample(world,b,24);
@@ -101,6 +100,26 @@ function bind(slot,b,i,world){
   slot.status.name=b.display;
   slot.status.dir=b.dir;
   slot.status.targetTrailId=b.targetTrailId;
+}
+
+function rotateArrow(slot,index,bearing,dt){
+  const {card}=slot;
+  slot.bearing+=(bearing-slot.bearing)*(dt?1-Math.exp(-20*dt):1);
+  const a=slot.bearing;
+  const centred=slot.liveDir==='straight'?.131:.087;
+  const dir=Math.abs(a)<centred?'straight':a<0?'left':'right';
+  const turn=dir==='straight'?0:Math.sign(a)*clamp(Math.abs(a)*180/Math.PI+11,22,109);
+  const deg=2*Math.round(turn*.5);
+  if(slot.deg!==deg){
+    card.style.setProperty('--bearing',deg+'deg');
+    slot.deg=deg;
+  }
+  if(slot.liveDir!==dir){
+    slot.liveDir=slot.status.dir=card.dataset.dir=dir;
+    const hint=direction[dir]+' · '+slot.hint;
+    card.title=hint+'　点击或按 '+(index+1)+' 锁定 / 取消引导';
+    card.setAttribute('aria-label',hint+'，锁定引导，快捷键 '+(index+1));
+  }
 }
 
 function sightline(world,from,to){
@@ -287,6 +306,7 @@ export class ArGuides {
       if(card.hidden)card.hidden=false;
       const left=b.hostDistM-along;
       const dist=Math.max(0,Math.round(left));
+      rotateArrow(slot,i,turnBearing(this.p,b,slot.mark,left),fresh?0:dt);
       const on=focus===b,locked=pin===b;
       const selected=locked?'pinned':on?'aimed':focus?'secondary':'';
       if(card.dataset.focus!==selected){
@@ -326,7 +346,7 @@ export class ArGuides {
         slot.alpha=opacity;
       }
       text(slot.measure,dist>2?dist+' m':'入口');
-      const detail=locked?'已锁定':b===suggested?'任务路线':slot.crest?'坡后':near?direction[b.dir]:slot.length;
+      const detail=locked?'已锁定':b===suggested?'任务路线':slot.crest?'坡后':near?direction[slot.liveDir]:slot.length;
       text(slot.detail,detail);
       pointTo(slot,box,sx,sy,anchor);
       const weight=locked?1:on?.85:focus?0:.36;
