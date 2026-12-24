@@ -53,6 +53,13 @@ const ski = run({board: 'ski', carve: true});
 assert.ok(ski.style === 'edge-pop' || ski.style === 'carve-pop');
 assert.equal(ski.phys.action.grab, 0, 'Ski jump should keep the pole-balanced pose');
 
+const spinProbe = new SkiPhysics(world);
+spinProbe.vel.z = 12;
+spinProbe.speed = 12;
+spinProbe.step(1 / 60, input({left: true, jump: true}));
+assert.equal(spinProbe.freestyle.style, 'spin-pop');
+assert.ok(Math.abs(spinProbe.airSpinAngle) > 1, 'Spin cue did not seed the air rotation');
+
 calm.phys.resetToSummit();
 assert.equal(calm.phys.action.trick, 'ollie');
 assert.equal(calm.phys.action.freestyle, 0);
