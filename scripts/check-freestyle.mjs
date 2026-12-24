@@ -60,6 +60,14 @@ spinProbe.step(1 / 60, input({left: true, jump: true}));
 assert.equal(spinProbe.freestyle.style, 'spin-pop');
 assert.ok(Math.abs(spinProbe.airSpinAngle) > 1, 'Spin cue did not seed the air rotation');
 
+const shiftyProbe = new SkiPhysics(world);
+shiftyProbe.vel.z = 12;
+shiftyProbe.speed = 12;
+for (let i = 0; i < 3; i++) shiftyProbe.step(1 / 60, input({left: true}));
+shiftyProbe.step(1 / 60, input({left: true, jump: true}));
+assert.equal(shiftyProbe.freestyle.style, 'shifty');
+assert.ok(Math.abs(shiftyProbe.airSpinAngle) > .4, 'Shifty cue did not seed the air rotation');
+
 calm.phys.resetToSummit();
 assert.equal(calm.phys.action.trick, 'ollie');
 assert.equal(calm.phys.action.freestyle, 0);
