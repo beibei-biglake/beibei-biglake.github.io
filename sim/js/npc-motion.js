@@ -136,6 +136,7 @@ function skiStance(rig){
 // Apply after the authored pose blend but before grab, pole and foot IK.
 // Never lean the entire spine a second time on top of a rolled snowboard.
 export function fitSkierBalance(rig){
+  if(!rig)return;
   const {bones:b,isSki:ski}=rig;
   const placeSkis=ski?skiStance(rig):null;
   const arms=ski?null:[boardArm(b,true),boardArm(b,false)];

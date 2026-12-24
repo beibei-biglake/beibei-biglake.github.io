@@ -1,0 +1,49 @@
+// Context-aware single-button freestyle regression.
+import assert from 'node:assert/strict';
+import {readWorld} from './terrain/read-world.mjs';
+import {SkiPhysics} from '../sim/js/physics.js';
+
+const world = readWorld();
+const input = (patch = {}) => ({
+  left: false, right: false, up: false, down: false, jump: false, grab: false, ...patch,
+});
+
+function run({board = 'snowboard', carve = false, brake = false} = {}) {
+  const phys = new SkiPhysics(world);
+  phys.setBoardType(board);
+  let maxAir = 0, maxImpact = 0, style = '';
+  for (let i = 0; i < 150; i++) {
+    const turning = carve && i <= 33;
+    phys.step(1 / 60, input({
+      left: turning,
+      down: brake && i >= 25 && i <= 33,
+      jump: i === 30,
+    }));
+    maxAir = Math.max(maxAir, phys.airTime);
+    maxImpact = Math.max(maxImpact, phys.action.impact || 0);
+    if (i === 30) style = phys.freestyle.style;
+  }
+  return {phys, style, maxAir, maxImpact};
+}
+
+const calm = run();
+assert.equal(calm.style, 'ollie');
+assert.ok(calm.maxAir > .25, `Ollie never left the snow: ${calm.maxAir}`);
+
+const edge = run({carve: true});
+assert.ok(['edge-pop', 'carve-pop'].includes(edge.style), `Unexpected carved style ${edge.style}`);
+assert.ok(edge.maxImpact > .2, `Landing pulse missing: ${edge.maxImpact}`);
+assert.ok(edge.phys.action.trickLabel.length > 0);
+
+const butter = run({carve: true, brake: true});
+assert.equal(butter.style, 'butter-pop');
+
+const ski = run({board: 'ski', carve: true});
+assert.ok(ski.style === 'edge-pop' || ski.style === 'carve-pop');
+assert.equal(ski.phys.action.grab, 0, 'Ski jump should keep the pole-balanced pose');
+
+calm.phys.resetToSummit();
+assert.equal(calm.phys.action.trick, 'ollie');
+assert.equal(calm.phys.action.freestyle, 0);
+console.log('Freestyle OK', {calm: calm.style, edge: edge.style, butter: butter.style, ski: ski.style});
+

@@ -3,6 +3,7 @@ import {queueParkJump} from './park-surface.js';
 import {samplePiste} from './piste-index.js';
 import {PisteTracker} from './piste-tracker.js';
 import {timingZone} from './piste-distance.js';
+import {beginFreestyle,makeFreestyleAction,makeFreestyleState,resetFreestyle,updateFreestyle} from './freestyle-motion.js';
 import * as THREE from '../vendor/three.module.min.js';
 
 /**
@@ -75,6 +76,8 @@ export class SkiPhysics {
     this.collisionEvent = null;   // 每帧单次事件 { type, intensity, side } 供音频/震屏/粒子消费
     this.inPowderZone = false;
     this.isGrabbing = false;
+    this.action = makeFreestyleAction();
+    this.freestyle = makeFreestyleState();
     this.activeMission = null;
     this.specialZones = null;
     this.speed = 0;
@@ -211,6 +214,7 @@ export class SkiPhysics {
     this.boxSlide=0;
     this.onBox=false;
     this.isGrabbing=false;
+    resetFreestyle(this.action,this.freestyle);
     const y = (this.world.supportHeight||this.world.getHeight)(x, z);
     this.pos.set(x, y, z);
     this.heading = yaw;
@@ -264,6 +268,7 @@ export class SkiPhysics {
       this.leanAngle *= Math.max(0, 1 - 9 * dt);
       this.carveIntensity = prevT > 0.16 ? 1.35 : 0.4;
       this.speed = Math.hypot(this.vel.x, this.vel.z);
+      updateFreestyle(this,this.freestyle,this.action,dt);
       if (this.specialZones) this.specialZones.update(dt, this, input);
       return;
     }
@@ -281,6 +286,7 @@ export class SkiPhysics {
     }
 
     this.speed = Math.hypot(this.vel.x, this.vel.z);
+      updateFreestyle(this,this.freestyle,this.action,dt);
       return;
     }
 
@@ -297,7 +303,7 @@ export class SkiPhysics {
     const surf = this.world.getSurfaceInfo(this.pos.x, this.pos.z);
     const offPisteFactor = 1 - surf.piste;
     this.inPowderZone = Boolean(this.specialZones && this.specialZones.isInPowderZone(this.pos.x, this.pos.z));
-    this.isGrabbing = !this.grounded && Boolean(input.grab);
+    this.isGrabbing = !this.grounded && (Boolean(input.grab) || this.action.grab > .44);
 
     if (this.grounded) {
       // 转向角速度（高速抱团时转向稍稳重，中速走刃最灵活）
@@ -381,6 +387,7 @@ export class SkiPhysics {
 
       // 主动起跳或高速冲过坡肩自然腾空
       if (input.jump && this.speed > 3 && !queueParkJump(this,nextX,nextZ)) {
+        beginFreestyle(this,this.freestyle,this.action,steer);
         this.grounded = false;
         this.vel.y = p.jumpVel + Math.max(0, (nextGroundY - this.pos.y) / dt) * 0.25;
         this.pos.set(nextX, Math.max(nextGroundY + 0.15, this.pos.y + this.vel.y * dt), nextZ);
@@ -391,6 +398,7 @@ export class SkiPhysics {
         const ballisticDrop = 0.5 * 14.8 * dt * dt + Math.max(0, -this.vel.y) * dt;
         if (this.speed > 15 && slopeDrop > ballisticDrop + 0.45) {
           // 冲出陡坡唇口自然飞跃
+          beginFreestyle(this,this.freestyle,this.action,steer);
           this.grounded = false;
           this.vel.y = -Math.max(1, slopeDrop / dt * 0.4);
           this.pos.set(nextX, this.pos.y + this.vel.y * dt, nextZ);
@@ -574,6 +582,11 @@ export class SkiPhysics {
     if (this.speed > this.maxSpeedReached) this.maxSpeedReached = this.speed;
     if (!this.finished) this.runDistanceM += this.speed * dt;
     this.verticalDrop = Math.max(this.verticalDrop, Math.max(0, this.startElev - this.pos.y));
+
+    // Re-evaluate after the physical transition so the landing frame leaves
+    // the grab pose cleanly instead of carrying one stale airborne sample.
+    this.isGrabbing = !this.grounded && (Boolean(input.grab) || this.action.grab > .44);
+    updateFreestyle(this,this.freestyle,this.action,dt);
 
     // 记录轨迹面包屑（每 18m 记一点）
     this.breadcrumbAcc += this.speed * dt;

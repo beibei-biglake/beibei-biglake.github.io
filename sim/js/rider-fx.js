@@ -3,6 +3,7 @@ import { fitPoles } from './ski-poles.js';
 import { fitBoards } from './rider-boards.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { RiderRigController } from './rider-rig.js';
+import { fitSkierBalance } from './npc-motion.js';
 
 import { SnowContact } from './snow-contact.js';
 import { finishGear } from './rider-finish.js';
@@ -32,6 +33,11 @@ export class RiderVisuals {
       this.customSkiGroup.add(modelSlots.riderSki);
       this.skiRig = new RiderRigController(modelSlots.riderSki, 'rider-ski', modelSlots.rigSpec);
     }
+    // The player uses the same balance solver as close-range guests. The
+    // physics action object is updated every fixed step, so this adds the
+    // directional freestyle cues without introducing another input key.
+    fitSkierBalance(this.snowboardRig);
+    fitSkierBalance(this.skiRig);
     fitBoards(this.snowboardRig, this.night);
     fitBoards(this.skiRig, this.night);
     this.poleSet = fitPoles(this.skiRig,this.night);

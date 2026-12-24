@@ -1,0 +1,152 @@
+// Context-aware single-button freestyle cues for the player rider.
+// The physics jump remains authoritative. This module only supplies a
+// continuous pose signal so the rider can ease into and out of each trick.
+
+const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+const smooth = (v, lo, hi) => {
+  if (hi <= lo) return v >= hi ? 1 : 0;
+  return clamp((v - lo) / (hi - lo));
+};
+const signOr = (v, fallback = 1) => Math.abs(v) > 0.001 ? Math.sign(v) : fallback;
+
+export function makeFreestyleAction() {
+  return {
+    novice: 0, expert: 0, park: 1,
+    aim: 0, reach: 0, rise: 0, load: 0, bank: 0, glance: 0, slip: 0, wave: 0,
+    impact: 0, preload: 0, landingReach: 0, grab: 0, anticipation: 0, fold: 0, flight: 0,
+    wind: 0, lastLean: 0,
+    // Player-only cues consumed by the articulated rider rig.
+    style: 'ollie', trick: 'ollie', trickLabel: 'Ollie', side: 1,
+    pop: 0, butter: 0, freestyle: 0,
+  };
+}
+
+export function makeFreestyleState() {
+  return {
+    active: false,
+    age: 99,
+    lastGrounded: true,
+    landingAge: 99,
+    side: 1,
+    style: 'ollie',
+    intensity: 0,
+    autoGrab: 0,
+  };
+}
+
+export function resetFreestyle(action, state) {
+  Object.assign(action, makeFreestyleAction());
+  Object.assign(state, makeFreestyleState());
+}
+
+// Pick a readable action from the current board state. A calm run gets the
+// cleanest upward Ollie. Edge pressure and steering add a directional pop,
+// while a held brake becomes a compact butter-pop instead of a stiff jump.
+export function beginFreestyle(phys, state, action, steer = 0) {
+  const profile = phys.profile || { maxLeanRad: .64, maxSpeed: 24 };
+  const lean = clamp(Math.abs(phys.leanAngle || 0) / Math.max(.01, profile.maxLeanRad));
+  const steering = clamp(Math.abs(steer));
+  const brake = clamp(phys.brakeAmount || 0);
+  const score = clamp(lean * .72 + steering * .42 + brake * .22);
+  const trick = brake > .48 && score > .28
+    ? 'butter-pop'
+    : score > .59
+    ? 'carve-pop'
+    : score > .22
+    ? 'edge-pop'
+    : 'ollie';
+  const labels = {
+    ollie: 'Ollie',
+    'edge-pop': '换刃平花',
+    'carve-pop': '弧线平花',
+    'butter-pop': 'Butter',
+  };
+  state.active = true;
+  state.age = 0;
+  state.landingAge = 99;
+  state.style = trick;
+  state.side = signOr(phys.leanAngle || steer, state.side || 1);
+  state.intensity = clamp(.54 + (phys.speed || 0) / Math.max(1, profile.maxSpeed) * .34 + score * .22, .48, 1);
+  // A brief auto grab is part of the single key. Calm Ollies stay open and
+  // readable. A carved or buttered takeoff folds into a small stylish grab.
+  state.autoGrab = phys.boardType === 'snowboard'
+    ? trick === 'ollie' ? .08 : trick === 'edge-pop' ? .38 : .68
+    : 0;
+  action.style = trick;
+  action.trick = trick;
+  action.trickLabel = labels[trick];
+  action.side = state.side;
+  action.freestyle = 1;
+  action.pop = state.intensity;
+  action.butter = trick === 'butter-pop' ? 1 : 0;
+  action.preload = 1;
+  action.grab = state.autoGrab;
+  action.rise = .62 * state.intensity;
+  action.reach = state.side * (trick === 'ollie' ? .16 : .40 * state.intensity);
+  action.wind = state.side * (trick === 'carve-pop' ? .24 : .10);
+}
+
+export function updateFreestyle(phys, state, action, dt = 1 / 60) {
+  const safeDt = Math.max(.001, Math.min(.05, dt || 1 / 60));
+  const grounded = Boolean(phys.grounded);
+  const wasGrounded = state.lastGrounded;
+  const wasActive = state.active;
+  if (state.active) state.age += safeDt;
+
+  if (!grounded && wasGrounded && state.active) {
+    state.age = 0;
+  }
+  if (grounded && !wasGrounded && state.active) {
+    state.landingAge = 0;
+  } else if (state.landingAge < 90) {
+    state.landingAge += safeDt;
+  }
+  state.lastGrounded = grounded;
+
+  const speed = phys.speed || 0;
+  const profile = phys.profile || { maxLeanRad: .64 };
+  const lean = clamp(Math.abs(phys.leanAngle || 0) / Math.max(.01, profile.maxLeanRad));
+  const air = grounded ? 0 : 1;
+  const airAge = phys.airTime || 0;
+  const flight = air * smooth(airAge, .015, .16) * (1 - smooth(airAge, .62, .92));
+  const release = air * (1 - smooth(airAge, .54, .90));
+  const landing = state.landingAge < 90 ? (1 - smooth(state.landingAge, .04, .34)) : 0;
+  const pre = state.active ? (1 - smooth(state.age, .07, .22)) : 0;
+  const fade = state.active ? (1 - smooth(state.age, 1.05, 1.55)) : 0;
+  const alive = Math.max(0, Math.max(flight, pre, landing, fade));
+  const beat = state.active ? Math.sin(Math.min(1.5, state.age) * 8.5) * .5 + .5 : 0;
+  const style = state.style;
+  const side = state.side || 1;
+  const grab = state.autoGrab * flight * (1 - smooth(airAge, .60, .96));
+  const turnReach = style === 'ollie' ? .12 : style === 'butter-pop' ? .30 : .46;
+
+  action.freestyle = alive;
+  action.pop = state.intensity * Math.max(flight, pre * .82, landing * .55);
+  action.butter = style === 'butter-pop' ? alive : 0;
+  action.preload = pre * state.intensity;
+  action.flight = flight;
+  action.grab = Math.max(grab, phys.isGrabbing ? 1 : 0);
+  action.rise = Math.max(0, state.intensity * (release * .78 + pre * .24));
+  action.load = clamp((grounded ? lean * .72 + (phys.brakeAmount || 0) * .34 : 0) + action.preload * .64);
+  action.bank = phys.boardType === 'snowboard' ? (phys.leanAngle || 0) * .66 : 0;
+  action.reach = side * turnReach * state.intensity * (flight * .78 + pre * .55 + landing * .22);
+  action.landingReach = landing * .82;
+  action.impact = landing * .92;
+  action.fold = clamp((phys.tuckAmount || 0) * (1 - flight * .32) + flight * (.20 + .25 * (style !== 'ollie')));
+  action.anticipation = side * lean * .48 * (1 - flight);
+  action.wind = side * (style === 'carve-pop' ? .28 : .12) * (flight + pre * .3);
+  action.wave = Math.sin((state.age + side * .13) * 7.2) * .28 * alive;
+  action.lastLean = phys.leanAngle || 0;
+  if (!grounded && state.active) state.autoGrab = Math.max(0, state.autoGrab - safeDt * .06);
+  if (state.active && grounded && state.age > 1.55 && landing <= .001) {
+    state.active = false;
+  }
+  if (!state.active && wasActive) {
+    action.freestyle = 0;
+    action.pop = 0;
+    action.preload = 0;
+    action.flight = 0;
+    action.grab = phys.isGrabbing ? 1 : 0;
+  }
+}
+

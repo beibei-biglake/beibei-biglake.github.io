@@ -1541,7 +1541,7 @@ async function init() {
     $('chal-points').textContent=opponent.trickScore??'';
     const touch=touchMode==='on'||(touchMode==='auto'&&isTouchDevice);
     ui.chalDesc.textContent=park
-      ?'金色身影是对手。'+(touch?'按住加速，腾空时长按跳跃抓板。':'按 W 压低加速，腾空时按 E 抓板。')
+      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花。':'按 W 压低加速，Space 会按当前姿态自动做平花。')
       :'跟住金色身影，抢先冲线。'+(touch?'按住加速，轻点左右转弯。':'按 W 加速，A / D 转弯。');
     ui.chalOverlay.hidden=false;
     ui.btnChalAccept.focus({preventScroll:true});
@@ -2055,8 +2055,8 @@ async function init() {
     ui.hudStance.textContent = stanceText;
     ui.hudMiniStance.textContent = stanceText;
 
-    const actionName=phys.boardType==='ski'?'收腿':'抓板';
-    ui.touchBtnJump.textContent=phys.grounded?'跳 / '+actionName:actionName;
+    const actionName=phys.action?.trickLabel || (phys.boardType==='ski'?'收腿':'抓板');
+    ui.touchBtnJump.textContent=phys.grounded?'跳 / 平花':actionName;
 
     // 实时地形坡度角平滑计算
     world.getNormal(phys.pos.x, phys.pos.z, slopeNormalTmp);
