@@ -634,6 +634,11 @@ export class RiderRigController {
     // A guest can anticipate its upcoming turn before the arm / leg
     // constraints. The player and replay keep their own authored poses.
     this.guestBalance?.(phys,smUnweight);
+    if (boardRoot && !this.isSki && phys.action?.freestyle) {
+      // A short nose-up tail press on takeoff and the opposite rebound on
+      // touchdown give the board a readable pop without detaching boots.
+      boardRoot.rotation.x += (phys.action.tailPress || 0) * .12 - (phys.action.rebound || 0) * .085;
+    }
     this.finishArms?.(smUnweight,safeDt,phys);
     if (this.applyFootLock) {
       this.applyFootLock();

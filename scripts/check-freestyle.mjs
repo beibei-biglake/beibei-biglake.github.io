@@ -11,7 +11,7 @@ const input = (patch = {}) => ({
 function run({board = 'snowboard', carve = false, brake = false} = {}) {
   const phys = new SkiPhysics(world);
   phys.setBoardType(board);
-  let maxAir = 0, maxImpact = 0, maxSignalStep = 0, style = '';
+  let maxAir = 0, maxImpact = 0, maxTail = 0, maxRebound = 0, maxSignalStep = 0, style = '';
   let previousSignal = 0;
   for (let i = 0; i < 150; i++) {
     const turning = carve && i <= 33;
@@ -22,11 +22,13 @@ function run({board = 'snowboard', carve = false, brake = false} = {}) {
     }));
     maxAir = Math.max(maxAir, phys.airTime);
     maxImpact = Math.max(maxImpact, phys.action.impact || 0);
+    maxTail = Math.max(maxTail, phys.action.tailPress || 0);
+    maxRebound = Math.max(maxRebound, phys.action.rebound || 0);
     maxSignalStep = Math.max(maxSignalStep, Math.abs((phys.action.reach || 0) - previousSignal));
     previousSignal = phys.action.reach || 0;
     if (i === 30) style = phys.freestyle.style;
   }
-  return {phys, style, maxAir, maxImpact, maxSignalStep};
+  return {phys, style, maxAir, maxImpact, maxTail, maxRebound, maxSignalStep};
 }
 
 const calm = run();
@@ -34,8 +36,10 @@ assert.equal(calm.style, 'ollie');
 assert.ok(calm.maxAir > .25, `Ollie never left the snow: ${calm.maxAir}`);
 
 const edge = run({carve: true});
-assert.ok(['edge-pop', 'carve-pop'].includes(edge.style), `Unexpected carved style ${edge.style}`);
+assert.ok(['edge-pop', 'carve-pop', 'spin-pop'].includes(edge.style), `Unexpected carved style ${edge.style}`);
 assert.ok(edge.maxImpact > .2, `Landing pulse missing: ${edge.maxImpact}`);
+assert.ok(edge.maxTail > .1, `Tail press missing: ${edge.maxTail}`);
+assert.ok(edge.maxRebound > .1, `Landing rebound missing: ${edge.maxRebound}`);
 assert.ok(edge.maxSignalStep < .2, `Pose signal stepped too hard: ${edge.maxSignalStep}`);
 assert.ok(edge.phys.action.trickLabel.length > 0);
 
@@ -43,7 +47,7 @@ const butter = run({carve: true, brake: true});
 assert.equal(butter.style, 'butter-pop');
 
 const brakeTap = run({brake: true});
-assert.equal(brakeTap.style, 'butter-pop', 'A braking jump should choose the compact Butter cue');
+assert.ok(['butter-pop', 'nose-press'].includes(brakeTap.style), 'A braking jump should choose a compact press cue');
 
 const ski = run({board: 'ski', carve: true});
 assert.ok(ski.style === 'edge-pop' || ski.style === 'carve-pop');

@@ -394,7 +394,7 @@ export class SkiPhysics {
         this.vel.y = p.jumpVel + Math.max(0, (nextGroundY - this.pos.y) / dt) * 0.25;
         this.pos.set(nextX, Math.max(nextGroundY + 0.15, this.pos.y + this.vel.y * dt), nextZ);
         this.airTime = 0;
-        this.airSpinAngle = 0;
+        this.airSpinAngle = this.freestyle.spinKick || 0;
       } else {
         const slopeDrop = this.pos.y - nextGroundY;
         const ballisticDrop = 0.5 * 14.8 * dt * dt + Math.max(0, -this.vel.y) * dt;
