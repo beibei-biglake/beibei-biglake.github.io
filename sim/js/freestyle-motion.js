@@ -113,7 +113,6 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
   const pre = state.active ? (1 - smooth(state.age, .07, .22)) : 0;
   const fade = state.active ? (1 - smooth(state.age, 1.05, 1.55)) : 0;
   const alive = Math.max(0, Math.max(flight, pre, landing, fade));
-  const beat = state.active ? Math.sin(Math.min(1.5, state.age) * 8.5) * .5 + .5 : 0;
   const style = state.style;
   const side = state.side || 1;
   const grab = state.autoGrab * flight * (1 - smooth(airAge, .60, .96));
