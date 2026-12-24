@@ -1414,7 +1414,13 @@ async function init() {
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
     if (e.code === 'KeyR') { e.preventDefault(); if(!e.repeat)retryGate(); return; }
     if (e.code === 'KeyY') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
-    if (e.code === 'Space') { e.preventDefault(); jumpQueued = true; return; }
+    if (e.code === 'Space') {
+      e.preventDefault();
+      if (!e.repeat) jumpQueued = true;
+      // Space doubles as the one-key grab while it is held in the air.
+      input.grab = true;
+      return;
+    }
     const action = keyMap[e.code];
     if (action) {
       e.preventDefault();
@@ -1424,6 +1430,7 @@ async function init() {
     }
   });
   window.addEventListener('keyup', (e) => {
+    if (e.code === 'Space') input.grab = false;
     const action = keyMap[e.code];
     if (action) input[action] = false;
   });
