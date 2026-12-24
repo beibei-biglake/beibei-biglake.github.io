@@ -187,13 +187,23 @@ export class RiderVisuals {
     const c=this.contact;
     if (!poseRider(this,phys,world,dt)) {
       // 降级占位低模动作
+      const action=phys.action||{};
+      const pop=Math.max(0,Math.min(1,action.pop||0));
+      const pre=Math.max(0,Math.min(1,action.preload||0));
+      const flight=Math.max(0,Math.min(1,action.flight||0));
+      const side=action.side||1;
       this.leanGroup.rotation.z = phys.leanAngle * 1.15;
-      this.leanGroup.rotation.x = phys.grounded ? phys.tuckAmount * 0.32 : phys.isGrabbing ? 0.56 : -0.18;
-      this.bodyGroup.position.y = phys.isGrabbing ? -0.34 : -phys.tuckAmount * 0.22 - Math.abs(phys.leanAngle) * 0.14;
+      this.leanGroup.rotation.x = phys.grounded
+        ? phys.tuckAmount * 0.32 - pre * .10
+        : (phys.isGrabbing ? 0.56 : -0.18) + side * pop * .06;
+      this.bodyGroup.position.y = phys.isGrabbing
+        ? -0.34
+        : -phys.tuckAmount * 0.22 - Math.abs(phys.leanAngle) * 0.14 - pre * .10 + flight * .035;
       if (this.upperGroup) {
-        this.upperGroup.rotation.x = 0.15 + phys.tuckAmount * 0.42 + Math.abs(phys.leanAngle) * 0.22;
-        this.armL.rotation.z = phys.leanAngle * 0.75;
-        this.armR.rotation.z = phys.leanAngle * 0.75;
+        this.upperGroup.rotation.x = 0.15 + phys.tuckAmount * 0.42 + Math.abs(phys.leanAngle) * 0.22
+          + pre * .12 - flight * .08;
+        this.armL.rotation.z = phys.leanAngle * 0.75 + side * pop * .18;
+        this.armR.rotation.z = phys.leanAngle * 0.75 - side * pop * .18;
       }
       this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.15,c.fall);
     }
