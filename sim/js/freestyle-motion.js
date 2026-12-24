@@ -81,9 +81,8 @@ export function beginFreestyle(phys, state, action, steer = 0) {
   action.butter = trick === 'butter-pop' ? 1 : 0;
   action.preload = 1;
   action.grab = state.autoGrab;
-  action.rise = .62 * state.intensity;
-  action.reach = state.side * (trick === 'ollie' ? .16 : .40 * state.intensity);
-  action.wind = state.side * (trick === 'carve-pop' ? .24 : .10);
+  // Reach, rise and wind are eased by updateFreestyle. Keep their existing
+  // value here so a second press cannot snap the shoulders between poses.
 }
 
 export function updateFreestyle(phys, state, action, dt = 1 / 60) {
