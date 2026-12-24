@@ -387,9 +387,9 @@ export class SkiPhysics {
 
       // 主动起跳或高速冲过坡肩自然腾空
       const parkJumpQueued = Boolean(input.jump && this.speed > 3 && queueParkJump(this,nextX,nextZ));
-      if (parkJumpQueued) beginFreestyle(this,this.freestyle,this.action,steer);
+      if (parkJumpQueued) beginFreestyle(this,this.freestyle,this.action,steer,brake);
       if (input.jump && this.speed > 3 && !parkJumpQueued) {
-        beginFreestyle(this,this.freestyle,this.action,steer);
+        beginFreestyle(this,this.freestyle,this.action,steer,brake);
         this.grounded = false;
         this.vel.y = p.jumpVel + Math.max(0, (nextGroundY - this.pos.y) / dt) * 0.25;
         this.pos.set(nextX, Math.max(nextGroundY + 0.15, this.pos.y + this.vel.y * dt), nextZ);
@@ -400,7 +400,7 @@ export class SkiPhysics {
         const ballisticDrop = 0.5 * 14.8 * dt * dt + Math.max(0, -this.vel.y) * dt;
         if (this.speed > 15 && slopeDrop > ballisticDrop + 0.45) {
           // 冲出陡坡唇口自然飞跃
-          beginFreestyle(this,this.freestyle,this.action,steer);
+          beginFreestyle(this,this.freestyle,this.action,steer,brake);
           this.grounded = false;
           this.vel.y = -Math.max(1, slopeDrop / dt * 0.4);
           this.pos.set(nextX, this.pos.y + this.vel.y * dt, nextZ);

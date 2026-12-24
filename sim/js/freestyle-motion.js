@@ -42,13 +42,13 @@ export function resetFreestyle(action, state) {
 // Pick a readable action from the current board state. A calm run gets the
 // cleanest upward Ollie. Edge pressure and steering add a directional pop,
 // while a held brake becomes a compact butter-pop instead of a stiff jump.
-export function beginFreestyle(phys, state, action, steer = 0) {
+export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = null) {
   const profile = phys.profile || { maxLeanRad: .64, maxSpeed: 24 };
   const lean = clamp(Math.abs(phys.leanAngle || 0) / Math.max(.01, profile.maxLeanRad));
   const steering = clamp(Math.abs(steer));
-  const brake = clamp(phys.brakeAmount || 0);
+  const brake = clamp(brakeOverride == null ? (phys.brakeAmount || 0) : brakeOverride);
   const score = clamp(lean * .72 + steering * .42 + brake * .22);
-  const trick = brake > .48 && score > .28
+  const trick = brake > .48 && score > .18
     ? 'butter-pop'
     : score > .59
     ? 'carve-pop'

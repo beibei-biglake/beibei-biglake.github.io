@@ -42,6 +42,9 @@ assert.ok(edge.phys.action.trickLabel.length > 0);
 const butter = run({carve: true, brake: true});
 assert.equal(butter.style, 'butter-pop');
 
+const brakeTap = run({brake: true});
+assert.equal(brakeTap.style, 'butter-pop', 'A braking jump should choose the compact Butter cue');
+
 const ski = run({board: 'ski', carve: true});
 assert.ok(ski.style === 'edge-pop' || ski.style === 'carve-pop');
 assert.equal(ski.phys.action.grab, 0, 'Ski jump should keep the pole-balanced pose');
