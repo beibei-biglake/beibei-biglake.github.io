@@ -2046,6 +2046,7 @@ async function init() {
     if (phys.crashTimer > 0) stanceText = '摔倒起身';
     else if(approach?.guiding)stanceText=phys.speed<.2?'候车区':'换乘滑行';
     else if (zones.isJibbing) stanceText = phys.boardType==='ski'?'双板直滑':'横板滑箱';
+    else if (!phys.grounded && (phys.action?.freestyle||0) > .2) stanceText = phys.action.trickLabel;
     else if (phys.isGrabbing&&!phys.grounded) stanceText = phys.boardType==='ski'?'空中收腿':'空中抓板';
     else if (!phys.grounded) stanceText = '腾空飞跃';
     else if (phys.inPowderZone) stanceText = '深粉冲浪';
