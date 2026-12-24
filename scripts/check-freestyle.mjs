@@ -68,6 +68,14 @@ shiftyProbe.step(1 / 60, input({left: true, jump: true}));
 assert.equal(shiftyProbe.freestyle.style, 'shifty');
 assert.ok(Math.abs(shiftyProbe.airSpinAngle) > .4, 'Shifty cue did not seed the air rotation');
 
+const methodProbe = new SkiPhysics(world);
+methodProbe.vel.z = 18;
+methodProbe.speed = 18;
+methodProbe.leanAngle = -.5;
+methodProbe.step(1 / 60, input({jump: true}));
+assert.equal(methodProbe.freestyle.style, 'method');
+assert.ok(methodProbe.action.grab > .7, 'Method cue did not seed the grab reach');
+
 calm.phys.resetToSummit();
 assert.equal(calm.phys.action.trick, 'ollie');
 assert.equal(calm.phys.action.freestyle, 0);

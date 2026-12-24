@@ -56,6 +56,8 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     ? 'butter-pop'
     : phys.boardType === 'snowboard' && steering > .88 && lean >= .16 && lean < .5 && (phys.speed || 0) > 8 && brake < .25
     ? 'shifty'
+    : phys.boardType === 'snowboard' && lean > .56 && steering < .75 && (phys.speed || 0) > 11 && brake < .3
+    ? 'method'
     : score > .59
     ? 'carve-pop'
     : phys.boardType === 'snowboard' && steering > .88 && lean < .5 && (phys.speed || 0) > 8
@@ -70,6 +72,7 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     'butter-pop': 'Butter',
     'nose-press': 'Nose Press',
     shifty: 'Shifty',
+    method: 'Method',
     'spin-pop': '小转平花',
   };
   state.active = true;
@@ -86,6 +89,7 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
       : trick === 'edge-pop' ? .38
       : trick === 'nose-press' ? .46
       : trick === 'shifty' ? .54
+      : trick === 'method' ? .82
       : .68
     : 0;
   action.style = trick;
@@ -137,6 +141,7 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
     : style === 'nose-press' ? .34
     : style === 'butter-pop' ? .30
     : style === 'shifty' ? .38
+    : style === 'method' ? .56
     : style === 'spin-pop' ? .52
     : .46;
   const easeAction=(key,target,rate=20)=>{
@@ -163,7 +168,7 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
   easeAction('impact',landing * .92,28);
   easeAction('fold',clamp((phys.tuckAmount || 0) * (1 - flight * .32) + flight * (.20 + .25 * (style !== 'ollie'))),18);
   easeAction('anticipation',side * lean * .48 * (1 - flight),20);
-  easeAction('wind',side * (style === 'carve-pop' ? .28 : style === 'shifty' ? .34 : style === 'spin-pop' ? .44 : .12) * (flight + pre * .3),22);
+  easeAction('wind',side * (style === 'carve-pop' ? .28 : style === 'shifty' ? .34 : style === 'method' ? .25 : style === 'spin-pop' ? .44 : .12) * (flight + pre * .3),22);
   easeAction('wave',Math.sin((state.age + side * .13) * 7.2) * .28 * alive,20);
   action.lastLean = phys.leanAngle || 0;
   if (!grounded && state.active) state.autoGrab = Math.max(0, state.autoGrab - safeDt * .06);
