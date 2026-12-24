@@ -386,7 +386,9 @@ export class SkiPhysics {
       const nextGroundY = (this.world.supportHeight||this.world.getHeight)(nextX, nextZ);
 
       // 主动起跳或高速冲过坡肩自然腾空
-      if (input.jump && this.speed > 3 && !queueParkJump(this,nextX,nextZ)) {
+      const parkJumpQueued = Boolean(input.jump && this.speed > 3 && queueParkJump(this,nextX,nextZ));
+      if (parkJumpQueued) beginFreestyle(this,this.freestyle,this.action,steer);
+      if (input.jump && this.speed > 3 && !parkJumpQueued) {
         beginFreestyle(this,this.freestyle,this.action,steer);
         this.grounded = false;
         this.vel.y = p.jumpVel + Math.max(0, (nextGroundY - this.pos.y) / dt) * 0.25;
