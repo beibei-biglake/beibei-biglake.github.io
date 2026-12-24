@@ -152,6 +152,10 @@ export function fitSkierBalance(rig){
     const fold=rig.smTuck*ground;
     const weight=v.load*ground;
     const fill=smoothstep(phys.speed,2,14);
+    const freestyle=clamp(v.freestyle||0,0,1);
+    const pop=clamp(v.pop||0,0,1);
+    const butter=clamp(v.butter||0,0,1);
+    const trickSide=v.side||1;
     const low=.031*v.expert+.012*v.park;
     const flex=weight*(.032+.021*v.expert)+.083*v.preload;
     const angle=ski?0:v.bank;
@@ -159,10 +163,13 @@ export function fitSkierBalance(rig){
     if(!ski){
       // Stay over the effective edge with a bent front leg and pressure
       // on both bindings, including the end of a heel-side turn.
-      const x=-.114-.084*heel+.124*toe-.039*v.slip-.052*fold;
+      const x=-.114-.084*heel+.124*toe-.039*v.slip-.052*fold
+        +trickSide*.026*freestyle*(.35+.65*air);
       const y=.844-.023*heel-.048*toe-flex*(1-.47*heel)+.052*energy-low*fill
-        -.106*fold-.041*v.slip+.013*v.novice;
-      const z=.027+.026*toe+.019*heel+.015*v.aim+.021*fill;
+        -.106*fold-.041*v.slip+.013*v.novice
+        +(.055*v.flight-.048*v.preload-.024*butter)*freestyle;
+      const z=.027+.026*toe+.019*heel+.015*v.aim+.021*fill
+        -.022*pop*freestyle*air;
       hips.x=lerp(hips.x,x,ground*.94);
       hips.y=lerp(hips.y,y,ground*.89);
       hips.y+=.053*v.landingReach-.173*v.impact;
@@ -173,9 +180,12 @@ export function fitSkierBalance(rig){
       hips.y+=(.028*v.novice-low*fill+.057*energy-.58*flex)*ground;
       hips.z+=(.031*fill+.032*weight-.018*v.novice)*ground;
     }
-    const yaw=-v.aim*(ski?.135:.213)-.138*v.anticipation+.12*v.glance;
-    const pitch=(ski?.063:.082)*fill+.12*v.expert+.079*v.impact-.055*v.novice;
-    const bend=ski?(-.104+.062*v.expert)*turn:-.128*heel+.153*toe;
+    const yaw=-v.aim*(ski?.135:.213)-.138*v.anticipation+.12*v.glance
+      +(!ski ? trickSide*.075*freestyle*air : 0);
+    const pitch=(ski?.063:.082)*fill+.12*v.expert+.079*v.impact-.055*v.novice
+      +(!ski ? (.085*v.flight-.045*v.preload)*freestyle : 0);
+    const bend=ski?(-.104+.062*v.expert)*turn:-.128*heel+.153*toe
+      +(!ski ? trickSide*.10*butter*air : 0);
     for(const name of rig.spineBones){
       const s=b[name];
       s.rotateX(pitch*.33*ground);
