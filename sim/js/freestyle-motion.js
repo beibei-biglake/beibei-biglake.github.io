@@ -151,4 +151,3 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
     action.grab = phys.isGrabbing ? 1 : 0;
   }
 }
-

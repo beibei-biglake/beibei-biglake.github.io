@@ -53,4 +53,3 @@ calm.phys.resetToSummit();
 assert.equal(calm.phys.action.trick, 'ollie');
 assert.equal(calm.phys.action.freestyle, 0);
 console.log('Freestyle OK', {calm: calm.style, edge: edge.style, butter: butter.style, ski: ski.style});
-
