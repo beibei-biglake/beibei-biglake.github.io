@@ -163,6 +163,19 @@ export class RiderVisuals {
     this.bodyGroup.rotation.y = type === 'snowboard' ? -0.78 : 0;
   }
 
+  updateStance(phys) {
+    const blend = phys.boardType === 'snowboard'
+      ? THREE.MathUtils.clamp(phys.stanceBlend || 0, 0, 1)
+      : 0;
+    const yaw = Math.PI * blend;
+    // The deck and rider turn together. Keeping the contact root untouched
+    // lets the board continue following the physical heading while the
+    // rider visibly changes which foot leads.
+    if (this.customSnowboardGroup) this.customSnowboardGroup.rotation.y = yaw;
+    if (this.bodyGroup) this.bodyGroup.rotation.y = -0.78 + yaw;
+    if (this.snowboardMesh) this.snowboardMesh.rotation.y = yaw;
+  }
+
   snapRig(phys) {
     this.contact.reset();
     this.poleSet?.reset();
@@ -185,6 +198,7 @@ export class RiderVisuals {
 
   update(phys, world, dt = 1 / 60) {
     const c=this.contact;
+    this.updateStance(phys);
     if (!poseRider(this,phys,world,dt)) {
       // 降级占位低模动作
       const action=phys.action||{};
@@ -192,6 +206,7 @@ export class RiderVisuals {
       const pre=Math.max(0,Math.min(1,action.preload||0));
       const flight=Math.max(0,Math.min(1,action.flight||0));
       const side=action.side||1;
+      const press=action.press || action.tailPress || 0;
       this.leanGroup.rotation.z = phys.leanAngle * 1.15;
       this.leanGroup.rotation.x = phys.grounded
         ? phys.tuckAmount * 0.32 - pre * .10
@@ -199,6 +214,10 @@ export class RiderVisuals {
       this.bodyGroup.position.y = phys.isGrabbing
         ? -0.34
         : -phys.tuckAmount * 0.22 - Math.abs(phys.leanAngle) * 0.14 - pre * .10 + flight * .035;
+      this.bodyGroup.position.z = -press * .055;
+      if (this.currentBoard === 'snowboard') {
+        this.snowboardMesh.rotation.x = press * .12 - (action.rebound || 0) * .085;
+      }
       if (this.upperGroup) {
         this.upperGroup.rotation.x = 0.15 + phys.tuckAmount * 0.42 + Math.abs(phys.leanAngle) * 0.22
           + pre * .12 - flight * .08;

@@ -64,6 +64,11 @@ export class SkiPhysics {
     this.airTime = 0;
     this.spinRate = 0;
     this.airSpinAngle = 0;
+    // Snowboard stance is a visual/gameplay state. 1 is the starting stance,
+    // -1 is switch. The blend keeps a stance change readable instead of
+    // snapping the rider through the board.
+    this.stanceTarget = 1;
+    this.stanceBlend = 0;
     this.crashTimer = 0;
     this.netBounceTimer = 0;
     this.netCatchTimer = 0;
@@ -109,6 +114,10 @@ export class SkiPhysics {
     if (!BOARD_PROFILES[type]) return;
     this.boardType = type;
     this.profile = BOARD_PROFILES[type];
+    if (type !== 'snowboard') {
+      this.stanceTarget = 1;
+      this.stanceBlend = 0;
+    }
   }
 
   resetToSummit() {
@@ -224,6 +233,9 @@ export class SkiPhysics {
     this.airTime = 0;
     this.leanAngle = 0;
     this.airSpinAngle = 0;
+    this.spinRate = 0;
+    this.stanceTarget = 1;
+    this.stanceBlend = 0;
     this.crashTimer = 0;
     this.netBounceTimer = 0;
     this.netCatchTimer = 0;
@@ -236,6 +248,14 @@ export class SkiPhysics {
 
   step(dt, input) {
     const p = this.profile;
+    if (this.boardType === 'snowboard' && input.stanceToggle) {
+      this.stanceTarget = -(this.stanceTarget || 1);
+    }
+    const stanceBlendTarget = this.boardType === 'snowboard' && this.stanceTarget < 0 ? 1 : 0;
+    this.stanceBlend += (stanceBlendTarget - this.stanceBlend) * (1 - Math.exp(-7.5 * dt));
+    this.action.stance = this.stanceTarget || 1;
+    this.action.stanceBlend = this.stanceBlend;
+    this.action.switch = this.stanceTarget < 0 ? 1 : 0;
     if (!this.finished) this.elapsedSec += dt;
     if (this.netBounceTimer > 0) this.netBounceTimer = Math.max(0, this.netBounceTimer - dt);
     if (this.netGrazeCooldown > 0) this.netGrazeCooldown = Math.max(0, this.netGrazeCooldown - dt);
@@ -395,6 +415,7 @@ export class SkiPhysics {
         this.pos.set(nextX, Math.max(nextGroundY + 0.15, this.pos.y + this.vel.y * dt), nextZ);
         this.airTime = 0;
         this.airSpinAngle = this.freestyle.spinKick || 0;
+        this.spinRate = this.freestyle.spinRate || 0;
       } else {
         const slopeDrop = this.pos.y - nextGroundY;
         const ballisticDrop = 0.5 * 14.8 * dt * dt + Math.max(0, -this.vel.y) * dt;
@@ -415,7 +436,7 @@ export class SkiPhysics {
       this.airTime += dt;
       this.carveIntensity = 0;
       this.vel.y -= 15.5 * dt;
-      this.airSpinAngle += steer * 4.2 * dt;
+      this.airSpinAngle += (steer * 4.2 + this.spinRate) * dt;
       this.pos.x += this.vel.x * dt;
       this.pos.y += this.vel.y * dt;
       this.pos.z += this.vel.z * dt;
@@ -432,6 +453,7 @@ export class SkiPhysics {
           this.vel.z *= 0.62;
         }
         this.airSpinAngle = 0;
+        this.spinRate = 0;
         this.carveIntensity = 0.9; // 落地扬雪
       }
     }

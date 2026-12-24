@@ -1076,6 +1076,17 @@ html, body {
   background: linear-gradient(135deg, rgba(14, 165, 233, 0.85), rgba(168, 85, 247, 0.85));
 }
 
+.touch-fab--stance {
+  right: max(24px, env(safe-area-inset-right));
+  bottom: max(190px, calc(env(safe-area-inset-bottom) + 174px));
+  width: 58px;
+  height: 36px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.82);
+  border-color: rgba(125, 211, 252, 0.62);
+  font-size: 11px;
+}
+
 .touch-fab.is-pressed {
   transform: scale(0.93);
   border-color: #fde047;

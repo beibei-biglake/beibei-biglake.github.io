@@ -155,7 +155,9 @@ export function fitSkierBalance(rig){
     const freestyle=clamp(v.freestyle||0,0,1);
     const pop=clamp(v.pop||0,0,1);
     const butter=clamp(v.butter||0,0,1);
-    const tailPress=clamp(v.tailPress||0,0,1);
+    const press=clamp(Math.abs(v.tailPress||0),0,1);
+    const pressDirection=v.pressDirection || (v.tailPress < 0 ? -1 : 1);
+    const flatRotation=v.flatRotation||0;
     const rebound=clamp(v.rebound||0,0,1);
     const trickSide=v.side||1;
     const low=.031*v.expert+.012*v.park;
@@ -170,9 +172,9 @@ export function fitSkierBalance(rig){
       const y=.844-.023*heel-.048*toe-flex*(1-.47*heel)+.052*energy-low*fill
         -.106*fold-.041*v.slip+.013*v.novice
         +(.055*v.flight-.048*v.preload-.024*butter
-          -.026*tailPress+.032*rebound)*freestyle;
+          -.026*press*pressDirection+.032*rebound)*freestyle;
       const z=.027+.026*toe+.019*heel+.015*v.aim+.021*fill
-        +(.032*tailPress-.022*rebound)*freestyle
+        +(.032*press*pressDirection-.022*rebound)*freestyle
         -.022*pop*freestyle*air;
       hips.x=lerp(hips.x,x,ground*.94);
       hips.y=lerp(hips.y,y,ground*.89);
@@ -185,9 +187,10 @@ export function fitSkierBalance(rig){
       hips.z+=(.031*fill+.032*weight-.018*v.novice)*ground;
     }
     const yaw=-v.aim*(ski?.135:.213)-.138*v.anticipation+.12*v.glance
+      +(!ski ? flatRotation*.055*(1-air) : 0)
       +(!ski ? trickSide*.075*freestyle*air : 0);
     const pitch=(ski?.063:.082)*fill+.12*v.expert+.079*v.impact-.055*v.novice
-      +(!ski ? (.085*v.flight-.045*v.preload+.10*tailPress-.07*rebound)*freestyle : 0);
+      +(!ski ? (.085*v.flight-.045*v.preload+.10*press*pressDirection-.07*rebound)*freestyle : 0);
     const bend=ski?(-.104+.062*v.expert)*turn:-.128*heel+.153*toe
       +(!ski ? trickSide*.10*butter*air : 0);
     for(const name of rig.spineBones){

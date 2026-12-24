@@ -162,6 +162,10 @@ body:not(.hud-minimal) #hud .hud-compact-bar .tool-btn:not(#btn-hud-more) { disp
 body:not(.hud-minimal) #hud .minimap-box { display:none; }
 #hud .touch-fab { bottom:max(42px,env(safe-area-inset-bottom)); width:70px; height:70px; }
 #hud .touch-fab--jump { color:#1c1511; background:#ff894f; border-color:#ffe5d7; }
+#hud .touch-fab.touch-fab--stance {
+  right:max(18px,env(safe-area-inset-right)); bottom:112px; width:58px; height:36px;
+  border-radius:18px; font-size:11px; background:#0f172ad9; border-color:#7dd3fca0;
+}
 #hud.has-touch .minimap-box { display:none; }
 #hud.has-touch .hud-minimal-pill { left:50%; transform:translateX(-50%); }
 #hud.has-touch .minipill-speed strong { font-size:36px; }

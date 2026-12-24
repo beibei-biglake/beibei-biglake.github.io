@@ -159,6 +159,7 @@ const ui = {
   touchBrakePill: $('touch-brake-pill'),
   touchBtnTuck: $('touch-btn-tuck'),
   touchBtnJump: $('touch-btn-jump'),
+  touchBtnStance: $('touch-btn-stance'),
 
   finBadge: $('finish-badge'),
   finPbBadge: $('finish-pb-badge'),
@@ -1144,6 +1145,7 @@ async function init() {
   const input = { left: false, right: false, up: false, down: false, jump: false, grab: false };
   const touchState = { leftCount: 0, rightCount: 0, tuck: false, jump: false };
   let jumpQueued = false;
+  let stanceQueued = false;
 
   let restoreTrip=null;
   const rideUI=ridePanel(ride,renderer.domElement,atmosphere,{
@@ -1253,6 +1255,7 @@ async function init() {
       down: input.down || bothTouch,
       jump: jumpQueued,
       grab: input.grab || (!phys.grounded && touchState.jump),
+      stanceToggle: stanceQueued,
     };
   }
 
@@ -1298,6 +1301,20 @@ async function init() {
   const endJump = () => { touchState.jump = false; ui.touchBtnJump.classList.remove('is-pressed'); };
   ui.touchBtnJump.addEventListener('pointerup', endJump);
   ui.touchBtnJump.addEventListener('pointercancel', endJump);
+
+  if (ui.touchBtnStance) {
+    const pressStance = () => ui.touchBtnStance.classList.add('is-pressed');
+    const queueStance = (e) => {
+      e.preventDefault();
+      stanceQueued = true;
+      ui.touchBtnStance.classList.add('is-pressed');
+    };
+    const endStance = () => ui.touchBtnStance.classList.remove('is-pressed');
+    ui.touchBtnStance.addEventListener('pointerdown', pressStance);
+    ui.touchBtnStance.addEventListener('click', queueStance);
+    ui.touchBtnStance.addEventListener('pointerup', endStance);
+    ui.touchBtnStance.addEventListener('pointercancel', endStance);
+  }
 
   function resetContact() {
     finishTape.reset();
@@ -1413,6 +1430,7 @@ async function init() {
     if (e.code === 'KeyV') { e.preventDefault(); cycleCamPreset(); return; }
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
     if (e.code === 'KeyR') { e.preventDefault(); if(!e.repeat)retryGate(); return; }
+    if (e.code === 'KeyX') { e.preventDefault(); if(!e.repeat)stanceQueued = true; return; }
     if (e.code === 'KeyY') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
     if (e.code === 'Space') {
       e.preventDefault();
@@ -1548,7 +1566,7 @@ async function init() {
     $('chal-points').textContent=opponent.trickScore??'';
     const touch=touchMode==='on'||(touchMode==='auto'&&isTouchDevice);
     ui.chalDesc.textContent=park
-      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花。':'按 W 压低加速，Space 会按当前姿态自动做平花。')
+      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花，换前脚按钮可切 Switch。':'按 W 压低加速，Space 会按当前姿态自动做平花，X 可切换前脚。')
       :'跟住金色身影，抢先冲线。'+(touch?'按住加速，轻点左右转弯。':'按 W 加速，A / D 转弯。');
     ui.chalOverlay.hidden=false;
     ui.btnChalAccept.focus({preventScroll:true});
@@ -2056,6 +2074,7 @@ async function init() {
     else if (!phys.grounded && (phys.action?.freestyle||0) > .2) stanceText = phys.action.trickLabel;
     else if (phys.isGrabbing&&!phys.grounded) stanceText = phys.boardType==='ski'?'空中收腿':'空中抓板';
     else if (!phys.grounded) stanceText = '腾空飞跃';
+    else if (phys.boardType==='snowboard' && phys.stanceTarget < 0) stanceText = 'Switch 滑行';
     else if (phys.inPowderZone) stanceText = '深粉冲浪';
     else if (phys.brakeAmount > 0.4) stanceText = '搓雪制动';
     else if (phys.tuckAmount > 0.4) stanceText = '压低加速';
@@ -2197,6 +2216,7 @@ async function init() {
           spray.collision = Math.max(spray.collision, ev.intensity || 0.7);
         }
         jumpQueued = false;
+        stanceQueued = false;
         acc -= FIXED_DT;
       }
       riderVis.update(phys, world, rawDt);

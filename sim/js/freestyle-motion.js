@@ -18,6 +18,8 @@ export function makeFreestyleAction() {
     // Player-only cues consumed by the articulated rider rig.
     style: 'ollie', trick: 'ollie', trickLabel: 'Ollie', side: 1,
     pop: 0, butter: 0, freestyle: 0, tailPress: 0, rebound: 0,
+    press: 0, pressDirection: 1, flatRotation: 0, nollie: 0, revert: 0, flatland: 0,
+    stance: 1, stanceBlend: 0, switch: 0,
   };
 }
 
@@ -32,6 +34,12 @@ export function makeFreestyleState() {
     intensity: 0,
     autoGrab: 0,
     spinKick: 0,
+    sequence: 0,
+    butterTurn: 0,
+    spinRate: 0,
+    pressDirection: 1,
+    stance: 1,
+    stanceChanged: false,
   };
 }
 
@@ -49,9 +57,21 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
   const steering = clamp(Math.abs(steer));
   const brake = clamp(brakeOverride == null ? (phys.brakeAmount || 0) : brakeOverride);
   const score = clamp(lean * .72 + steering * .42 + brake * .22);
-  const lowSpeedPress = phys.boardType === 'snowboard' && brake > .82 && (phys.speed || 0) < 5.2 && steering < .25;
+  const board = phys.boardType === 'snowboard';
+  const stanceBefore = board ? (phys.stanceTarget || 1) : 1;
+  state.sequence = (state.sequence || 0) + 1;
+  const lowSpeedPress = board && brake > .82 && (phys.speed || 0) < 5.2 && steering < .25;
+  const nollieCue = board && (phys.speed || 0) > 9 && lean < .24 && steering < .4 && brake < .3;
+  const revertCue = board && brake > .28 && steering > .82 && (phys.speed || 0) < 12 && lean < .52;
+  const pressDirection = lowSpeedPress
+    ? ((state.sequence + (stanceBefore < 0 ? 1 : 0)) % 2 ? -1 : 1)
+    : nollieCue ? -1 : 1;
   const trick = lowSpeedPress
-    ? 'nose-press'
+    ? (pressDirection < 0 ? 'nose-press' : 'tail-press')
+    : nollieCue
+    ? 'nollie'
+    : revertCue
+    ? 'revert'
     : brake > .48 && score > .18
     ? 'butter-pop'
     : phys.boardType === 'snowboard' && steering > .88 && lean >= .16 && lean < .5 && (phys.speed || 0) > 8 && brake < .25
@@ -70,7 +90,10 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     'edge-pop': '换刃平花',
     'carve-pop': '弧线平花',
     'butter-pop': 'Butter',
+    'tail-press': 'Tail Press',
     'nose-press': 'Nose Press',
+    nollie: 'Nollie',
+    revert: 'Revert 180',
     shifty: 'Shifty',
     method: 'Method',
     'spin-pop': '小转平花',
@@ -80,22 +103,50 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
   state.landingAge = 99;
   state.style = trick;
   state.side = signOr(phys.leanAngle || steer, state.side || 1);
+  state.pressDirection = pressDirection;
+  state.butterTurn = trick === 'butter-pop'
+    ? [0, Math.PI * .5, Math.PI, Math.PI * 2][state.sequence % 4] * state.side
+    : 0;
+  if (trick === 'butter-pop') state.pressDirection = state.sequence % 2 ? 1 : -1;
+  state.stanceChanged = false;
+  if (trick === 'revert' && board) {
+    phys.stanceTarget = -stanceBefore;
+    state.stanceChanged = true;
+  }
+  state.stance = board ? (phys.stanceTarget || stanceBefore) : 1;
   state.intensity = clamp(.54 + (phys.speed || 0) / Math.max(1, profile.maxSpeed) * .34 + score * .22, .48, 1);
-  state.spinKick = trick === 'spin-pop' ? state.side * 1.12 : trick === 'shifty' ? state.side * .62 : 0;
+  state.spinKick = trick === 'spin-pop' ? state.side * 1.12
+    : trick === 'shifty' ? state.side * .62
+    : trick === 'revert' ? state.side * .72
+    : trick === 'butter-pop' ? state.butterTurn
+    : 0;
+  state.spinRate = trick === 'butter-pop' ? state.butterTurn / .78 : 0;
   // A brief auto grab is part of the single key. Calm Ollies stay open and
   // readable. A carved or buttered takeoff folds into a small stylish grab.
   state.autoGrab = phys.boardType === 'snowboard'
     ? trick === 'ollie' ? .08
       : trick === 'edge-pop' ? .38
       : trick === 'nose-press' ? .46
+      : trick === 'tail-press' ? .42
+      : trick === 'nollie' ? .12
       : trick === 'shifty' ? .54
       : trick === 'method' ? .82
       : .68
     : 0;
   action.style = trick;
   action.trick = trick;
-  action.trickLabel = labels[trick];
+  const butterLabel = Math.abs(state.butterTurn) < .1
+    ? 'Butter'
+    : Math.abs(state.butterTurn) > 5.5 ? 'Butter 360'
+    : Math.abs(state.butterTurn) > 2.4 ? 'Butter 180'
+    : state.pressDirection < 0 ? 'Nose Butter 90' : 'Tail Butter 90';
+  const trickLabel = trick === 'butter-pop' ? butterLabel : labels[trick];
+  action.trickLabel = `${state.stance < 0 ? 'Switch ' : ''}${trickLabel}`;
   action.side = state.side;
+  action.pressDirection = state.pressDirection;
+  action.flatRotation = state.butterTurn;
+  action.stance = state.stance;
+  action.switch = state.stance < 0 ? 1 : 0;
   action.freestyle = 1;
   action.pop = state.intensity;
   action.butter = trick === 'butter-pop' ? 1 : 0;
@@ -138,7 +189,9 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
   const side = state.side || 1;
   const grab = state.autoGrab * flight * (1 - smooth(airAge, .60, .96));
   const turnReach = style === 'ollie' ? .12
+    : style === 'nollie' ? .16
     : style === 'nose-press' ? .34
+    : style === 'tail-press' ? .28
     : style === 'butter-pop' ? .30
     : style === 'shifty' ? .38
     : style === 'method' ? .56
@@ -152,13 +205,18 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
   action.freestyle = alive;
   action.pop = state.intensity * Math.max(flight, pre * .82, landing * .55);
   action.butter = style === 'butter-pop' ? alive : 0;
+  action.nollie = style === 'nollie' ? alive : 0;
+  action.revert = style === 'revert' ? alive : 0;
+  action.flatland = ['nollie','nose-press','tail-press','butter-pop','revert'].includes(style) ? alive : 0;
   action.preload = pre * state.intensity;
   action.flight = flight;
   action.grab = Math.max(grab, phys.isGrabbing ? 1 : 0);
   const tailTarget = state.active
-    ? (grounded ? pre * state.intensity : flight * state.intensity * (style === 'ollie' ? .58 : .78))
+    ? (grounded ? pre * state.intensity : flight * state.intensity * (style === 'ollie' || style === 'nollie' ? .58 : .78))
     : 0;
-  easeAction('tailPress',tailTarget,26);
+  const pressTarget = state.pressDirection * state.intensity * Math.max(flight, pre * .92, landing * .35);
+  easeAction('press',pressTarget,24);
+  easeAction('tailPress',pressTarget || tailTarget,26);
   easeAction('rebound',landing * state.intensity,30);
   easeAction('rise',Math.max(0, state.intensity * (release * .78 + pre * .24)),22);
   easeAction('load',clamp((grounded ? lean * .72 + (phys.brakeAmount || 0) * .34 : 0) + action.preload * .64),18);
@@ -170,6 +228,11 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
   easeAction('anticipation',side * lean * .48 * (1 - flight),20);
   easeAction('wind',side * (style === 'carve-pop' ? .28 : style === 'shifty' ? .34 : style === 'method' ? .25 : style === 'spin-pop' ? .44 : .12) * (flight + pre * .3),22);
   easeAction('wave',Math.sin((state.age + side * .13) * 7.2) * .28 * alive,20);
+  action.pressDirection = state.pressDirection;
+  easeAction('flatRotation', state.butterTurn * alive, 18);
+  action.stance = phys.stanceTarget || state.stance || 1;
+  action.stanceBlend = phys.stanceBlend || 0;
+  action.switch = action.stance < 0 ? 1 : 0;
   action.lastLean = phys.leanAngle || 0;
   if (!grounded && state.active) state.autoGrab = Math.max(0, state.autoGrab - safeDt * .06);
   if (state.active && grounded && state.age > 1.55 && landing <= .001) {

@@ -5,7 +5,7 @@ import {SkiPhysics} from '../sim/js/physics.js';
 
 const world = readWorld();
 const input = (patch = {}) => ({
-  left: false, right: false, up: false, down: false, jump: false, grab: false, ...patch,
+  left: false, right: false, up: false, down: false, jump: false, grab: false, stanceToggle: false, ...patch,
 });
 
 function run({board = 'snowboard', carve = false, brake = false} = {}) {
@@ -45,9 +45,10 @@ assert.ok(edge.phys.action.trickLabel.length > 0);
 
 const butter = run({carve: true, brake: true});
 assert.equal(butter.style, 'butter-pop');
+assert.ok(/Butter/.test(butter.phys.action.trickLabel), 'Butter should expose a press variant');
 
 const brakeTap = run({brake: true});
-assert.ok(['butter-pop', 'nose-press'].includes(brakeTap.style), 'A braking jump should choose a compact press cue');
+assert.ok(['butter-pop', 'nose-press', 'tail-press'].includes(brakeTap.style), 'A braking jump should choose a compact press cue');
 
 const ski = run({board: 'ski', carve: true});
 assert.ok(ski.style === 'edge-pop' || ski.style === 'carve-pop');
@@ -76,6 +77,28 @@ methodProbe.step(1 / 60, input({jump: true}));
 assert.equal(methodProbe.freestyle.style, 'method');
 assert.ok(methodProbe.action.grab > .7, 'Method cue did not seed the grab reach');
 
+const nollieProbe = new SkiPhysics(world);
+nollieProbe.vel.z = 12;
+nollieProbe.speed = 12;
+nollieProbe.step(1 / 60, input({jump: true}));
+assert.equal(nollieProbe.freestyle.style, 'nollie');
+assert.equal(nollieProbe.action.pressDirection, -1, 'Nollie should load the nose');
+
+const revertProbe = new SkiPhysics(world);
+revertProbe.vel.z = 8;
+revertProbe.speed = 8;
+revertProbe.step(1 / 60, input({left: true, down: true, jump: true}));
+assert.equal(revertProbe.freestyle.style, 'revert');
+assert.equal(revertProbe.stanceTarget, -1, 'Revert should change the leading foot');
+
+const stanceProbe = new SkiPhysics(world);
+stanceProbe.vel.z = 12;
+stanceProbe.speed = 12;
+stanceProbe.step(1 / 60, input({stanceToggle: true, jump: true}));
+for (let i = 0; i < 18; i++) stanceProbe.step(1 / 60, input());
+assert.equal(stanceProbe.stanceTarget, -1, 'Explicit stance toggle should select switch');
+assert.ok(stanceProbe.stanceBlend > .6, 'Stance transition should visibly blend');
+
 calm.phys.resetToSummit();
 assert.equal(calm.phys.action.trick, 'ollie');
 assert.equal(calm.phys.action.freestyle, 0);
@@ -86,4 +109,7 @@ console.log('Freestyle OK', {
   ski: ski.style,
   shifty: shiftyProbe.freestyle.style,
   method: methodProbe.freestyle.style,
+  nollie: nollieProbe.freestyle.style,
+  revert: revertProbe.freestyle.style,
+  switchBlend: +stanceProbe.stanceBlend.toFixed(2),
 });

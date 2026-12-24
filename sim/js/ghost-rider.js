@@ -227,6 +227,8 @@ export function sampleGhost(out,data,time,world){
   out.brakeAmount=mix(10);
   out.airTime=mix(11);
   out.boxSlide=mix(12);
+  out.stanceTarget=mix(13)>.5?-1:1;
+  out.stanceBlend=Number.isFinite(mix(14))?mix(14):(out.stanceTarget<0?1:0);
   out.isGrabbing=!out.grounded&&!!(flags&2);
   out.airSpinAngle=out.grounded?0:((a[7]&1)&&(b[7]&1)?mix(8):((a[7]&1?a:b)[8]||0));
   return out;
@@ -286,6 +288,9 @@ export function ghostRider(player,spec,amber=false){
     actor.root.visible=true;
     prev=data;
     previousTime=now;
+    actor.leanGroup.rotation.y = phys.boardType === 'snowboard'
+      ? T.MathUtils.clamp(phys.stanceBlend || 0, 0, 1) * Math.PI
+      : 0;
     uniforms.uChaser.value.copy(p.pos).y+=1.044;
     uniforms.uRecorded.value.copy(phys.pos).y+=1.044;
     uniforms.uFade.value=fade;

@@ -18,6 +18,7 @@ export function snapshot(p,distance){
     +p.heading.toFixed(3),+p.leanAngle.toFixed(2),+!p.grounded+(p.isGrabbing?2:0),
     +(p.airSpinAngle||0).toFixed(3),+(p.tuckAmount||0).toFixed(2),
     +(p.brakeAmount||0).toFixed(2),+(p.airTime||0).toFixed(2),+(p.boxSlide||0).toFixed(2),
+    ((p.stanceTarget||1)<0?1:0),+((p.stanceBlend||0).toFixed(3)),
   ];
 }
 
