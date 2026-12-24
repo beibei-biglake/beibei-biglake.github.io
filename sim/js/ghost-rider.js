@@ -4,6 +4,8 @@ import {RiderRigController} from './rider-rig.js';
 import {poseRider} from './rider-fx.js';
 import {SnowContact} from './snow-contact.js';
 import {fitPoles} from './ski-poles.js';
+import {fitSkierBalance} from './npc-motion.js';
+import {beginFreestyle,makeFreestyleAction,makeFreestyleState,resetFreestyle,updateFreestyle} from './freestyle-motion.js';
 
 const {lerp,clamp,smoothstep}=T.MathUtils;
 const palette=[
@@ -80,6 +82,7 @@ function articulated(template,spec,material){
   if(!template?.winterKit||!template.skinnedMesh||!spec)return null;
   const {group}=cloneGuest(template.skinnedMesh);
   const rig=new RiderRigController(group,template.modelKey,spec);
+  fitSkierBalance(rig);
   if(!rig.ready)return null;
   const ski=rig.isSki;
   const source=template.bones.board_root.children.filter(o=>o.name==='BDH ski'||o.name==='BDH snowboard');
@@ -237,19 +240,26 @@ export function ghostRider(player,spec,amber=false){
   };
   const group=new T.Group(),mat=garment(uniforms),marks=traces(uniforms);
   const pool={};
-  const phys={pos:new T.Vector3(),vel:new T.Vector3()};
+  const phys={pos:new T.Vector3(),vel:new T.Vector3(),action:makeFreestyleAction(),freestyle:makeFreestyleState()};
   group.name=amber?'Ghost / challenger':'Ghost / personal best';
   group.add(marks.mesh);
   let prev=null,actor=null,previousTime=-1;
   function reset(){
     marks.reset();
     if(actor)actor.root.visible=false;
+    resetFreestyle(phys.action,phys.freestyle);
     prev=null;
     previousTime=-1;
   }
   function update(data,p,dt,out){
     const world=p.world,now=p.elapsedSec;
     sampleGhost(phys,data,now,world);
+    // Recorded runs do not carry pose keys. Rebuild the same compact action
+    // signal from lean, braking and airborne transitions before the rig is
+    // snapped, keeping ghost and live-player poses visually compatible.
+    if(!phys.grounded&&phys.freestyle.lastGrounded)
+      beginFreestyle(phys,phys.freestyle,phys.action,Math.sign(phys.airSpinAngle)||Math.sign(phys.leanAngle)||1);
+    updateFreestyle(phys,phys.freestyle,phys.action,dt);
     out.copy(phys.pos);
     const distance=p.pos.distanceTo(phys.pos);
     const fade=smoothstep(distance,.627,2.646)*(1-smoothstep(distance,167,248));
