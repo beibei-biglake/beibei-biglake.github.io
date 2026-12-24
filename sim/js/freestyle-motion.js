@@ -119,6 +119,10 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
   const side = state.side || 1;
   const grab = state.autoGrab * flight * (1 - smooth(airAge, .60, .96));
   const turnReach = style === 'ollie' ? .12 : style === 'butter-pop' ? .30 : .46;
+  const easeAction=(key,target,rate=20)=>{
+    action[key]+=(target-action[key])*(1-Math.exp(-rate*safeDt));
+    return action[key];
+  };
 
   action.freestyle = alive;
   action.pop = state.intensity * Math.max(flight, pre * .82, landing * .55);
@@ -126,16 +130,16 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
   action.preload = pre * state.intensity;
   action.flight = flight;
   action.grab = Math.max(grab, phys.isGrabbing ? 1 : 0);
-  action.rise = Math.max(0, state.intensity * (release * .78 + pre * .24));
-  action.load = clamp((grounded ? lean * .72 + (phys.brakeAmount || 0) * .34 : 0) + action.preload * .64);
-  action.bank = phys.boardType === 'snowboard' ? (phys.leanAngle || 0) * .66 : 0;
-  action.reach = side * turnReach * state.intensity * (flight * .78 + pre * .55 + landing * .22);
-  action.landingReach = landing * .82;
-  action.impact = landing * .92;
-  action.fold = clamp((phys.tuckAmount || 0) * (1 - flight * .32) + flight * (.20 + .25 * (style !== 'ollie')));
-  action.anticipation = side * lean * .48 * (1 - flight);
-  action.wind = side * (style === 'carve-pop' ? .28 : .12) * (flight + pre * .3);
-  action.wave = Math.sin((state.age + side * .13) * 7.2) * .28 * alive;
+  easeAction('rise',Math.max(0, state.intensity * (release * .78 + pre * .24)),22);
+  easeAction('load',clamp((grounded ? lean * .72 + (phys.brakeAmount || 0) * .34 : 0) + action.preload * .64),18);
+  easeAction('bank',phys.boardType === 'snowboard' ? (phys.leanAngle || 0) * .66 : 0,18);
+  easeAction('reach',side * turnReach * state.intensity * (flight * .78 + pre * .55 + landing * .22),24);
+  easeAction('landingReach',landing * .82,24);
+  easeAction('impact',landing * .92,28);
+  easeAction('fold',clamp((phys.tuckAmount || 0) * (1 - flight * .32) + flight * (.20 + .25 * (style !== 'ollie'))),18);
+  easeAction('anticipation',side * lean * .48 * (1 - flight),20);
+  easeAction('wind',side * (style === 'carve-pop' ? .28 : .12) * (flight + pre * .3),22);
+  easeAction('wave',Math.sin((state.age + side * .13) * 7.2) * .28 * alive,20);
   action.lastLean = phys.leanAngle || 0;
   if (!grounded && state.active) state.autoGrab = Math.max(0, state.autoGrab - safeDt * .06);
   if (state.active && grounded && state.age > 1.55 && landing <= .001) {
