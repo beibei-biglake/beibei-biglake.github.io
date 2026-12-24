@@ -79,4 +79,11 @@ assert.ok(methodProbe.action.grab > .7, 'Method cue did not seed the grab reach'
 calm.phys.resetToSummit();
 assert.equal(calm.phys.action.trick, 'ollie');
 assert.equal(calm.phys.action.freestyle, 0);
-console.log('Freestyle OK', {calm: calm.style, edge: edge.style, butter: butter.style, ski: ski.style});
+console.log('Freestyle OK', {
+  calm: calm.style,
+  edge: edge.style,
+  butter: butter.style,
+  ski: ski.style,
+  shifty: shiftyProbe.freestyle.style,
+  method: methodProbe.freestyle.style,
+});
