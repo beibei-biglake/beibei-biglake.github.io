@@ -449,6 +449,8 @@ export class RiderRigController {
     const isEuroCarve = trickVariation === 'Euro Carve';
     const isRailSaver = trickVariation === 'Rail Saver';
     const isEdgePop = trickVariation === 'Edge Pop';
+    const isNosePress = trickStyle === 'nose-press';
+    const isTailPress = trickStyle === 'tail-press';
     const spineSplit = 1 / Math.max(1, this.spineBones.length);
     const neckSplit = 1 / Math.max(1, this.neckBones.length);
 
@@ -552,9 +554,11 @@ export class RiderRigController {
           : isCarvePop ? trickSide * .15 * trickFlight
           : 0
         ) * spineSplit;
+        const pressPitch = (isNosePress || isTailPress)
+          ? trickPress * .16 * trickFlight * spineSplit : 0;
         _eTmp.set(breathe*.009 + landPitch + grabPitch + fold*.18*spineSplit,
           counterRot + brakeTwist + freestyleTwist - (this.isSki ? 0 : .20*drive*spineSplit),
-          recoilLean + (angulation-reachRoll-(this.isSki ? 0 : .14*fold))*spineSplit);
+          recoilLean + (angulation-reachRoll-(this.isSki ? 0 : .14*fold))*spineSplit + pressPitch);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (name === 'chest') {
@@ -570,7 +574,8 @@ export class RiderRigController {
           : isCarvePop ? trickSide * .10 * trickFlight
           : 0
         );
-        _eTmp.set(breathe * 0.02, counterRot + brakeCounter + grabTwist + chestTrick, 0);
+        const chestPress = (isNosePress || isTailPress) ? trickPress * .08 * trickFlight : 0;
+        _eTmp.set(breathe * 0.02 + chestPress, counterRot + brakeCounter + grabTwist + chestTrick, 0);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (isNeck) {
