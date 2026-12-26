@@ -150,6 +150,21 @@ export class RiderVisuals {
     this.actionRing.renderOrder = 4;
     this.root.add(this.actionRing);
 
+    // Three short ribbons make the airborne path legible in a wide chase
+    // camera. They are one tiny line-segment draw call and stay hidden during
+    // normal carving, so the effect adds a clean sense of speed without a
+    // permanent arcade trail.
+    this.actionStreakGeometry = new THREE.BufferGeometry();
+    this.actionStreakGeometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(18), 3));
+    this.actionStreakMaterial = new THREE.LineBasicMaterial({
+      color: 0x7dd3fc, transparent: true, opacity: 0, depthWrite: false,
+      toneMapped: false,
+    });
+    this.actionStreaks = new THREE.LineSegments(this.actionStreakGeometry, this.actionStreakMaterial);
+    this.actionStreaks.frustumCulled = false;
+    this.actionStreaks.renderOrder = 3;
+    this.leanGroup.add(this.actionStreaks);
+
     // 双板 + 滑雪杖
     this.skiGroup = new THREE.Group();
     const skiMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3, metalness: 0.2 });
@@ -193,6 +208,7 @@ export class RiderVisuals {
     this.contact.reset();
     this.landingPulse = 0;
     if (this.actionRing) this.actionRing.visible = false;
+    if (this.actionStreaks) this.actionStreaks.visible = false;
     this.poleSet?.reset();
     if (this.snowboardRig?.ready) this.snowboardRig.snapFromPhysics(phys);
     if (this.skiRig?.ready) this.skiRig.snapFromPhysics(phys);
@@ -260,6 +276,38 @@ export class RiderVisuals {
         this.actionRingMat.color.setHex(ringColor);
         this.actionRingMat.opacity=Math.min(.48,this.landingPulse*.54);
       } else this.actionRingMat.opacity=0;
+    }
+    if (this.actionStreaks) {
+      const action = phys.action || {};
+      const flight = this.currentBoard === 'snowboard'
+        ? THREE.MathUtils.clamp((action.flight || 0) * .92 + (action.pop || 0) * .12, 0, 1)
+        : 0;
+      const streakPower = flight * THREE.MathUtils.clamp(Math.abs(phys.speed || 0) / 12, .25, 1);
+      const active = streakPower > .04;
+      this.actionStreaks.visible = active;
+      if (active) {
+        const style = action.style;
+        const streakColor = action.switch ? 0xffd166
+          : style === 'butter-pop' ? 0x55e6d2
+          : style === 'spin-pop' || style === 'revert' ? 0xc9a4ff
+          : style === 'method' ? 0xffc56b
+          : 0x7dd3fc;
+        this.actionStreakMaterial.color.setHex(streakColor);
+        this.actionStreakMaterial.opacity = Math.min(.46, .12 + streakPower * .34);
+        const pos = this.actionStreakGeometry.attributes.position.array;
+        const sway = Math.sin((phys.airTime || 0) * 18) * .026 * streakPower;
+        const length = (.48 + Math.min(1, Math.abs(phys.speed || 0) / 16) * .62) * streakPower;
+        for (let i = 0; i < 3; i++) {
+          const x = (i - 1) * .16 + sway * (i - 1);
+          const y = -.02 + i * .045 + flight * .08;
+          const z = .04 + i * .035;
+          const j = i * 6;
+          pos[j] = x; pos[j + 1] = y; pos[j + 2] = z;
+          pos[j + 3] = x - (i - 1) * .06; pos[j + 4] = y + .16 + length * .08;
+          pos[j + 5] = z + length * (.62 + i * .13);
+        }
+        this.actionStreakGeometry.attributes.position.needsUpdate = true;
+      } else this.actionStreakMaterial.opacity = 0;
     }
   }
 }
