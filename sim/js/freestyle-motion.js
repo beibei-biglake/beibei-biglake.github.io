@@ -131,7 +131,7 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     ? (state.side < 0 ? 'Backside 180' : 'Frontside 180')
     : trick === 'method'
     ? (state.sequence % 2 ? 'Method' : 'Melon Grab')
-    : ['edge-pop','carve-pop','spin-pop'].includes(trick) && state.intensity > .66
+    : board && ['edge-pop','carve-pop','spin-pop'].includes(trick) && state.intensity > .66
     ? ['Indy Grab','Mute Grab','Stalefish'][state.sequence % 3]
     : trick === 'edge-pop'
     ? (state.sequence % 3 === 0 ? 'Euro Carve' : state.sequence % 3 === 1 ? 'Edge Pop' : 'Rail Saver')
