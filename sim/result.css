@@ -178,6 +178,9 @@
   #result-photo { display:inline; }
   .result-stats { clear: both; }
 }
+@media (max-width: 520px) {
+  .result-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 11px; }
+}
 @media (max-width: 366px) {
   .result-film__stamp { padding-inline:6px; font-size:11px; }
   .result-film__controls button { padding-inline:5px; }
