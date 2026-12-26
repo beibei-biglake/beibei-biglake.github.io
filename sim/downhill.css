@@ -291,6 +291,9 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
 #hud .action-readout>strong { display:block; margin-top:3px; color:#fff; font:italic 900 21px/1.1 Arial,sans-serif; letter-spacing:-.02em; text-shadow:0 2px 14px #00111f; }
 #hud .action-readout__meter { height:3px; margin-top:8px; border-radius:3px; overflow:hidden; background:#ffffff20; transform:skewX(-16deg); }
 #hud .action-readout__meter i { display:block; width:100%; height:100%; transform-origin:left center; transform:scaleX(.1); background:linear-gradient(90deg,#61dafb,#ff9d5c); transition:transform .12s linear; }
+#hud .action-readout[data-phase=preload] { border-color:#7dd3fc88; }
+#hud .action-readout[data-phase=air] { border-color:#61dafbaa; box-shadow:0 12px 34px #00101d66,0 0 20px #61dafb24; }
+#hud .action-readout[data-phase=land] { border-color:#ffe08aaa; box-shadow:0 12px 34px #00101d66,0 0 20px #ffe08a26; }
 #hud .action-readout[data-phase=land] .action-readout__meter i { background:#ffe08a; }
 #hud .action-readout[data-style=butter-pop] { border-color:#7ee7d655; }
 #hud .action-readout[data-style=butter-pop] .action-readout__meter i { background:linear-gradient(90deg,#55e6d2,#a8ff8c); }
