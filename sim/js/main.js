@@ -2253,7 +2253,7 @@ async function init() {
         // read through the chase camera. The latch prevents repeated shake
         // while the impact signal eases out over several fixed steps.
         const landingImpact = phys.boardType === 'snowboard' ? (phys.action?.impact || 0) : 0;
-        if (landingImpact > .68 && !landingShakeLatch && (phys.action?.flight || 0) > .12) {
+        if (landingImpact > .68 && !landingShakeLatch && phys.action?.phase === 'land') {
           camRig.triggerShake(Math.min(.13, landingImpact * .12), .11);
         }
         landingShakeLatch = landingImpact > .16;

@@ -11,7 +11,7 @@ const input = (patch = {}) => ({
 function run({board = 'snowboard', carve = false, brake = false} = {}) {
   const phys = new SkiPhysics(world);
   phys.setBoardType(board);
-  let maxAir = 0, maxImpact = 0, maxTail = 0, maxRebound = 0, maxSignalStep = 0, style = '';
+  let maxAir = 0, maxImpact = 0, maxTail = 0, maxRebound = 0, maxSignalStep = 0, style = '', landSeen = false;
   let previousSignal = 0;
   for (let i = 0; i < 150; i++) {
     const turning = carve && i <= 33;
@@ -26,9 +26,10 @@ function run({board = 'snowboard', carve = false, brake = false} = {}) {
     maxRebound = Math.max(maxRebound, phys.action.rebound || 0);
     maxSignalStep = Math.max(maxSignalStep, Math.abs((phys.action.reach || 0) - previousSignal));
     previousSignal = phys.action.reach || 0;
+    landSeen ||= phys.action.phase === 'land';
     if (i === 30) style = phys.freestyle.style;
   }
-  return {phys, style, maxAir, maxImpact, maxTail, maxRebound, maxSignalStep};
+  return {phys, style, maxAir, maxImpact, maxTail, maxRebound, maxSignalStep, landSeen};
 }
 
 const calm = run();
@@ -40,6 +41,7 @@ assert.ok(['edge-pop', 'carve-pop', 'spin-pop'].includes(edge.style), `Unexpecte
 assert.ok(edge.maxImpact > .2, `Landing pulse missing: ${edge.maxImpact}`);
 assert.ok(edge.maxTail > .1, `Tail press missing: ${edge.maxTail}`);
 assert.ok(edge.maxRebound > .1, `Landing rebound missing: ${edge.maxRebound}`);
+assert.ok(edge.landSeen, 'Landing phase missing from action state');
 assert.ok(edge.maxSignalStep < .2, `Pose signal stepped too hard: ${edge.maxSignalStep}`);
 assert.ok(edge.phys.action.trickLabel.length > 0);
 
