@@ -191,6 +191,8 @@ export class RiderVisuals {
 
   snapRig(phys) {
     this.contact.reset();
+    this.landingPulse = 0;
+    if (this.actionRing) this.actionRing.visible = false;
     this.poleSet?.reset();
     if (this.snowboardRig?.ready) this.snowboardRig.snapFromPhysics(phys);
     if (this.skiRig?.ready) this.skiRig.snapFromPhysics(phys);
