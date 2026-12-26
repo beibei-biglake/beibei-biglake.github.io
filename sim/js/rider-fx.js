@@ -251,6 +251,7 @@ export class RiderVisuals {
         const grow=1+(.62-this.landingPulse)*3.2;
         this.actionRing.scale.setScalar(grow);
         this.actionRing.position.y=-c.lift+.006;
+        this.actionRingMat.color.setHex(phys.action?.switch ? 0xffd166 : 0xffd39a);
         this.actionRingMat.opacity=Math.min(.48,this.landingPulse*.54);
       } else this.actionRingMat.opacity=0;
     }
