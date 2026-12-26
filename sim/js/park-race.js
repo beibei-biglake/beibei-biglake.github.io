@@ -11,7 +11,7 @@ export function parkLine(world,board,observe){
   racer.specialZones=new SpecialZonesSystem(null,world);
   observe(racer,0);
   for(let i=1;i<=60*40&&!racer.finished;i++){
-    racer.step(1/60,{left:!racer.grounded&&racer.airTime<.743,grab:true});
+    racer.step(1/60,{left:!racer.grounded&&racer.airTime<.743,grab:true,airSteer:false});
     observe(racer,i);
   }
   return racer;

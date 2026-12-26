@@ -6,7 +6,7 @@ import {makeFreestyleAction, makeFreestyleState, beginFreestyle} from '../sim/js
 
 const world = readWorld();
 const input = (patch = {}) => ({
-  left: false, right: false, up: false, down: false, jump: false, grab: false, stanceToggle: false, ...patch,
+  left: false, right: false, up: false, down: false, jump: false, grab: false, airSteer: true, ...patch,
 });
 
 function authoredAction({speed = 12, leanAngle = .2, steer = 0, brake = 0, sequence = 0} = {}) {
@@ -78,6 +78,16 @@ assert.ok(Math.abs(spinProbe.airSpinAngle) > 1, 'Spin cue did not seed the air r
 assert.ok(Math.abs(spinProbe.action.spin) > .5, 'Spin cue did not reach the rider pose');
 assert.ok(['preload','air','land','ride'].includes(spinProbe.action.phase), 'Freestyle phase missing');
 
+const airSteerProbe = new SkiPhysics(world);
+airSteerProbe.vel.z = 12;
+airSteerProbe.speed = 12;
+airSteerProbe.step(1 / 60, input({jump: true}));
+const headingBeforeAirSteer = airSteerProbe.heading;
+const xBeforeAirSteer = airSteerProbe.vel.x;
+airSteerProbe.step(1 / 60, input({left: true}));
+assert.ok(airSteerProbe.heading > headingBeforeAirSteer, 'Air steering should nudge board heading');
+assert.ok(airSteerProbe.vel.x > xBeforeAirSteer, 'Air steering should bend the landing line');
+
 const shiftyProbe = new SkiPhysics(world);
 shiftyProbe.vel.z = 12;
 shiftyProbe.speed = 12;
@@ -123,28 +133,6 @@ assert.equal(autoStanceProbe.grounded, true, 'Auto stance probe should land');
 assert.equal(autoStanceProbe.stanceTarget, -1, 'A backward-facing landing should select switch');
 assert.equal(autoStanceProbe.action.stanceAuto, 1, 'Automatic stance cue should be exposed on touchdown');
 
-const manualAirStanceProbe = new SkiPhysics(world);
-manualAirStanceProbe.setBoardType('snowboard');
-manualAirStanceProbe.resetToSummit();
-manualAirStanceProbe.grounded = false;
-manualAirStanceProbe.airTime = .52;
-manualAirStanceProbe.airSpinAngle = Math.PI;
-manualAirStanceProbe.vel.set(0, -1, 8);
-manualAirStanceProbe.speed = 8;
-manualAirStanceProbe.freestyle.stanceAtTakeoff = 1;
-manualAirStanceProbe.stanceManualInAir = true;
-manualAirStanceProbe.pos.y = world.getHeight(manualAirStanceProbe.pos.x, manualAirStanceProbe.pos.z) + .01;
-manualAirStanceProbe.step(1 / 60, input());
-assert.equal(manualAirStanceProbe.stanceTarget, 1, 'Manual air stance should override auto touchdown flip');
-
-const stanceProbe = new SkiPhysics(world);
-stanceProbe.vel.z = 12;
-stanceProbe.speed = 12;
-stanceProbe.step(1 / 60, input({stanceToggle: true, jump: true}));
-for (let i = 0; i < 18; i++) stanceProbe.step(1 / 60, input());
-assert.equal(stanceProbe.stanceTarget, -1, 'Explicit stance toggle should select switch');
-assert.ok(stanceProbe.stanceBlend > .6, 'Stance transition should visibly blend');
-
 const shiftyLabel = authoredAction({speed: 12, leanAngle: .2, steer: 1});
 assert.match(shiftyLabel.trickLabel, /Shifty/, 'Shifty variation label missing');
 const spinLabel = authoredAction({speed: 12, leanAngle: .1, steer: 1});
@@ -170,5 +158,5 @@ console.log('Freestyle OK', {
   method: methodProbe.freestyle.style,
   nollie: nollieProbe.freestyle.style,
   revert: revertProbe.freestyle.style,
-  switchBlend: +stanceProbe.stanceBlend.toFixed(2),
+  autoStance: autoStanceProbe.stanceTarget,
 });

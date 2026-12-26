@@ -146,7 +146,7 @@ for(const board of ['ski','snowboard']){
         const jump=type==='boost'&&p.grounded&&f?.type==='jump'&&f.v(p.pos.x,p.pos.z)>0&&f!==disarmed;
         if(jump)disarmed=f;
         const ground=p.grounded;
-        p.step(1/60,{up:type!=='easy',jump,grab:true,left:type==='spin'&&!p.grounded&&p.airTime<.744});
+        p.step(1/60,{up:type!=='easy',jump,grab:true,left:type==='spin'&&!p.grounded&&p.airTime<.744,airSteer:false});
         acc-=1/60;
         if(ground&&!p.grounded){
           launches++;

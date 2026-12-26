@@ -165,7 +165,6 @@ const ui = {
   touchBrakePill: $('touch-brake-pill'),
   touchBtnTuck: $('touch-btn-tuck'),
   touchBtnJump: $('touch-btn-jump'),
-  touchBtnStance: $('touch-btn-stance'),
 
   finBadge: $('finish-badge'),
   finPbBadge: $('finish-pb-badge'),
@@ -1155,7 +1154,6 @@ async function init() {
   const input = { left: false, right: false, up: false, down: false, jump: false, grab: false };
   const touchState = { leftCount: 0, rightCount: 0, tuck: false, jump: false };
   let jumpQueued = false;
-  let stanceQueued = false;
 
   let restoreTrip=null;
   const rideUI=ridePanel(ride,renderer.domElement,atmosphere,{
@@ -1265,7 +1263,7 @@ async function init() {
       down: input.down || bothTouch,
       jump: jumpQueued,
       grab: input.grab || (!phys.grounded && touchState.jump),
-      stanceToggle: stanceQueued,
+      airSteer: true,
     };
   }
 
@@ -1311,20 +1309,6 @@ async function init() {
   const endJump = () => { touchState.jump = false; ui.touchBtnJump.classList.remove('is-pressed'); };
   ui.touchBtnJump.addEventListener('pointerup', endJump);
   ui.touchBtnJump.addEventListener('pointercancel', endJump);
-
-  if (ui.touchBtnStance) {
-    const pressStance = () => ui.touchBtnStance.classList.add('is-pressed');
-    const queueStance = (e) => {
-      e.preventDefault();
-      stanceQueued = true;
-      ui.touchBtnStance.classList.add('is-pressed');
-    };
-    const endStance = () => ui.touchBtnStance.classList.remove('is-pressed');
-    ui.touchBtnStance.addEventListener('pointerdown', pressStance);
-    ui.touchBtnStance.addEventListener('click', queueStance);
-    ui.touchBtnStance.addEventListener('pointerup', endStance);
-    ui.touchBtnStance.addEventListener('pointercancel', endStance);
-  }
 
   function resetContact() {
     finishTape.reset();
@@ -1440,7 +1424,6 @@ async function init() {
     if (e.code === 'KeyV') { e.preventDefault(); cycleCamPreset(); return; }
     if (e.code === 'Tab' || e.code === 'KeyC') { e.preventDefault(); toggleCamera(); return; }
     if (e.code === 'KeyR') { e.preventDefault(); if(!e.repeat)retryGate(); return; }
-    if (e.code === 'KeyX') { e.preventDefault(); if(!e.repeat)stanceQueued = true; return; }
     if (e.code === 'KeyY') { e.preventDefault(); launchDrop(selectedDropId, activeMission, true); return; }
     if (e.code === 'Space') {
       e.preventDefault();
@@ -1576,7 +1559,7 @@ async function init() {
     $('chal-points').textContent=opponent.trickScore??'';
     const touch=touchMode==='on'||(touchMode==='auto'&&isTouchDevice);
     ui.chalDesc.textContent=park
-      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花，换前脚按钮可手动切 Switch，落地会自动识别正反脚。':'按 W 压低加速，Space 会按当前姿态自动做平花，X 可手动切前脚，落地会按朝向自动识别。')
+      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花，空中左右滑屏微调落点，落地会自动识别正反脚。':'按 W 压低加速，Space 会按当前姿态自动做平花，空中 A / D 微调方向，落地会按板面朝向自动识别。')
       :'跟住金色身影，抢先冲线。'+(touch?'按住加速，轻点左右转弯。':'按 W 加速，A / D 转弯。');
     ui.chalOverlay.hidden=false;
     ui.btnChalAccept.focus({preventScroll:true});
@@ -2092,19 +2075,6 @@ async function init() {
     else if (phys.carveIntensity > 0.35) stanceText = '立刃转弯';
     ui.hudStance.textContent = stanceText;
     ui.hudMiniStance.textContent = stanceText;
-    if(ui.touchBtnStance){
-      const snowboard=phys.boardType==='snowboard';
-      ui.touchBtnStance.disabled=!snowboard;
-      if(snowboard){
-        const switched=phys.stanceTarget<0;
-        ui.touchBtnStance.textContent=switched?'切回正脚':'换前脚';
-        ui.touchBtnStance.setAttribute('aria-label',switched?'切回正脚':'切换前脚');
-      }else{
-        ui.touchBtnStance.textContent='前脚';
-        ui.touchBtnStance.setAttribute('aria-label','单板换前脚');
-      }
-    }
-
     const action=phys.action||{};
     const actionLive=phys.boardType==='snowboard' && (action.freestyle>.08 || action.impact>.08 || action.preload>.08);
     ui.hudActionReadout.hidden=!actionLive;
@@ -2273,7 +2243,6 @@ async function init() {
         }
         landingShakeLatch = landingImpact > .16;
         jumpQueued = false;
-        stanceQueued = false;
         acc -= FIXED_DT;
       }
       riderVis.update(phys, world, rawDt);

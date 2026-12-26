@@ -70,7 +70,6 @@ export class SkiPhysics {
     this.stanceTarget = 1;
     this.stanceBlend = 0;
     this.stanceAutoTimer = 0;
-    this.stanceManualInAir = false;
     this.crashTimer = 0;
     this.netBounceTimer = 0;
     this.netCatchTimer = 0;
@@ -120,7 +119,6 @@ export class SkiPhysics {
       this.stanceTarget = 1;
       this.stanceBlend = 0;
       this.stanceAutoTimer = 0;
-      this.stanceManualInAir = false;
       this.action.stanceAuto = 0;
     }
   }
@@ -242,7 +240,6 @@ export class SkiPhysics {
     this.stanceTarget = 1;
     this.stanceBlend = 0;
     this.stanceAutoTimer = 0;
-    this.stanceManualInAir = false;
     this.crashTimer = 0;
     this.netBounceTimer = 0;
     this.netCatchTimer = 0;
@@ -257,10 +254,6 @@ export class SkiPhysics {
     const p = this.profile;
     if (this.stanceAutoTimer > 0) this.stanceAutoTimer = Math.max(0, this.stanceAutoTimer - dt);
     this.action.stanceAuto = this.stanceAutoTimer > 0 ? 1 : 0;
-    if (this.boardType === 'snowboard' && input.stanceToggle) {
-      this.stanceTarget = -(this.stanceTarget || 1);
-      if (!this.grounded) this.stanceManualInAir = true;
-    }
     const stanceBlendTarget = this.boardType === 'snowboard' && this.stanceTarget < 0 ? 1 : 0;
     this.stanceBlend += (stanceBlendTarget - this.stanceBlend) * (1 - Math.exp(-7.5 * dt));
     this.action.stance = this.stanceTarget || 1;
@@ -446,6 +439,20 @@ export class SkiPhysics {
       this.airTime += dt;
       this.carveIntensity = 0;
       this.vel.y -= 15.5 * dt;
+      // Air steering is deliberately lighter than snow steering. The rider can
+      // nudge the landing line with A/D without turning every jump into a spin.
+      if (input.airSteer !== false) {
+        const airTurn = this.boardType === 'snowboard' ? .16 : .12;
+        this.heading += steer * p.turnRate * airTurn * dt;
+        const airSpeed = Math.hypot(this.vel.x, this.vel.z);
+        if (airSpeed > .15 && Math.abs(steer) > .01) {
+          const airFwdX = Math.sin(this.heading);
+          const airFwdZ = Math.cos(this.heading);
+          const blend = Math.min(1, dt * (this.boardType === 'snowboard' ? 1.6 : 1.3));
+          this.vel.x += (airFwdX * airSpeed - this.vel.x) * blend;
+          this.vel.z += (airFwdZ * airSpeed - this.vel.z) * blend;
+        }
+      }
       this.airSpinAngle += (steer * 4.2 + this.spinRate) * dt;
       this.pos.x += this.vel.x * dt;
       this.pos.y += this.vel.y * dt;
@@ -458,7 +465,7 @@ export class SkiPhysics {
         const landingSpin = this.airSpinAngle;
         const spinAbs = Math.abs(landingSpin);
         const facingAway = spinAbs > Math.PI * .45 && Math.cos(landingSpin) < -.15;
-        if (this.boardType === 'snowboard' && this.airTime > .35 && !this.stanceManualInAir) {
+        if (this.boardType === 'snowboard' && this.airTime > .35) {
           const takeoffStance = this.freestyle.stanceAtTakeoff || this.stanceTarget || 1;
           const desiredStance = facingAway ? -takeoffStance : takeoffStance;
           if (desiredStance !== this.stanceTarget) {
@@ -467,7 +474,6 @@ export class SkiPhysics {
             this.action.stanceAuto = 1;
           }
         }
-        this.stanceManualInAir = false;
         // 落地对齐转体角度（保留 360° 倍数容错）
         const rem = Math.abs(((this.airSpinAngle % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
         if (this.airTime > 0.35 && rem < 2.2 && Math.abs(this.airSpinAngle) > 1.1) {
