@@ -122,7 +122,9 @@ body:not(.hud-minimal) #hud .hud-compact-bar .tool-btn:not(#btn-hud-more) { disp
 #hud .hud-minimal-pill {
   display:flex; bottom:var(--low); left:max(var(--edge),env(safe-area-inset-left)); top:auto;
   width:max-content; align-items:flex-start; padding:0; flex-flow:column; gap:8px;
-  transform:none; color:#fff; background:none; border:0; box-shadow:none; backdrop-filter:none;
+  transform:none; color:#fff; background:linear-gradient(145deg,#071827d9,#0b2031b8);
+  border:1px solid #d4f0ff3b; border-radius:14px; padding:11px 15px 10px;
+  box-shadow:0 10px 26px #03152952; backdrop-filter:blur(9px);
   text-shadow:0 2px 7px #03152980;
 }
 #hud .minipill-speed { align-items:baseline; padding:0; border:0; gap:7px; }
@@ -168,6 +170,7 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
 }
 #hud.has-touch .minimap-box { display:none; }
 #hud.has-touch .hud-minimal-pill { left:50%; transform:translateX(-50%); }
+#hud.has-touch .hud-minimal-pill { padding:7px 11px 8px; border-radius:12px; }
 #hud.has-touch .minipill-speed strong { font-size:36px; }
 #hud.has-touch .minipill-stance { font-size:11px; margin-left:1px; }
 #hud.has-touch .minipill-speed span { font-size:12px; }
@@ -274,19 +277,43 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
 #hud .trick-toast strong { color:#ffa66b; font:italic 880 21px/1 Arial,sans-serif; letter-spacing:0; }
 #hud .trick-toast strong:empty { display:none; }
 #hud .trick-toast[hidden] { display:none; }
+#hud .action-readout {
+  position:absolute; z-index:35; top:calc(var(--top) + 92px); left:50%; transform:translateX(-50%);
+  width:min(250px,calc(100vw - 32px)); padding:10px 12px 9px; border-radius:12px;
+  color:#eef9ff; background:linear-gradient(140deg,#071c2be8,#102b3de8);
+  border:1px solid #9ee7ff55; box-shadow:0 10px 28px #00101d55; backdrop-filter:blur(9px);
+  pointer-events:none; text-align:left; transition:opacity .14s ease, transform .14s ease;
+}
+#hud .action-readout[hidden] { display:none; }
+#hud .action-readout__head { display:flex; align-items:center; justify-content:space-between; gap:8px; color:#8fb0c4; font-size:10px; letter-spacing:.14em; text-transform:uppercase; }
+#hud .action-readout__head b { color:#7dd3fc; font:800 10px/1 Arial,sans-serif; letter-spacing:.08em; }
+#hud .action-readout.is-switch .action-readout__head b { color:#ffd166; }
+#hud .action-readout>strong { display:block; margin-top:3px; color:#fff; font:italic 900 21px/1.1 Arial,sans-serif; letter-spacing:-.02em; text-shadow:0 2px 14px #00111f; }
+#hud .action-readout__meter { height:3px; margin-top:8px; border-radius:3px; overflow:hidden; background:#ffffff20; transform:skewX(-16deg); }
+#hud .action-readout__meter i { display:block; width:100%; height:100%; transform-origin:left center; transform:scaleX(.1); background:linear-gradient(90deg,#61dafb,#ff9d5c); transition:transform .12s linear; }
+#hud .action-readout[data-phase=land] .action-readout__meter i { background:#ffe08a; }
+#hud .action-readout small { display:block; margin-top:5px; color:#c7deec; font-size:11px; font-weight:700; }
 @media(max-width:1300px) {
   #hud .trick-toast { top:calc(var(--top) + 84px); font-size:13px; padding:7px 12px; }
+  #hud .action-readout { top:calc(var(--top) + 83px); width:min(218px,calc(100vw - 28px)); padding:8px 10px; }
+  #hud .action-readout>strong { font-size:18px; }
 }
 @media(max-width:1000px),(max-height:600px) {
   #hud .trick-toast { top:calc(var(--top) + 65px); font-size:12px; padding:6px 11px; }
+  #hud .action-readout { top:calc(var(--top) + 65px); }
 }
 @media(max-width:615px) {
   #hud .trick-toast { top:calc(var(--top) + 113px); left:auto; right:var(--edge); transform:none; gap:7px; padding:5px 8px; }
   #hud .trick-toast strong { font-size:16px; }
+  /* Leave a clean lane below the compact toolbar and optional frame meter. */
+  #hud .action-readout { top:calc(var(--top) + 158px); left:auto; right:var(--edge); transform:none; width:188px; }
 }
 @media(max-height:438px){
   #hud .trick-toast { top:calc(var(--top) + 62px); left:auto; right:var(--edge); transform:none; padding:5px; gap:6px; font-size:11px; }
   #hud .trick-toast strong { font-size:15px; }
+  #hud .action-readout { top:calc(var(--top) + 118px); right:var(--edge); width:170px; padding:6px 8px; }
+  #hud .action-readout>strong { font-size:15px; }
+  #hud .action-readout small { font-size:10px; }
 }
 
 #hud-ghost-split[data-source] { color:#f5faff; border:0; border-left:3px solid #31cffa; }

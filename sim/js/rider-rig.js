@@ -437,6 +437,14 @@ export class RiderRigController {
     const open = Math.min(1, Math.max(0, (airTime-.22)*3)) * this.smAir * (1-this.smGrab);
     const speedFold = THREE.MathUtils.smoothstep(speed, 12, 24) * (1-absLean) * (1-this.smAir) * (1-this.smBrake);
     const fold = speedFold*(1-this.smTuck);
+    const freestyle = this.isSki ? 0 : Math.max(0, Math.min(1, phys.action?.freestyle || 0));
+    const trickStyle = phys.action?.style || '';
+    const trickSide = phys.action?.side || 1;
+    const trickPress = phys.action?.press || phys.action?.tailPress || 0;
+    const flatTurn = phys.action?.flatRotation || 0;
+    const spinCue = phys.action?.spin || 0;
+    const trickVariation = phys.action?.variation || '';
+    const trickFlight = phys.action?.flight || 0;
     const spineSplit = 1 / Math.max(1, this.spineBones.length);
     const neckSplit = 1 / Math.max(1, this.neckBones.length);
 
@@ -501,6 +509,10 @@ export class RiderRigController {
           _vTmp.x += (-.042*heel + .069*toe)*drive;
           _vTmp.y -= (.074*heel + .041*toe)*drive + .042*this.smGrab;
           _vTmp.z += (.052*toe + .026*heel)*drive + .038*fold;
+          // A press moves the hips over the loaded end of the deck. The
+          // offset is deliberately small because the foot lock owns contact.
+          _vTmp.z += trickPress * .032 * freestyle;
+          _vTmp.y -= Math.abs(trickPress) * .018 * freestyle;
         } else {
           _vTmp.y -= absLean*.048*drive;
           _vTmp.x -= this.smLean*.063*drive;
@@ -520,8 +532,14 @@ export class RiderRigController {
         const recoilLean = -smRecoil * 0.22 * spineSplit;
         const reachRoll = this.winterKit && !this.isSki ? this.smGrab * .124 : 0;
         const angulation = this.isSki ? -this.smLean*.20 : (-heel*.37+toe*.17)*drive;
+        const freestyleTwist = freestyle * (
+          trickStyle === 'shifty' ? trickSide * .30 * trickFlight
+          : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .10
+          : trickStyle === 'butter-pop' ? flatTurn * .055
+          : 0
+        ) * spineSplit;
         _eTmp.set(breathe*.009 + landPitch + grabPitch + fold*.18*spineSplit,
-          counterRot + brakeTwist - (this.isSki ? 0 : .20*drive*spineSplit),
+          counterRot + brakeTwist + freestyleTwist - (this.isSki ? 0 : .20*drive*spineSplit),
           recoilLean + (angulation-reachRoll-(this.isSki ? 0 : .14*fold))*spineSplit);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
@@ -529,7 +547,13 @@ export class RiderRigController {
         const counterRot = -this.smLean * 0.10;
         const brakeCounter = this.smBrake * this.brakeSide * 0.20;
         const grabTwist = this.grabPose ? 0 : this.smGrab * 0.24;
-        _eTmp.set(breathe * 0.02, counterRot + brakeCounter + grabTwist, 0);
+        const chestTrick = freestyle * (
+          trickStyle === 'shifty' ? trickSide * .23 * trickFlight
+          : trickStyle === 'method' ? -trickSide * .11 * trickFlight
+          : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .07
+          : 0
+        );
+        _eTmp.set(breathe * 0.02, counterRot + brakeCounter + grabTwist + chestTrick, 0);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (isNeck) {
@@ -565,6 +589,17 @@ export class RiderRigController {
             ax += sgn*(reach*.40 - (isL ? heel : toe)*drive*.64 + .24*settle - .37*open);
             ay += (isL ? .21 : .29)*absLean*drive;
             az -= .18*fold + .15*reach;
+            if (freestyle > .01) {
+              const trickArm = trickStyle === 'method' ? (isL ? (trickVariation === 'Melon Grab' ? .20 : -.30) : (trickVariation === 'Melon Grab' ? -.32 : .42))
+                : trickVariation === 'Indy Grab' ? (isL ? -.08 : .34) * trickFlight
+                : trickVariation === 'Mute Grab' ? (isL ? .26 : -.12) * trickFlight
+                : trickVariation === 'Stalefish' ? (isL ? -.26 : .16) * trickFlight
+                : trickStyle === 'shifty' ? (isL ? trickSide*.16 : -trickSide*.20) * trickFlight
+                : trickStyle === 'spin-pop' || trickStyle === 'revert' ? -(spinCue || trickSide)*.12*trickFlight
+                : trickStyle === 'butter-pop' ? trickSide*.10*trickFlight : 0;
+              ax += trickArm;
+              az += (trickStyle === 'method' ? -.26 : 0) * trickFlight;
+            }
           } else {
             az -= sgn*.14*absLean;
           }

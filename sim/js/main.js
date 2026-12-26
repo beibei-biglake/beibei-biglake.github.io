@@ -135,6 +135,11 @@ const ui = {
   hudBannerText: $('hud-banner-text'),
   hudBannerBranches: $('hud-banner-branches'),
   trickToast: $('trick-toast'),
+  hudActionReadout: $('hud-action-readout'),
+  hudActionName: $('hud-action-name'),
+  hudActionStance: $('hud-action-stance'),
+  hudActionMeter: $('hud-action-meter'),
+  hudActionPhase: $('hud-action-phase'),
   hudSpeed: $('hud-speed'),
   hudStance: $('hud-stance'),
   hudElev: $('hud-elev'),
@@ -2082,7 +2087,23 @@ async function init() {
     ui.hudStance.textContent = stanceText;
     ui.hudMiniStance.textContent = stanceText;
 
-    const actionName=phys.action?.trickLabel || (phys.boardType==='ski'?'收腿':'抓板');
+    const action=phys.action||{};
+    const actionLive=phys.boardType==='snowboard' && (action.freestyle>.08 || action.impact>.08 || action.preload>.08);
+    ui.hudActionReadout.hidden=!actionLive;
+    if(actionLive){
+      const phaseLabels={preload:'压板 · 准备',air:'空中 · 动作展开',land:'落地 · 吸震',ride:'滑行 · 收势'};
+      const meter=action.phase==='preload' ? Math.max(.18,Math.min(1,action.preload||0))
+        : action.phase==='air' ? Math.max(.34,Math.min(1,.55+(action.flight||0)*.45))
+        : action.phase==='land' ? Math.max(.12,Math.min(1,action.impact||0)) : .12;
+      ui.hudActionName.textContent=action.trickLabel||'Ollie';
+      ui.hudActionStance.textContent=action.switch?'SWITCH':'REGULAR';
+      ui.hudActionPhase.textContent=phaseLabels[action.phase]||'滑行 · 收势';
+      ui.hudActionMeter.style.transform=`scaleX(${meter.toFixed(3)})`;
+      ui.hudActionReadout.dataset.phase=action.phase||'ride';
+      ui.hudActionReadout.classList.toggle('is-switch',Boolean(action.switch));
+    }
+
+    const actionName=action.trickLabel || (phys.boardType==='ski'?'收腿':'抓板');
     ui.touchBtnJump.textContent=phys.grounded?'跳 / 平花':actionName;
 
     // 实时地形坡度角平滑计算

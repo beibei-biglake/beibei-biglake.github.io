@@ -12,7 +12,15 @@ export function snowLoad(p,c){
   const speed=clamp((p.speed-.84)/11,0,1);
   const sideSpeed=Math.abs(p.vel.dot(c.left));
   const slip=clamp((sideSpeed-.19)/4.85,0,1);
-  const cut=pressure*(.38+.548*p.carveIntensity+.327*slip);
+  const action=p.action||{};
+  // Presses and butters drag the loaded end of a snowboard across the snow.
+  // Giving that contact a small spray contribution makes flatland tricks read
+  // in the world even when the rider is moving too slowly to carve.
+  const press= p.boardType==='snowboard' && p.grounded
+    ? Math.min(1, Math.abs(action.press||action.tailPress||0)) * (.16 + .14*(action.flatland||0))
+    : 0;
+  const impact = p.boardType==='snowboard' && p.grounded ? Math.min(1, action.impact||0) * .22 : 0;
+  const cut=pressure*(.38+.548*p.carveIntensity+.327*slip) + press + impact;
   return clamp(Math.max(cut,c.brake*1.14,p.inPowderZone ? .234 : 0)*speed,0,1.31);
 }
 

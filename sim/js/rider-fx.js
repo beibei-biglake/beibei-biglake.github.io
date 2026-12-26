@@ -137,6 +137,19 @@ export class RiderVisuals {
     this.snowboardMesh.castShadow = true;
     this.leanGroup.add(this.snowboardMesh);
 
+    // A restrained landing pulse gives the single-button tricks a readable
+    // finish without adding a screen shake on every small terrain ripple.
+    this.landingPulse = 0;
+    this.actionRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffd39a, transparent: true, opacity: 0, depthWrite: false,
+      side: THREE.DoubleSide, toneMapped: false,
+    });
+    this.actionRing = new THREE.Mesh(new THREE.RingGeometry(.12, .27, 32), this.actionRingMat);
+    this.actionRing.rotation.x = -Math.PI * .5;
+    this.actionRing.position.y = -.135;
+    this.actionRing.renderOrder = 4;
+    this.root.add(this.actionRing);
+
     // 双板 + 滑雪杖
     this.skiGroup = new THREE.Group();
     const skiMat = new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.3, metalness: 0.2 });
@@ -225,6 +238,19 @@ export class RiderVisuals {
         this.armR.rotation.z = phys.leanAngle * 0.75 - side * pop * .18;
       }
       this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.15,c.fall);
+    }
+    const hit=Math.max(c.impact||0, (phys.action?.impact||0) * .82);
+    if (hit>.08) this.landingPulse=Math.max(this.landingPulse,hit);
+    else this.landingPulse*=Math.exp(-dt*7.4);
+    if (this.actionRing) {
+      const ringActive=this.currentBoard==='snowboard' && this.landingPulse>.015;
+      this.actionRing.visible=ringActive;
+      if (ringActive) {
+        const grow=1+(.62-this.landingPulse)*3.2;
+        this.actionRing.scale.setScalar(grow);
+        this.actionRing.position.y=-c.lift+.006;
+        this.actionRingMat.opacity=Math.min(.48,this.landingPulse*.54);
+      } else this.actionRingMat.opacity=0;
     }
   }
 }

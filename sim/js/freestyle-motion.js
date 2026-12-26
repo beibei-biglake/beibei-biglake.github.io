@@ -18,8 +18,8 @@ export function makeFreestyleAction() {
     // Player-only cues consumed by the articulated rider rig.
     style: 'ollie', trick: 'ollie', trickLabel: 'Ollie', side: 1,
     pop: 0, butter: 0, freestyle: 0, tailPress: 0, rebound: 0,
-    press: 0, pressDirection: 1, flatRotation: 0, nollie: 0, revert: 0, flatland: 0,
-    stance: 1, stanceBlend: 0, switch: 0,
+    press: 0, pressDirection: 1, flatRotation: 0, spin: 0, nollie: 0, revert: 0, flatland: 0,
+    stance: 1, stanceBlend: 0, switch: 0, variation: '', phase: 'ready',
   };
 }
 
@@ -40,6 +40,7 @@ export function makeFreestyleState() {
     pressDirection: 1,
     stance: 1,
     stanceChanged: false,
+    variation: '',
   };
 }
 
@@ -121,6 +122,25 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     : trick === 'butter-pop' ? state.butterTurn
     : 0;
   state.spinRate = trick === 'butter-pop' ? state.butterTurn / .78 : 0;
+  // Keep the single button readable while adding a small authored vocabulary.
+  // The base style stays stable for physics and replay. Variation changes the
+  // pose label and body accent without adding another input.
+  const variation = trick === 'shifty'
+    ? (state.sequence % 2 ? 'Frontside Shifty' : 'Backside Shifty')
+    : trick === 'spin-pop'
+    ? (state.side < 0 ? 'Backside 180' : 'Frontside 180')
+    : trick === 'method'
+    ? (state.sequence % 2 ? 'Method' : 'Melon Grab')
+    : ['edge-pop','carve-pop','spin-pop'].includes(trick) && state.intensity > .66
+    ? ['Indy Grab','Mute Grab','Stalefish'][state.sequence % 3]
+    : trick === 'edge-pop'
+    ? (state.sequence % 3 === 0 ? 'Euro Carve' : state.sequence % 3 === 1 ? 'Edge Pop' : 'Rail Saver')
+    : trick === 'carve-pop'
+    ? (state.side < 0 ? 'Backside Carve Pop' : 'Frontside Carve Pop')
+    : trick === 'revert'
+    ? (state.side < 0 ? 'Backside Revert' : 'Frontside Revert')
+    : '';
+  state.variation = variation;
   // A brief auto grab is part of the single key. Calm Ollies stay open and
   // readable. A carved or buttered takeoff folds into a small stylish grab.
   state.autoGrab = phys.boardType === 'snowboard'
@@ -140,13 +160,16 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     : Math.abs(state.butterTurn) > 5.5 ? 'Butter 360'
     : Math.abs(state.butterTurn) > 2.4 ? 'Butter 180'
     : state.pressDirection < 0 ? 'Nose Butter 90' : 'Tail Butter 90';
-  const trickLabel = trick === 'butter-pop' ? butterLabel : labels[trick];
+  const trickLabel = trick === 'butter-pop' ? butterLabel : (variation || labels[trick]);
   action.trickLabel = `${state.stance < 0 ? 'Switch ' : ''}${trickLabel}`;
   action.side = state.side;
   action.pressDirection = state.pressDirection;
   action.flatRotation = state.butterTurn;
+  action.spin = state.spinKick;
   action.stance = state.stance;
   action.switch = state.stance < 0 ? 1 : 0;
+  action.variation = variation;
+  action.phase = 'preload';
   action.freestyle = 1;
   action.pop = state.intensity;
   action.butter = trick === 'butter-pop' ? 1 : 0;
@@ -230,9 +253,11 @@ export function updateFreestyle(phys, state, action, dt = 1 / 60) {
   easeAction('wave',Math.sin((state.age + side * .13) * 7.2) * .28 * alive,20);
   action.pressDirection = state.pressDirection;
   easeAction('flatRotation', state.butterTurn * alive, 18);
+  easeAction('spin', state.spinKick * alive, 18);
   action.stance = phys.stanceTarget || state.stance || 1;
   action.stanceBlend = phys.stanceBlend || 0;
   action.switch = action.stance < 0 ? 1 : 0;
+  action.phase = !grounded && flight > .12 ? 'air' : landing > .12 ? 'land' : pre > .12 ? 'preload' : 'ride';
   action.lastLean = phys.leanAngle || 0;
   if (!grounded && state.active) state.autoGrab = Math.max(0, state.autoGrab - safeDt * .06);
   if (state.active && grounded && state.age > 1.55 && landing <= .001) {

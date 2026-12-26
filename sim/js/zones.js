@@ -224,11 +224,17 @@ export class SpecialZonesSystem {
     if (!phys.grounded) {
       this.wasAirborne = true;
       this.airSpinAccum = Math.abs(phys.airSpinAngle);
-      if (input.grab && phys.airTime > 0.12) {
+      // The player's single freestyle button already selects a readable grab
+      // pose. Count that authored cue as a grab as well, so the score and the
+      // animation speak the same language without adding a second key.
+      const autoGrab = phys.boardType === 'snowboard' && (phys.action?.grab || 0) > .46;
+      if ((input.grab || autoGrab) && phys.airTime > 0.12) {
         this.didGrab = true;
         if (!this.grabBonusGiven) {
           this.grabBonusGiven = true;
-          this.triggerToast(phys.boardType === 'snowboard' ? '抓板  INDY' : '双板收腿  TUCK');
+          this.triggerToast(phys.boardType === 'snowboard'
+            ? `${phys.action?.trickLabel || '抓板'}  ·  保持`
+            : '双板收腿  TUCK');
         }
       }
     } else if (this.wasAirborne) {
