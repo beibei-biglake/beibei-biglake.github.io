@@ -291,6 +291,7 @@ export {DualCameraRig} from './chase-camera.js';
 export class ProceduralSkiAudio {
   constructor() {
     this.ctx = null; this.muted = false;
+    this.landingLatch = 0;
     this.snowGain = null; this.snowFilter = null;
     this.windGain = null; this.windFilter = null;
   }
@@ -358,6 +359,28 @@ export class ProceduralSkiAudio {
     } catch {}
   }
 
+  triggerLanding(intensity = 0.55) {
+    if (!this.ctx || this.muted || !this.noiseBuf || this.ctx.state === 'suspended') return;
+    try {
+      const now = this.ctx.currentTime;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const filter = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+      const dur = .16;
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(430, now);
+      filter.frequency.exponentialRampToValueAtTime(120, now + dur);
+      filter.Q.value = .9;
+      const amp = Math.min(.16, .07 + Math.max(.25, intensity) * .09);
+      gain.gain.setValueAtTime(.001, now);
+      gain.gain.linearRampToValueAtTime(amp, now + .018);
+      gain.gain.exponentialRampToValueAtTime(.001, now + dur);
+      src.connect(filter).connect(gain).connect(this.ctx.destination);
+      src.start(now, Math.random() * .8, dur + .03);
+    } catch {}
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     if (this.muted && this.snowGain && this.windGain) {
@@ -373,6 +396,13 @@ export class ProceduralSkiAudio {
       return;
     }
     if (this.ctx.state === 'suspended') return;
+    const landing = phys.action?.impact || 0;
+    if (landing > .34 && !this.landingLatch) {
+      this.triggerLanding(landing);
+      this.landingLatch = 1;
+    } else if (landing < .05) {
+      this.landingLatch = 0;
+    }
     const spdNorm = Math.min(1, phys.speed / 24);
     const targetSnow = phys.grounded ? Math.min(0.18, spdNorm * 0.05 + phys.carveIntensity * 0.13) : 0;
     const targetWind = Math.min(0.14, spdNorm * spdNorm * 0.14);
