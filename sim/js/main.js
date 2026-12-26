@@ -2091,10 +2091,17 @@ async function init() {
     else if (phys.carveIntensity > 0.35) stanceText = '立刃转弯';
     ui.hudStance.textContent = stanceText;
     ui.hudMiniStance.textContent = stanceText;
-    if(ui.touchBtnStance && phys.boardType==='snowboard'){
-      const switched=phys.stanceTarget<0;
-      ui.touchBtnStance.textContent=switched?'切回正脚':'换前脚';
-      ui.touchBtnStance.setAttribute('aria-label',switched?'切回正脚':'切换前脚');
+    if(ui.touchBtnStance){
+      const snowboard=phys.boardType==='snowboard';
+      ui.touchBtnStance.disabled=!snowboard;
+      if(snowboard){
+        const switched=phys.stanceTarget<0;
+        ui.touchBtnStance.textContent=switched?'切回正脚':'换前脚';
+        ui.touchBtnStance.setAttribute('aria-label',switched?'切回正脚':'切换前脚');
+      }else{
+        ui.touchBtnStance.textContent='前脚';
+        ui.touchBtnStance.setAttribute('aria-label','单板换前脚');
+      }
     }
 
     const action=phys.action||{};
