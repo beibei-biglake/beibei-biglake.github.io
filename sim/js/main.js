@@ -127,6 +127,7 @@ const ui = {
   hudTrailDest: $('hud-trail-dest'),
   hudDistLeft: $('hud-dist-left'),
   hudTrickScore: $('hud-trick-score'),
+  hudCombo: $('hud-combo'),
   hudPowderBadge: $('hud-powder-badge'),
   hudGhostSplit: $('hud-ghost-split'),
   hudMissionCue: $('hud-mission-cue'),
@@ -2140,6 +2141,12 @@ async function init() {
     ui.hudPowderBadge.hidden = !phys.inPowderZone;
     ui.hudTrickScore.hidden = zones.trickScore <= 0 && !phys.activeTrail.isPark;
     ui.hudTrickScore.textContent = '特技分　'+zones.trickScore;
+    const combo=zones.combo||0;
+    ui.hudCombo.hidden=combo<2;
+    if(combo>=2){
+      const multiplier=(1+Math.min(2,(combo-1)*.25)).toFixed(2).replace(/0+$/,'').replace(/\.$/,'');
+      ui.hudCombo.textContent=`连招　×${multiplier}　${combo}段`;
+    }
 
     if (zones.lastEventTimer > 0) {
       ui.trickToast.hidden = false;

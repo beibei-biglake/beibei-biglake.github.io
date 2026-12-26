@@ -967,6 +967,13 @@ html, body {
   color: #e9d5ff;
 }
 
+.mini-chip--combo {
+  border-color: rgba(251, 191, 36, 0.82);
+  color: #ffe9a3;
+  background: linear-gradient(135deg, rgba(180, 83, 9, 0.48), rgba(124, 45, 18, 0.72));
+  font-weight: 820;
+}
+
 .mini-chip--powder {
   border-color: rgba(250, 204, 21, 0.75);
   color: #fef08a;

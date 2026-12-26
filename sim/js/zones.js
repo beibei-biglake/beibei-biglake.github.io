@@ -16,6 +16,9 @@ export class SpecialZonesSystem {
     this.surface=installParkSurface(world);
 
     this.trickScore = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.comboBest = 0;
     this.lastEventText = '';
     this.lastEventTimer = 0;
 
@@ -97,6 +100,9 @@ export class SpecialZonesSystem {
 
   resetRun() {
     this.trickScore = 0;
+    this.combo = 0;
+    this.comboTimer = 0;
+    this.comboBest = 0;
     this.lastEventText = '';
     this.lastEventTimer = 0;
     this.wasAirborne = false;
@@ -149,6 +155,10 @@ export class SpecialZonesSystem {
    */
   update(dt, phys, input) {
     if (this.lastEventTimer > 0) this.lastEventTimer = Math.max(0, this.lastEventTimer - dt);
+    if (this.comboTimer > 0) {
+      this.comboTimer = Math.max(0, this.comboTimer - dt);
+      if (!this.comboTimer) this.combo = 0;
+    }
     if (this.nearMissCooldown > 0) this.nearMissCooldown = Math.max(0, this.nearMissCooldown - dt);
     if (this.speedBoostTimer > 0) {
       this.speedBoostTimer = Math.max(0, this.speedBoostTimer - dt);
@@ -252,14 +262,26 @@ export class SpecialZonesSystem {
       if (rawPts > 0) {
         const remDeg = Math.min(deg % 180, 180 - (deg % 180));
         if (remDeg < 38) {
-          this.trickScore += rawPts;
+          this.combo += 1;
+          this.comboBest = Math.max(this.comboBest, this.combo);
+          this.comboTimer = 2.6;
+          const multiplier = 1 + Math.min(2, (this.combo - 1) * .25);
+          const points = Math.round(rawPts * multiplier);
+          this.trickScore += points;
           this.speedBoostTimer = 0.85;
-          this.triggerToast(`稳稳落地  ${spinLabel} +${rawPts}`);
+          const multText = multiplier > 1 ? ` ×${multiplier.toFixed(2).replace(/0+$/,'').replace(/\.$/,'')}` : '';
+          this.triggerToast(`稳稳落地  ${spinLabel}${multText} +${points}`);
         } else if (remDeg < 58) {
           const reduced = Math.round(rawPts * 0.6);
-          this.trickScore += reduced;
-          this.triggerToast(`微晃落地 ${spinLabel} +${reduced}`);
+          this.combo = Math.max(1, this.combo);
+          this.comboTimer = 1.35;
+          const multiplier = 1 + Math.min(2, (this.combo - 1) * .25);
+          const points = Math.round(reduced * multiplier);
+          this.trickScore += points;
+          this.triggerToast(`微晃落地 ${spinLabel} +${points}`);
         } else {
+          this.combo = 0;
+          this.comboTimer = 0;
           phys.vel.multiplyScalar(0.62);
           phys.carveIntensity = 1.0;
           this.triggerToast('失衡搓雪 · 本次特技未计分');
