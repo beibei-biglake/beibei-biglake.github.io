@@ -19,7 +19,7 @@ export function makeFreestyleAction() {
     style: 'ollie', trick: 'ollie', trickLabel: 'Ollie', side: 1,
     pop: 0, butter: 0, freestyle: 0, tailPress: 0, rebound: 0,
     press: 0, pressDirection: 1, flatRotation: 0, spin: 0, nollie: 0, revert: 0, flatland: 0,
-    stance: 1, stanceBlend: 0, switch: 0, variation: '', phase: 'ready',
+    stance: 1, stanceBlend: 0, stanceAuto: 0, switch: 0, variation: '', phase: 'ready',
   };
 }
 
@@ -39,6 +39,7 @@ export function makeFreestyleState() {
     spinRate: 0,
     pressDirection: 1,
     stance: 1,
+    stanceAtTakeoff: 1,
     stanceChanged: false,
     variation: '',
   };
@@ -60,6 +61,7 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
   const score = clamp(lean * .72 + steering * .42 + brake * .22);
   const board = phys.boardType === 'snowboard';
   const stanceBefore = board ? (phys.stanceTarget || 1) : 1;
+  state.stanceAtTakeoff = stanceBefore;
   state.sequence = (state.sequence || 0) + 1;
   const lowSpeedPress = board && brake > .82 && (phys.speed || 0) < 5.2 && steering < .25;
   const nollieCue = board && (phys.speed || 0) > 9 && lean < .24 && steering < .4 && brake < .3;
@@ -109,11 +111,10 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     ? [0, Math.PI * .5, Math.PI, Math.PI * 2][state.sequence % 4] * state.side
     : 0;
   if (trick === 'butter-pop') state.pressDirection = state.sequence % 2 ? 1 : -1;
-  state.stanceChanged = false;
-  if (trick === 'revert' && board) {
-    phys.stanceTarget = -stanceBefore;
-    state.stanceChanged = true;
-  }
+  // Resolve the leading foot on touchdown from the final board orientation.
+  // Keeping the takeoff stance here lets one Space press work for both
+  // regular and switch landings without snapping the rider during the jump.
+  state.stanceChanged = trick === 'revert' && board;
   state.stance = board ? (phys.stanceTarget || stanceBefore) : 1;
   state.intensity = clamp(.54 + (phys.speed || 0) / Math.max(1, profile.maxSpeed) * .34 + score * .22, .48, 1);
   state.spinKick = trick === 'spin-pop' ? state.side * 1.12

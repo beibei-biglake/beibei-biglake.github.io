@@ -69,6 +69,8 @@ export class SkiPhysics {
     // snapping the rider through the board.
     this.stanceTarget = 1;
     this.stanceBlend = 0;
+    this.stanceAutoTimer = 0;
+    this.stanceManualInAir = false;
     this.crashTimer = 0;
     this.netBounceTimer = 0;
     this.netCatchTimer = 0;
@@ -117,6 +119,9 @@ export class SkiPhysics {
     if (type !== 'snowboard') {
       this.stanceTarget = 1;
       this.stanceBlend = 0;
+      this.stanceAutoTimer = 0;
+      this.stanceManualInAir = false;
+      this.action.stanceAuto = 0;
     }
   }
 
@@ -236,6 +241,8 @@ export class SkiPhysics {
     this.spinRate = 0;
     this.stanceTarget = 1;
     this.stanceBlend = 0;
+    this.stanceAutoTimer = 0;
+    this.stanceManualInAir = false;
     this.crashTimer = 0;
     this.netBounceTimer = 0;
     this.netCatchTimer = 0;
@@ -248,8 +255,11 @@ export class SkiPhysics {
 
   step(dt, input) {
     const p = this.profile;
+    if (this.stanceAutoTimer > 0) this.stanceAutoTimer = Math.max(0, this.stanceAutoTimer - dt);
+    this.action.stanceAuto = this.stanceAutoTimer > 0 ? 1 : 0;
     if (this.boardType === 'snowboard' && input.stanceToggle) {
       this.stanceTarget = -(this.stanceTarget || 1);
+      if (!this.grounded) this.stanceManualInAir = true;
     }
     const stanceBlendTarget = this.boardType === 'snowboard' && this.stanceTarget < 0 ? 1 : 0;
     this.stanceBlend += (stanceBlendTarget - this.stanceBlend) * (1 - Math.exp(-7.5 * dt));
@@ -445,6 +455,19 @@ export class SkiPhysics {
       if (this.pos.y <= groundY) {
         this.pos.y = groundY;
         this.grounded = true;
+        const landingSpin = this.airSpinAngle;
+        const spinAbs = Math.abs(landingSpin);
+        const facingAway = spinAbs > Math.PI * .45 && Math.cos(landingSpin) < -.15;
+        if (this.boardType === 'snowboard' && this.airTime > .35 && !this.stanceManualInAir) {
+          const takeoffStance = this.freestyle.stanceAtTakeoff || this.stanceTarget || 1;
+          const desiredStance = facingAway ? -takeoffStance : takeoffStance;
+          if (desiredStance !== this.stanceTarget) {
+            this.stanceTarget = desiredStance;
+            this.stanceAutoTimer = .85;
+            this.action.stanceAuto = 1;
+          }
+        }
+        this.stanceManualInAir = false;
         // 落地对齐转体角度（保留 360° 倍数容错）
         const rem = Math.abs(((this.airSpinAngle % (Math.PI * 2)) + Math.PI * 3) % (Math.PI * 2) - Math.PI);
         if (this.airTime > 0.35 && rem < 2.2 && Math.abs(this.airSpinAngle) > 1.1) {

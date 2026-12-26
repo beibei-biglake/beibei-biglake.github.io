@@ -1576,7 +1576,7 @@ async function init() {
     $('chal-points').textContent=opponent.trickScore??'';
     const touch=touchMode==='on'||(touchMode==='auto'&&isTouchDevice);
     ui.chalDesc.textContent=park
-      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花，换前脚按钮可切 Switch。':'按 W 压低加速，Space 会按当前姿态自动做平花，X 可切换前脚。')
+      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花，换前脚按钮可手动切 Switch，落地会自动识别正反脚。':'按 W 压低加速，Space 会按当前姿态自动做平花，X 可手动切前脚，落地会按朝向自动识别。')
       :'跟住金色身影，抢先冲线。'+(touch?'按住加速，轻点左右转弯。':'按 W 加速，A / D 转弯。');
     ui.chalOverlay.hidden=false;
     ui.btnChalAccept.focus({preventScroll:true});
@@ -2081,6 +2081,7 @@ async function init() {
     if (phys.crashTimer > 0) stanceText = '摔倒起身';
     else if(approach?.guiding)stanceText=phys.speed<.2?'候车区':'换乘滑行';
     else if (zones.isJibbing) stanceText = phys.boardType==='ski'?'双板直滑':'横板滑箱';
+    else if (phys.boardType==='snowboard' && phys.action?.stanceAuto) stanceText = '落地自动换脚';
     else if (!phys.grounded && (phys.action?.freestyle||0) > .2) stanceText = phys.action.trickLabel;
     else if (phys.isGrabbing&&!phys.grounded) stanceText = phys.boardType==='ski'?'空中收腿':'空中抓板';
     else if (!phys.grounded) stanceText = '腾空飞跃';

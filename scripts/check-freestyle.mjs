@@ -106,7 +106,36 @@ revertProbe.vel.z = 8;
 revertProbe.speed = 8;
 revertProbe.step(1 / 60, input({left: true, down: true, jump: true}));
 assert.equal(revertProbe.freestyle.style, 'revert');
-assert.equal(revertProbe.stanceTarget, -1, 'Revert should change the leading foot');
+assert.equal(revertProbe.stanceTarget, 1, 'Revert waits for touchdown orientation before changing stance');
+
+const autoStanceProbe = new SkiPhysics(world);
+autoStanceProbe.setBoardType('snowboard');
+autoStanceProbe.resetToSummit();
+autoStanceProbe.grounded = false;
+autoStanceProbe.airTime = .52;
+autoStanceProbe.airSpinAngle = Math.PI;
+autoStanceProbe.vel.set(0, -1, 8);
+autoStanceProbe.speed = 8;
+autoStanceProbe.freestyle.stanceAtTakeoff = 1;
+autoStanceProbe.pos.y = world.getHeight(autoStanceProbe.pos.x, autoStanceProbe.pos.z) + .01;
+autoStanceProbe.step(1 / 60, input());
+assert.equal(autoStanceProbe.grounded, true, 'Auto stance probe should land');
+assert.equal(autoStanceProbe.stanceTarget, -1, 'A backward-facing landing should select switch');
+assert.equal(autoStanceProbe.action.stanceAuto, 1, 'Automatic stance cue should be exposed on touchdown');
+
+const manualAirStanceProbe = new SkiPhysics(world);
+manualAirStanceProbe.setBoardType('snowboard');
+manualAirStanceProbe.resetToSummit();
+manualAirStanceProbe.grounded = false;
+manualAirStanceProbe.airTime = .52;
+manualAirStanceProbe.airSpinAngle = Math.PI;
+manualAirStanceProbe.vel.set(0, -1, 8);
+manualAirStanceProbe.speed = 8;
+manualAirStanceProbe.freestyle.stanceAtTakeoff = 1;
+manualAirStanceProbe.stanceManualInAir = true;
+manualAirStanceProbe.pos.y = world.getHeight(manualAirStanceProbe.pos.x, manualAirStanceProbe.pos.z) + .01;
+manualAirStanceProbe.step(1 / 60, input());
+assert.equal(manualAirStanceProbe.stanceTarget, 1, 'Manual air stance should override auto touchdown flip');
 
 const stanceProbe = new SkiPhysics(world);
 stanceProbe.vel.z = 12;
