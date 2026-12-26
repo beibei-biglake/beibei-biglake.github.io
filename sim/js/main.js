@@ -2100,6 +2100,7 @@ async function init() {
       ui.hudActionPhase.textContent=phaseLabels[action.phase]||'滑行 · 收势';
       ui.hudActionMeter.style.transform=`scaleX(${meter.toFixed(3)})`;
       ui.hudActionReadout.dataset.phase=action.phase||'ride';
+      ui.hudActionReadout.dataset.style=action.style||'ollie';
       ui.hudActionReadout.classList.toggle('is-switch',Boolean(action.switch));
     }
 
