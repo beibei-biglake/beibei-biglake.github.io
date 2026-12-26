@@ -60,6 +60,8 @@ spinProbe.speed = 12;
 spinProbe.step(1 / 60, input({left: true, jump: true}));
 assert.equal(spinProbe.freestyle.style, 'spin-pop');
 assert.ok(Math.abs(spinProbe.airSpinAngle) > 1, 'Spin cue did not seed the air rotation');
+assert.ok(Math.abs(spinProbe.action.spin) > .5, 'Spin cue did not reach the rider pose');
+assert.ok(['preload','air','land','ride'].includes(spinProbe.action.phase), 'Freestyle phase missing');
 
 const shiftyProbe = new SkiPhysics(world);
 shiftyProbe.vel.z = 12;
