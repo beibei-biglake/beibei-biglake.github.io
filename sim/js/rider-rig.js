@@ -445,6 +445,10 @@ export class RiderRigController {
     const spinCue = phys.action?.spin || 0;
     const trickVariation = phys.action?.variation || '';
     const trickFlight = phys.action?.flight || 0;
+    const isCarvePop = trickVariation.includes('Carve Pop');
+    const isEuroCarve = trickVariation === 'Euro Carve';
+    const isRailSaver = trickVariation === 'Rail Saver';
+    const isEdgePop = trickVariation === 'Edge Pop';
     const spineSplit = 1 / Math.max(1, this.spineBones.length);
     const neckSplit = 1 / Math.max(1, this.neckBones.length);
 
@@ -513,6 +517,13 @@ export class RiderRigController {
           // offset is deliberately small because the foot lock owns contact.
           _vTmp.z += trickPress * .032 * freestyle;
           _vTmp.y -= Math.abs(trickPress) * .018 * freestyle;
+          // Edge-pop variants change where the rider carries pressure on the
+          // deck. Keep the shift subtle so both boots remain planted.
+          if (freestyle > .01 && (isEuroCarve || isRailSaver || isEdgePop || isCarvePop)) {
+            const deckBias = isEuroCarve ? .032 : isRailSaver ? -.024 : isEdgePop ? .015 : .021;
+            _vTmp.z += trickSide * deckBias * trickFlight;
+            _vTmp.y -= (isEuroCarve ? .012 : .006) * trickFlight;
+          }
         } else {
           _vTmp.y -= absLean*.048*drive;
           _vTmp.x -= this.smLean*.063*drive;
@@ -536,6 +547,9 @@ export class RiderRigController {
           trickStyle === 'shifty' ? trickSide * .30 * trickFlight
           : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .10
           : trickStyle === 'butter-pop' ? flatTurn * .055
+          : isEuroCarve ? trickSide * .20 * trickFlight
+          : isRailSaver ? -trickSide * .12 * trickFlight
+          : isCarvePop ? trickSide * .15 * trickFlight
           : 0
         ) * spineSplit;
         _eTmp.set(breathe*.009 + landPitch + grabPitch + fold*.18*spineSplit,
@@ -551,6 +565,9 @@ export class RiderRigController {
           trickStyle === 'shifty' ? trickSide * .23 * trickFlight
           : trickStyle === 'method' ? -trickSide * .11 * trickFlight
           : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .07
+          : isEuroCarve ? trickSide * .14 * trickFlight
+          : isRailSaver ? -trickSide * .08 * trickFlight
+          : isCarvePop ? trickSide * .10 * trickFlight
           : 0
         );
         _eTmp.set(breathe * 0.02, counterRot + brakeCounter + grabTwist + chestTrick, 0);
@@ -596,7 +613,11 @@ export class RiderRigController {
                 : trickVariation === 'Stalefish' ? (isL ? -.26 : .16) * trickFlight
                 : trickStyle === 'shifty' ? (isL ? trickSide*.16 : -trickSide*.20) * trickFlight
                 : trickStyle === 'spin-pop' || trickStyle === 'revert' ? -(spinCue || trickSide)*.12*trickFlight
-                : trickStyle === 'butter-pop' ? trickSide*.10*trickFlight : 0;
+                : trickStyle === 'butter-pop' ? trickSide*.10*trickFlight
+                : isEuroCarve ? (isL ? -.18 : .26) * trickFlight
+                : isRailSaver ? (isL ? .12 : -.18) * trickFlight
+                : isEdgePop ? (isL ? -.08 : .12) * trickFlight
+                : isCarvePop ? (isL ? .10 : -.14) * trickFlight : 0;
               ax += trickArm;
               az += (trickStyle === 'method' ? -.26 : 0) * trickFlight;
             }
