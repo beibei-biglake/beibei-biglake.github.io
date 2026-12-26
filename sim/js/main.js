@@ -175,6 +175,7 @@ const ui = {
   finMaxSpd: $('fin-maxspd'),
   finDrop: $('fin-drop'),
   finTrick: $('fin-trick'),
+  finCombo: $('fin-combo'),
   finPbDelta: $('fin-pb-delta'),
   finRouteChain: $('fin-route-chain'),
   finReplayCanvas: $('finish-replay-canvas'),
@@ -1540,7 +1541,7 @@ async function init() {
     if (!latestShareToken) return;
     const baseUrl = `${window.location.origin}${window.location.pathname}`;
     const url = `${baseUrl}#g=${latestShareToken}`;
-    const text = `我在「北北的大湖」3D 北大湖滑完了【${formatTrailInfo(phys.activeTrail, false).display}】（${formatTimeTenths(phys.elapsedSec)} · 极速 ${Math.round(phys.maxSpeedReached * 3.6)} km/h${zones.trickScore > 0 ? ` · 特技 ${zones.trickScore} 分` : ''}），点链接，和我的金色身影同屏竞速：${url}`;
+    const text = `我在「北北的大湖」3D 北大湖滑完了【${formatTrailInfo(phys.activeTrail, false).display}】（${formatTimeTenths(phys.elapsedSec)} · 极速 ${Math.round(phys.maxSpeedReached * 3.6)} km/h${zones.trickScore > 0 ? ` · 特技 ${zones.trickScore} 分` : ''}${zones.comboBest > 1 ? ` · 最高连招 ${zones.comboBest} 段` : ''}），点链接，和我的金色身影同屏竞速：${url}`;
     try {
       await navigator.clipboard.writeText(text);
       ui.shareStatus.textContent = '✓ 挑战短链与战绩文案已复制，快去群里发给雪友！';
@@ -2209,6 +2210,7 @@ async function init() {
       ui.finMaxSpd.textContent = `${Math.round(phys.maxSpeedReached * 3.6)} km/h`;
       ui.finDrop.textContent = `${Math.round(phys.verticalDrop)} m`;
       ui.finTrick.textContent = String(zones.trickScore);
+      ui.finCombo.textContent = zones.comboBest > 0 ? `${zones.comboBest} 段` : '—';
       ui.finPbDelta.textContent=phys.practiceGate?'练习不计纪录':pbRes.deltaSec===null?'首次完赛':
         Math.abs(pbRes.deltaSec)<.05?'追平纪录':
         '比纪录'+(pbRes.deltaSec<0?'快':'慢')+Math.abs(pbRes.deltaSec).toFixed(1)+' 秒';
