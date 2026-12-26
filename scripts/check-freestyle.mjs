@@ -2,11 +2,24 @@
 import assert from 'node:assert/strict';
 import {readWorld} from './terrain/read-world.mjs';
 import {SkiPhysics} from '../sim/js/physics.js';
+import {makeFreestyleAction, makeFreestyleState, beginFreestyle} from '../sim/js/freestyle-motion.js';
 
 const world = readWorld();
 const input = (patch = {}) => ({
   left: false, right: false, up: false, down: false, jump: false, grab: false, stanceToggle: false, ...patch,
 });
+
+function authoredAction({speed = 12, leanAngle = .2, steer = 0, brake = 0, sequence = 0} = {}) {
+  const phys = {
+    boardType: 'snowboard', speed, leanAngle, brakeAmount: brake,
+    stanceTarget: 1, profile: {maxLeanRad: .64, maxSpeed: 24},
+  };
+  const state = makeFreestyleState();
+  state.sequence = sequence;
+  const action = makeFreestyleAction();
+  beginFreestyle(phys, state, action, steer, brake);
+  return action;
+}
 
 function run({board = 'snowboard', carve = false, brake = false} = {}) {
   const phys = new SkiPhysics(world);
@@ -102,6 +115,19 @@ stanceProbe.step(1 / 60, input({stanceToggle: true, jump: true}));
 for (let i = 0; i < 18; i++) stanceProbe.step(1 / 60, input());
 assert.equal(stanceProbe.stanceTarget, -1, 'Explicit stance toggle should select switch');
 assert.ok(stanceProbe.stanceBlend > .6, 'Stance transition should visibly blend');
+
+const shiftyLabel = authoredAction({speed: 12, leanAngle: .2, steer: 1});
+assert.match(shiftyLabel.trickLabel, /Shifty/, 'Shifty variation label missing');
+const spinLabel = authoredAction({speed: 12, leanAngle: .1, steer: 1});
+assert.match(spinLabel.trickLabel, /180/, 'Frontside or backside 180 label missing');
+const pressLabel = authoredAction({speed: 3, leanAngle: 0, brake: .9});
+assert.match(pressLabel.trickLabel, /Press/, 'Press variation label missing');
+const revertLabel = authoredAction({speed: 8, leanAngle: .1, steer: 1, brake: .5});
+assert.match(revertLabel.trickLabel, /Revert/, 'Revert variation label missing');
+const euroCarveLabel = authoredAction({speed: 1, leanAngle: .2, steer: .3, sequence: 2});
+assert.equal(euroCarveLabel.variation, 'Euro Carve', 'Euro Carve variation missing');
+const railSaverLabel = authoredAction({speed: 1, leanAngle: .2, steer: .3, sequence: 1});
+assert.equal(railSaverLabel.variation, 'Rail Saver', 'Rail Saver variation missing');
 
 calm.phys.resetToSummit();
 assert.equal(calm.phys.action.trick, 'ollie');
