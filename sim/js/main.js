@@ -2147,6 +2147,8 @@ async function init() {
     ui.hudTrickScore.textContent = '特技分　'+zones.trickScore;
     const combo=zones.combo||0;
     ui.hudCombo.hidden=combo<2;
+    ui.hudCombo.style.setProperty('--combo-progress', combo>=2
+      ? Math.max(0,Math.min(1,(zones.comboTimer||0)/2.6)).toFixed(3) : '0');
     if(combo>=2){
       const multiplier=(1+Math.min(2,(combo-1)*.25)).toFixed(2).replace(/0+$/,'').replace(/\.$/,'');
       ui.hudCombo.textContent=`连招　×${multiplier}　${combo}段`;

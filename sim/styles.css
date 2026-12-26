@@ -968,10 +968,26 @@ html, body {
 }
 
 .mini-chip--combo {
+  position: relative;
+  overflow: hidden;
   border-color: rgba(251, 191, 36, 0.82);
   color: #ffe9a3;
   background: linear-gradient(135deg, rgba(180, 83, 9, 0.48), rgba(124, 45, 18, 0.72));
   font-weight: 820;
+}
+.mini-chip--combo::after {
+  content: '';
+  position: absolute;
+  left: 7px;
+  right: 7px;
+  bottom: 2px;
+  height: 2px;
+  border-radius: 2px;
+  background: #ffe08a;
+  transform: scaleX(var(--combo-progress, 0));
+  transform-origin: left center;
+  opacity: .82;
+  transition: transform .12s linear;
 }
 
 .mini-chip--powder {
