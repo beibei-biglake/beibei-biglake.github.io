@@ -295,7 +295,7 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
 #hud .action-readout[data-phase=air] { border-color:#61dafbaa; box-shadow:0 12px 34px #00101d66,0 0 20px #61dafb24; }
 #hud .action-readout[data-phase=land] { border-color:#ffe08aaa; box-shadow:0 12px 34px #00101d66,0 0 20px #ffe08a26; }
 #hud .action-readout[data-phase=land] .action-readout__meter i { background:#ffe08a; }
-#hud .touch-fab:disabled { opacity:.48; filter:saturate(.45); cursor:default; }
+#touch-layer .touch-fab:disabled { opacity:.48; filter:saturate(.45); cursor:default; }
 #hud .action-readout[data-style=butter-pop] { border-color:#7ee7d655; }
 #hud .action-readout[data-style=butter-pop] .action-readout__meter i { background:linear-gradient(90deg,#55e6d2,#a8ff8c); }
 #hud .action-readout[data-style=method] { border-color:#ffc56b66; }
