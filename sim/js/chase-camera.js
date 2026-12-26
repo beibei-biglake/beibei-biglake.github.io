@@ -198,7 +198,12 @@ export class DualCameraRig{
       const floor=sample(camera.position.x,camera.position.z);
       camera.position.y=Math.max(camera.position.y,floor+.457);
     }
-    const fov=lens.fovBase+velocity*lens.fovAdd+(low?5.3*tall+3.6*slow-1.85*fly:0);
+    // A small aerial lens bloom sells the authored snowboard pop without
+    // changing the chase distance or throwing the rider out of frame.
+    const freestyleFov = p.boardType === 'snowboard'
+      ? Math.min(1.35, (p.action?.pop || 0) * (p.action?.flight || 0) * .85)
+      : 0;
+    const fov=lens.fovBase+velocity*lens.fovAdd+freestyleFov+(low?5.3*tall+3.6*slow-1.85*fly:0);
     const targetFov=radToDeg(2*Math.atan(Math.tan(degToRad(fov*.5))*width));
     const next=follow(camera.fov,targetFov,6.7);
     if(fresh||Math.abs(camera.fov-next)>.0004||camera.near!==.32){
