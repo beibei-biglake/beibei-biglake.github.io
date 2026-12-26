@@ -251,7 +251,13 @@ export class RiderVisuals {
         const grow=1+(.62-this.landingPulse)*3.2;
         this.actionRing.scale.setScalar(grow);
         this.actionRing.position.y=-c.lift+.006;
-        this.actionRingMat.color.setHex(phys.action?.switch ? 0xffd166 : 0xffd39a);
+        const style = phys.action?.style;
+        const ringColor = phys.action?.switch ? 0xffd166
+          : style === 'butter-pop' ? 0x55e6d2
+          : style === 'spin-pop' || style === 'revert' ? 0xc9a4ff
+          : style === 'method' ? 0xffc56b
+          : 0xffd39a;
+        this.actionRingMat.color.setHex(ringColor);
         this.actionRingMat.opacity=Math.min(.48,this.landingPulse*.54);
       } else this.actionRingMat.opacity=0;
     }
