@@ -685,6 +685,7 @@ async function init() {
     finishTape.reset();
   }
   let finishShown = false;
+  let landingShakeLatch = false;
   let latestShareToken = null;
   let pageHidden = false;
 
@@ -857,6 +858,7 @@ async function init() {
     ribbon.clear();
     spray.clear();
     finishShown = false;
+    landingShakeLatch = false;
     latestShareToken = null;
 
     phys.resetToLiftExit(ex);
@@ -914,6 +916,7 @@ async function init() {
     ribbon.clear();
     spray.clear();
     finishShown = false;
+    landingShakeLatch = false;
     latestShareToken = null;
 
     if (dropId === 'zone-powder') {
@@ -2246,6 +2249,14 @@ async function init() {
           // 碰撞瞬间追加一波剧烈侧向雪浪喷溅反馈
           spray.collision = Math.max(spray.collision, ev.intensity || 0.7);
         }
+        // A very small touchdown impulse makes a committed snowboard landing
+        // read through the chase camera. The latch prevents repeated shake
+        // while the impact signal eases out over several fixed steps.
+        const landingImpact = phys.boardType === 'snowboard' ? (phys.action?.impact || 0) : 0;
+        if (landingImpact > .68 && !landingShakeLatch && (phys.action?.flight || 0) > .12) {
+          camRig.triggerShake(Math.min(.13, landingImpact * .12), .11);
+        }
+        landingShakeLatch = landingImpact > .16;
         jumpQueued = false;
         stanceQueued = false;
         acc -= FIXED_DT;
