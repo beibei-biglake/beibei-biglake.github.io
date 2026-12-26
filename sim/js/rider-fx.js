@@ -158,10 +158,12 @@ export class RiderVisuals {
     this.actionStreakGeometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(18), 3));
     this.actionStreakMaterial = new THREE.LineBasicMaterial({
       color: 0x7dd3fc, transparent: true, opacity: 0, depthWrite: false,
-      toneMapped: false,
+      depthTest: false, toneMapped: false,
     });
     this.actionStreaks = new THREE.LineSegments(this.actionStreakGeometry, this.actionStreakMaterial);
     this.actionStreaks.frustumCulled = false;
+    this.actionStreaks.position.y = .42;
+    this.actionStreaks.scale.setScalar(1.8);
     this.actionStreaks.renderOrder = 3;
     this.leanGroup.add(this.actionStreaks);
 
