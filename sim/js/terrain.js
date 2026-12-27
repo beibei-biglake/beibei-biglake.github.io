@@ -189,6 +189,8 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
   }
 
   function queryNearbyTrees(x, z, radius = 4.5) {
+    // Results are consumed synchronously by collision, camera, and route
+    // probes. Reuse the short-lived hit objects to avoid a 60Hz GC stream.
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
     const hits = treeHitCache;
     hits.length = 0;
