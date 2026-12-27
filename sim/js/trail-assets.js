@@ -490,22 +490,30 @@ export function buildSafetyNetting(scene, world, plan=pisteBoundaries(world)) {
     }
   }
 
+  // Physics and camera callers consume the hit list synchronously. Reuse one
+  // result array and a stamp table instead of allocating a Set and an array
+  // on every fixed step.
+  const netHitCache=[];
+  const netSeenStamp=new Uint32Array(colliders.length);
+  let netQueryStamp=0;
+
   function queryNearbyNets(x, z) {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    const seen = new Set();
-    const res = [];
+    netQueryStamp=(netQueryStamp+1)>>>0;
+    if(netQueryStamp===0){netSeenStamp.fill(0);netQueryStamp=1;}
+    netHitCache.length=0;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const list = grid.get(`${cx + dx},${cz + dz}`);
         if (!list) continue;
         for (const idx of list) {
-          if (seen.has(idx)) continue;
-          seen.add(idx);
-          res.push(colliders[idx]);
+          if (netSeenStamp[idx]===netQueryStamp) continue;
+          netSeenStamp[idx]=netQueryStamp;
+          netHitCache.push(colliders[idx]);
         }
       }
     }
-    return res;
+    return netHitCache;
   }
 
   return {
