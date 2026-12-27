@@ -14,6 +14,12 @@ const overhead=view('overhead','俯视',26,0,42,0,52,0,.386);
 const v=()=>new T.Vector3();
 const damp=(x,target,rate,dt)=>lerp(x,target,-Math.expm1(-rate*dt));
 
+function closestLine(x,z,a,b,c,d){
+  const dx=c-a,dz=d-b;
+  const f=clamp(((x-a)*dx+(z-b)*dz)/Math.max(.0001,dx*dx+dz*dz),0,1);
+  return Math.hypot(x-a-f*dx,z-b-f*dz);
+}
+
 // Guide the jib around the *inside* of the nearby fence. Slide along it
 // in preference to zooming the lens or teleporting through the mesh.
 function clearFence(world,eye,p,radius){
@@ -38,6 +44,35 @@ function clearFence(world,eye,p,radius){
       eye.x+=dx*slide;
       eye.z+=dz*slide;
     }
+  }
+}
+
+// Trees are physical obstacles for the rider, but they also need a small
+// camera clearance. Only trunks that sit on the eye-to-rider sightline move
+// the lens, so normal forest passes keep their natural parallax.
+function clearTrees(world,eye,p,radius){
+  if(!world?.queryNearbyTrees)return;
+  const trees=[
+    ...world.queryNearbyTrees(eye.x,eye.z,Math.min(10,radius+3)),
+    ...world.queryNearbyTrees(p.x,p.z,4.5),
+  ];
+  const seen=new Set();
+  for(const tree of trees){
+    if(seen.has(tree))continue;
+    seen.add(tree);
+    const scale=tree.scale||1;
+    const threshold=1.02+scale*.22;
+    const distance=closestLine(tree.x,tree.z,eye.x,eye.z,p.x,p.z);
+    if(distance>=threshold)continue;
+    let dx=eye.x-tree.x,dz=eye.z-tree.z;
+    let len=Math.hypot(dx,dz);
+    if(len<.08){
+      dx=eye.x-p.x; dz=eye.z-p.z; len=Math.hypot(dx,dz)||1;
+    }
+    const push=(threshold-distance)*.78;
+    eye.x+=dx/len*push;
+    eye.z+=dz/len*push;
+    eye.y+=Math.min(.42,push*.28);
   }
 }
 
@@ -138,13 +173,28 @@ export class DualCameraRig{
     this.kicker=follow(this.kicker,onRamp?1:0,5.2);
     const extra=slow*(low?.696:close?.228:0)+(low?.402:0)*this.kicker;
     const targetRange=(lens.distance+lens.extend*velocity+extra)*(1+margin*tall);
+    // Give a snowboard trick a little breathing room. The rider stays the
+    // visual anchor, while the extra range reveals the deck, grab and landing
+    // line instead of cropping the action at the bottom of the frame.
+    const actionAir=p.boardType==='snowboard'
+      ? clamp((p.action?.flight||0)*.92,0,1)
+      : 0;
+    const actionRange=actionAir*(lens.id==='close'?.34:lens.id==='carve'?.5:.68);
+    const framedRange=targetRange+actionRange;
     const width=Math.max(1,.445/camera.aspect);
-    this.range=follow(this.range,targetRange,5.2);
+    this.range=follow(this.range,framedRange,5.2);
     const range=this.range;
     eye.set(pos.x-range*Math.sin(heading),0,pos.z-range*Math.cos(heading));
-    if(behind&&range<9)clearFence(world,eye,pos,range);
+    // Safety netting is a camera obstacle in every chase lens. Restricting
+    // this to close/carve views let the standard mobile framing drift behind
+    // a foreground net and hide the rider at exactly the moment a turn needs
+    // to be readable.
+    if(lens!==overhead&&range<12){
+      clearFence(world,eye,pos,range);
+      clearTrees(world,eye,pos,range);
+    }
     const floor=sample?sample(eye.x,eye.z):ground;
-    const height=lens.height+lens.rise*velocity;
+    const height=lens.height+lens.rise*velocity+actionAir*.14;
     // Stay near the snow at take-off and rise with a fraction of the
     // jump. Bias the line of sight upward, then return on compression.
     const bounce=low?.435:close?.729:1;

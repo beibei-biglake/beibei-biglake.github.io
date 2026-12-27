@@ -248,6 +248,23 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
   #hud.has-touch .hud-minimal-pill { bottom:29px; }
 }
 
+/* Keep collision feedback legible without covering the riding line on a
+   portrait phone. Route-choice banners retain their branch cards. */
+@media(max-width:615px) {
+  #hud .hud-banner.is-warn {
+    width:min(292px,calc(100vw - 42px));
+    padding:7px 10px;
+    border-radius:10px;
+  }
+  #hud .hud-banner.is-warn .hud-banner__tag { font-size:10px; }
+  #hud .hud-banner.is-warn .hud-banner__text {
+    margin-top:2px;
+    font-size:11px;
+    line-height:1.28;
+  }
+  #hud .hud-banner.is-warn .hud-banner__branches { display:none; }
+}
+
 #chart-profile { display:none; }
 @media(max-aspect-ratio:4/5) and (min-height:557px) {
   .fullmap-card { grid-template-rows:auto minmax(0,1fr) auto auto; width:min(97vw,750px); height:auto; max-height:97vh; }
