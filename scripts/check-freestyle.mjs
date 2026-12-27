@@ -86,6 +86,8 @@ airSteerProbe.step(1 / 60, input({left: true}));
 assert.ok(airSteerProbe.heading > headingBeforeAirSteer, 'Air steering should nudge board heading');
 assert.ok(airSteerProbe.vel.x > xBeforeAirSteer, 'Air steering should bend the landing line');
 assert.ok(airSteerProbe.heading - headingBeforeAirSteer > .008, 'Air steering should remain readable on a short jump');
+for (let i = 0; i < 10; i++) airSteerProbe.step(1 / 60, input({left: true}));
+assert.ok(Math.abs(airSteerProbe.airSpinAngle) < .5, 'Ordinary air steering should not become a forced half-turn');
 
 const shiftyProbe = new SkiPhysics(world);
 shiftyProbe.vel.z = 12;

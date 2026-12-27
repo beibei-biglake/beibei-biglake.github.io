@@ -458,7 +458,13 @@ export class SkiPhysics {
           this.vel.z += (airFwdZ * airSpeed - this.vel.z) * blend;
         }
       }
-      this.airSpinAngle += (steer * 4.2 + this.spinRate) * dt;
+      // A/D is a landing-line correction in the air, not a hidden 180
+      // button. Authored shifty / spin cues still use spinRate for a real
+      // rotation, while ordinary steering stays around 1.6 rad/s. The
+      // deterministic park ghost explicitly disables air steering and keeps
+      // its authored high-spin line for benchmark timing and scoring.
+      const scriptedSpin = input.airSteer === false ? 4.2 : 1.6;
+      this.airSpinAngle += (steer * scriptedSpin + this.spinRate) * dt;
       this.pos.x += this.vel.x * dt;
       this.pos.y += this.vel.y * dt;
       this.pos.z += this.vel.z * dt;
