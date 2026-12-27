@@ -45,6 +45,56 @@ html, body {
   height: 100%;
 }
 
+/* A restrained speed-grade layer gives the chase camera a sense of air and
+   lens depth without another WebGL pass. It stays under the HUD and fades out
+   in menus, so route labels remain as crisp as the raw render. */
+#cinematic-grade {
+  position: fixed;
+  inset: -8%;
+  z-index: 8;
+  pointer-events: none;
+  opacity: 0;
+  overflow: hidden;
+  --grade-speed: 0;
+  --grade-impact: 0;
+  --grade-snow: 0;
+  background:
+    radial-gradient(ellipse 74% 62% at 50% 48%, transparent 42%, rgba(4,14,28,.18) 100%),
+    linear-gradient(180deg, rgba(250,216,201,.08), transparent 26%, transparent 74%, rgba(4,16,31,.14));
+  transition: opacity .28s ease, filter .28s ease;
+  filter: saturate(calc(1 + var(--grade-speed) * .08)) contrast(calc(1 + var(--grade-speed) * .045));
+}
+#cinematic-grade::before {
+  content: "";
+  position: absolute;
+  inset: -24%;
+  opacity: calc(var(--grade-speed) * .30 + var(--grade-snow) * .06);
+  background: repeating-linear-gradient(108deg,
+    transparent 0 15px,
+    rgba(231,248,255,.13) 16px 17px,
+    transparent 18px 52px);
+  -webkit-mask-image: radial-gradient(ellipse 58% 55% at 50% 50%, #000 14%, transparent 82%);
+  mask-image: radial-gradient(ellipse 58% 55% at 50% 50%, #000 14%, transparent 82%);
+  transform: translate3d(calc(var(--grade-speed) * -1.8%), calc(var(--grade-speed) * 1.2%), 0) scale(1.05);
+  animation: cinematic-speed-drift 1.15s linear infinite;
+  mix-blend-mode: screen;
+}
+#cinematic-grade::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: calc(var(--grade-impact) * .28);
+  background: radial-gradient(ellipse at 50% 56%, rgba(255,245,210,.72), transparent 38%);
+  mix-blend-mode: screen;
+  transition: opacity .16s ease;
+}
+#cinematic-grade.is-live { opacity: .82; }
+#cinematic-grade[data-atmo=night] { filter: saturate(calc(1 + var(--grade-speed) * .05)) contrast(calc(1 + var(--grade-speed) * .06)) brightness(.96); }
+@keyframes cinematic-speed-drift {
+  from { background-position: 0 0; }
+  to { background-position: 0 120px; }
+}
+
 [hidden] {
   display: none !important;
 }

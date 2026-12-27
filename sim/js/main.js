@@ -121,6 +121,7 @@ const ui = {
   hudHeroName: $('hud-hero-name'),
   hudHeroMeta: $('hud-hero-meta'),
   minimapCanvas: $('minimap-canvas'),
+  cinematicGrade: $('cinematic-grade'),
 
   hudTrailDot: $('hud-trail-dot'),
   hudTrailName: $('hud-trail-name'),
@@ -2073,6 +2074,17 @@ async function init() {
     $('radar-alt').textContent='海拔 '+Math.round(phys.pos.y)+' m';
     $('speed-ruler-fill').style.transform='scaleX('+Math.min(1,spdKmh/120).toFixed(3)+')';
     ui.hudTime.textContent = formatTime(phys.elapsedSec);
+
+    if (ui.cinematicGrade) {
+      const live = (state === 'playing' || state === 'inspect') && !ui.hud.hidden;
+      const speedGrade = THREE.MathUtils.clamp((phys.speed - 8) / 18, 0, 1);
+      const impactGrade = THREE.MathUtils.clamp(phys.action?.impact || 0, 0, 1);
+      ui.cinematicGrade.classList.toggle('is-live', live);
+      ui.cinematicGrade.dataset.atmo = atmosphere.getCurrent().id;
+      ui.cinematicGrade.style.setProperty('--grade-speed', speedGrade.toFixed(3));
+      ui.cinematicGrade.style.setProperty('--grade-impact', impactGrade.toFixed(3));
+      ui.cinematicGrade.style.setProperty('--grade-snow', THREE.MathUtils.clamp(atmosphere.precipitation || 0, 0, 1).toFixed(3));
+    }
 
     const approach=updateBoarding();
     let stanceText = phys.practiceGate?'岔口练习':'自由滑行';
