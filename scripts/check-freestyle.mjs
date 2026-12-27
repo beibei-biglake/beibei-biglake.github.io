@@ -4,6 +4,7 @@ import {readWorld} from './terrain/read-world.mjs';
 import {SkiPhysics} from '../sim/js/physics.js';
 import {makeFreestyleAction, makeFreestyleState, beginFreestyle} from '../sim/js/freestyle-motion.js';
 import {SnowContact} from '../sim/js/snow-contact.js';
+import {buildRider} from './test-rider.mjs';
 import * as THREE from '../sim/vendor/three.module.min.js';
 
 const world = readWorld();
@@ -163,6 +164,28 @@ const euroCarveLabel = authoredAction({speed: 1, leanAngle: .2, steer: .3, seque
 assert.equal(euroCarveLabel.variation, 'Euro Carve', 'Euro Carve variation missing');
 const railSaverLabel = authoredAction({speed: 1, leanAngle: .2, steer: .3, sequence: 1});
 assert.equal(railSaverLabel.variation, 'Rail Saver', 'Rail Saver variation missing');
+
+// The head must track the physical travel heading even while the board is
+// carrying an airborne spin. This catches regressions where chest twist or
+// the visual deck rotation leaks into the helmet direction.
+const headRider = await buildRider('snowboard');
+const headPhys = new SkiPhysics(world);
+headPhys.setBoardType('snowboard');
+headPhys.vel.z = 12;
+headPhys.speed = 12;
+headPhys.step(1 / 60, input({left: true, jump: true}));
+for (let i = 0; i < 10; i++) {
+  headPhys.step(1 / 60, input({left: true}));
+  headRider.update(headPhys, world, 1 / 60);
+  headRider.root.updateMatrixWorld(true);
+}
+const headBone = headRider.snowboardRig.bones.head;
+const headForward = new THREE.Vector3(0, 0, 1)
+  .applyQuaternion(headBone.getWorldQuaternion(new THREE.Quaternion()))
+  .normalize();
+const headTarget = new THREE.Vector3(Math.sin(headPhys.heading), 0, Math.cos(headPhys.heading));
+headTarget.addScaledVector(headPhys.normal, -headTarget.dot(headPhys.normal)).normalize();
+assert.ok(headForward.dot(headTarget) > .96, `Head drifted from travel heading: ${headForward.dot(headTarget)}`);
 
 calm.phys.resetToSummit();
 assert.equal(calm.phys.action.trick, 'ollie');

@@ -13,6 +13,14 @@ const _vA = new THREE.Vector3();
 const _qTmp = new THREE.Quaternion();
 const _qAdd = new THREE.Quaternion();
 const _eTmp = new THREE.Euler(0, 0, 0, 'XYZ');
+const _qHeadWorld = new THREE.Quaternion();
+const _qHeadParent = new THREE.Quaternion();
+const _qHeadLocal = new THREE.Quaternion();
+const _mHeadBasis = new THREE.Matrix4();
+const _vHeadForward = new THREE.Vector3();
+const _vHeadLeft = new THREE.Vector3();
+const _vHeadUp = new THREE.Vector3();
+const _vWorldUp = new THREE.Vector3(0, 1, 0);
 
 class Spring1D {
   constructor(val = 0, omega = 12, zeta = 0.92) {
@@ -444,7 +452,14 @@ export class RiderRigController {
     const flatTurn = phys.action?.flatRotation || 0;
     const spinCue = phys.action?.spin || 0;
     const trickVariation = phys.action?.variation || '';
-    const trickFlight = phys.action?.flight || 0;
+    // Keep the authored pose alive for a short landing follow-through. Using
+    // only the airborne value makes chest and arm channels collapse on the
+    // first grounded frame, which reads as a hard cut even when each channel
+    // is spring-smoothed independently.
+    const trickFlight = Math.max(
+      phys.action?.flight || 0,
+      (phys.action?.landingReach || 0) * .68
+    );
     const isCarvePop = trickVariation.includes('Carve Pop');
     const isEuroCarve = trickVariation === 'Euro Carve';
     const isRailSaver = trickVariation === 'Rail Saver';
@@ -453,33 +468,6 @@ export class RiderRigController {
     const isTailPress = trickStyle === 'tail-press';
     const spineSplit = 1 / Math.max(1, this.spineBones.length);
     const neckSplit = 1 / Math.max(1, this.neckBones.length);
-
-    // Keep the helmet pointed down the run. The snowboard chest and the
-    // freestyle spine are allowed to counter-rotate for style, so compensate
-    // their accumulated yaw at the head instead of letting the face follow
-    // every body twist or the airborne board spin.
-    const freestyleSpineYaw = freestyle * (
-      trickStyle === 'shifty' ? trickSide * .30
-      : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .10
-      : trickStyle === 'butter-pop' ? flatTurn * .055
-      : isEuroCarve ? trickSide * .20
-      : isRailSaver ? -trickSide * .12
-      : isCarvePop ? trickSide * .15
-      : 0
-    );
-    const freestyleChestYaw = freestyle * (
-      trickStyle === 'shifty' ? trickSide * .23
-      : trickStyle === 'method' ? -trickSide * .11
-      : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .07
-      : isEuroCarve ? trickSide * .14
-      : isRailSaver ? -trickSide * .08
-      : isCarvePop ? trickSide * .10
-      : 0
-    );
-    const parentHeadYaw = (-this.smLean * .14 + this.smBrake * this.brakeSide * .32 + freestyleSpineYaw)
-      + (-this.smLean * .10 + this.smBrake * this.brakeSide * .20 + freestyleChestYaw)
-      + smLookY * .45;
-    const airSpinComp = phys.grounded ? 0 : -(phys.airSpinAngle || 0);
 
     // 保持 board_root 永远稳稳贴地
     const boardRoot = this.bones.board_root;
@@ -574,8 +562,8 @@ export class RiderRigController {
         const angulation = this.isSki ? -this.smLean*.20 : (-heel*.37+toe*.17)*drive;
         const freestyleTwist = freestyle * (
           trickStyle === 'shifty' ? trickSide * .30 * trickFlight
-          : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .10
-          : trickStyle === 'butter-pop' ? flatTurn * .055
+          : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .10 * trickFlight
+          : trickStyle === 'butter-pop' ? flatTurn * .055 * trickFlight
           : isEuroCarve ? trickSide * .20 * trickFlight
           : isRailSaver ? -trickSide * .12 * trickFlight
           : isCarvePop ? trickSide * .15 * trickFlight
@@ -595,7 +583,7 @@ export class RiderRigController {
         const chestTrick = freestyle * (
           trickStyle === 'shifty' ? trickSide * .23 * trickFlight
           : trickStyle === 'method' ? -trickSide * .11 * trickFlight
-          : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .07
+          : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .07 * trickFlight
           : isEuroCarve ? trickSide * .14 * trickFlight
           : isRailSaver ? -trickSide * .08 * trickFlight
           : isCarvePop ? trickSide * .10 * trickFlight
@@ -611,7 +599,7 @@ export class RiderRigController {
         _qTmp.multiply(_qAdd);
       } else if (name === 'head') {
         const lookX = -this.smTuck * 0.09 + this.smAir * 0.10;
-        _eTmp.set(lookX, airSpinComp - parentHeadYaw, -this.smLean*.05);
+        _eTmp.set(lookX, 0, -this.smLean*.05);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (isArm) {
@@ -729,5 +717,26 @@ export class RiderRigController {
     if (this.applyFootLock) {
       this.applyFootLock();
     }
+    this.lockHeadForward(phys, contact, safeDt);
+  }
+
+  lockHeadForward(phys, contact, dt) {
+    const head = this.bones.head;
+    if (!head?.parent || !phys) return;
+    _vHeadUp.copy(contact?.normal || _vWorldUp).normalize();
+    _vHeadForward.set(Math.sin(phys.heading || 0), 0, Math.cos(phys.heading || 0));
+    _vHeadForward.addScaledVector(_vHeadUp, -_vHeadForward.dot(_vHeadUp));
+    if (_vHeadForward.lengthSq() < 1e-6) return;
+    _vHeadForward.normalize();
+    _vHeadLeft.crossVectors(_vHeadUp, _vHeadForward).normalize();
+    this.root.updateMatrixWorld(true);
+    head.parent.getWorldQuaternion(_qHeadParent);
+    _mHeadBasis.makeBasis(_vHeadLeft, _vHeadUp, _vHeadForward);
+    _qHeadWorld.setFromRotationMatrix(_mHeadBasis);
+    _qHeadLocal.copy(_qHeadParent).invert().multiply(_qHeadWorld).normalize();
+    // The head is a deliberate priority channel. It follows a sharp board
+    // correction faster than the torso while retaining a single-frame blend.
+    head.quaternion.slerp(_qHeadLocal, 1 - Math.exp(-64 * dt));
+    head.updateMatrixWorld(true);
   }
 }
