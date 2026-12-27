@@ -47,7 +47,7 @@ export class NpcWake {
     this.snow.update(dt);
   }
 
-  follow(ag,dt,distance,landed) {
+  follow(ag,dt,distance,landed,density=1) {
     const c=ag.contact;
     const d=this.transform;
     d.position.copy(c.center).addScaledVector(c.normal,.018);
@@ -66,9 +66,9 @@ export class NpcWake {
       return;
     }
     const detail=1-THREE.MathUtils.smoothstep(distance,17,58);
-    const rate=dt*strength*(63+264*detail);
+    const rate=dt*strength*(63+264*detail)*density;
     ag.emit+=rate;
-    const extra=landed?Math.ceil(14+21*detail):0;
+    const extra=landed?Math.ceil((14+21*detail)*density):0;
     const count=Math.floor(ag.emit);
     ag.emit-=count;
     const l=c.left,n=c.normal,f=c.forward;

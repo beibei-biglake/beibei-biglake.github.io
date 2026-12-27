@@ -482,7 +482,7 @@ export class NpcSkiersSystem {
     }
   }
 
-  update(dt, phys = null, subject = null) {
+  update(dt, phys = null, subject = null, density = 1) {
     if (!this.enabled) return;
     const safeDt = Math.max(0, Math.min(0.05, dt));
     this.elapsed += safeDt;
@@ -533,7 +533,7 @@ export class NpcSkiersSystem {
         c.update(rider,this.world,safeDt,this.useInstancedGlb);
         ag.normalAcc=0;
         this.imprints?.skier(ag,fresh||!wasNear,px,pz);
-        this.wake.follow(ag,safeDt,Math.hypot(wx-px,wz-pz),landed);
+        this.wake.follow(ag,safeDt,Math.hypot(wx-px,wz-pz),landed,density);
       } else {
         // Only one height sample for distant silhouettes.
         c.center.set(wx,height(wx,wz),wz);

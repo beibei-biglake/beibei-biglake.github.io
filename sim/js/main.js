@@ -2273,7 +2273,7 @@ async function init() {
       ribbon.update(phys);
       spray.update(rawDt, phys, effectiveParticleScale());
       if(!phys.practiceGate)ghost.update(rawDt, phys, phys.runDistanceM);
-      npcSkiers.update(rawDt, phys);
+      npcSkiers.update(rawDt, phys, null, effectiveParticleScale());
       if(!phys.practiceGate)passport.update(rawDt,phys,atmosphere.getCurrent().id);
       camRig.update(rawDt, phys, world);
       updateArTrailMarkers(rawDt, false);
@@ -2320,7 +2320,7 @@ async function init() {
       floodlights.updateNearestLights(p.x,p.z);
       if(environmentDt>0){
         imprints.advance(environmentDt,atmosphere.precipitation);
-        if(!tour.run&&!tour.guest)npcSkiers.update(environmentDt);
+        if(!tour.run&&!tour.guest)npcSkiers.update(environmentDt, null, null, effectiveParticleScale());
       }
     }
     if(riding){
@@ -2328,7 +2328,7 @@ async function init() {
       const p=ride.car.grip;
       updateSunFollow(p.x,p.y,p.z);
       floodlights.updateNearestLights(p.x,p.z);
-      npcSkiers.update(rawDt);
+      npcSkiers.update(rawDt, null, null, effectiveParticleScale());
       rideUI.refresh(rawDt);
     }
     renderScene(environmentDt);
