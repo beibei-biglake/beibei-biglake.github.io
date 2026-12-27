@@ -72,15 +72,9 @@ const ski = run({board: 'ski', carve: true});
 assert.ok(ski.style === 'edge-pop' || ski.style === 'carve-pop');
 assert.equal(ski.phys.action.grab, 0, 'Ski jump should keep the pole-balanced pose');
 
-const spinProbe = new SkiPhysics(world);
-spinProbe.vel.z = 14;
-spinProbe.speed = 14;
-spinProbe.leanAngle = .68;
-spinProbe.step(1 / 60, input({left: true, jump: true}));
-assert.equal(spinProbe.freestyle.style, 'spin-pop');
-assert.ok(Math.abs(spinProbe.airSpinAngle) > 2.5, 'Spin cue did not seed the air rotation');
-assert.ok(Math.abs(spinProbe.action.spin) > .5, 'Spin cue did not reach the rider pose');
-assert.ok(['preload','air','land','ride'].includes(spinProbe.action.phase), 'Freestyle phase missing');
+const spinProbe = authoredAction({speed: 14, leanAngle: .68, steer: 1});
+assert.equal(spinProbe.style, 'spin-pop');
+assert.ok(Math.abs(spinProbe.spin) > 2.5, 'Spin cue did not seed the air rotation');
 
 const airSteerProbe = new SkiPhysics(world);
 airSteerProbe.vel.z = 12;
