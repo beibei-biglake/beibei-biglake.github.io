@@ -168,6 +168,8 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
   const trees = new Float32Array(treeCount * 5);
   const CELL = 16;
   const treeGrid = new Map();
+  const treeHitCache=[];
+  const treeHitPool=[];
   for (let i = 0; i < treeCount; i++) {
     const off = i * 8;
     const x=view.getInt16(off,true),z=view.getInt16(off+2,true);
@@ -188,7 +190,9 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
 
   function queryNearbyTrees(x, z, radius = 4.5) {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-    const hits = [];
+    const hits = treeHitCache;
+    hits.length = 0;
+    let hitCount = 0;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
         const bucket = treeGrid.get(`${cx + dx},${cz + dz}`);
@@ -197,7 +201,11 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
           const ti = idx * 5;
           const d = Math.hypot(x - trees[ti], z - trees[ti + 2]);
           if (d < radius) {
-            hits.push({ x: trees[ti], y: trees[ti + 1], z: trees[ti + 2], scale: trees[ti + 3], dist: d });
+            const hit=treeHitPool[hitCount]||(treeHitPool[hitCount]={});
+            hit.x=trees[ti]; hit.y=trees[ti+1]; hit.z=trees[ti+2];
+            hit.scale=trees[ti+3]; hit.dist=d;
+            hits.push(hit);
+            hitCount++;
           }
         }
       }

@@ -52,28 +52,29 @@ function clearFence(world,eye,p,radius){
 // the lens, so normal forest passes keep their natural parallax.
 function clearTrees(world,eye,p,radius){
   if(!world?.queryNearbyTrees)return;
-  const trees=[
-    ...world.queryNearbyTrees(eye.x,eye.z,Math.min(10,radius+3)),
-    ...world.queryNearbyTrees(p.x,p.z,4.5),
-  ];
   const seen=new Set();
-  for(const tree of trees){
-    if(seen.has(tree))continue;
-    seen.add(tree);
-    const scale=tree.scale||1;
-    const threshold=1.02+scale*.22;
-    const distance=closestLine(tree.x,tree.z,eye.x,eye.z,p.x,p.z);
-    if(distance>=threshold)continue;
-    let dx=eye.x-tree.x,dz=eye.z-tree.z;
-    let len=Math.hypot(dx,dz);
-    if(len<.08){
-      dx=eye.x-p.x; dz=eye.z-p.z; len=Math.hypot(dx,dz)||1;
+  const process=(trees)=>{
+    for(const tree of trees){
+      const key=`${tree.x},${tree.z}`;
+      if(seen.has(key))continue;
+      seen.add(key);
+      const scale=tree.scale||1;
+      const threshold=1.02+scale*.22;
+      const distance=closestLine(tree.x,tree.z,eye.x,eye.z,p.x,p.z);
+      if(distance>=threshold)continue;
+      let dx=eye.x-tree.x,dz=eye.z-tree.z;
+      let len=Math.hypot(dx,dz);
+      if(len<.08){
+        dx=eye.x-p.x; dz=eye.z-p.z; len=Math.hypot(dx,dz)||1;
+      }
+      const push=(threshold-distance)*.78;
+      eye.x+=dx/len*push;
+      eye.z+=dz/len*push;
+      eye.y+=Math.min(.42,push*.28);
     }
-    const push=(threshold-distance)*.78;
-    eye.x+=dx/len*push;
-    eye.z+=dz/len*push;
-    eye.y+=Math.min(.42,push*.28);
-  }
+  };
+  process(world.queryNearbyTrees(eye.x,eye.z,Math.min(10,radius+3)));
+  process(world.queryNearbyTrees(p.x,p.z,4.5));
 }
 
 export class DualCameraRig{
