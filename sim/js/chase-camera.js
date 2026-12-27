@@ -50,9 +50,9 @@ function clearFence(world,eye,p,radius){
 // Trees are physical obstacles for the rider, but they also need a small
 // camera clearance. Only trunks that sit on the eye-to-rider sightline move
 // the lens, so normal forest passes keep their natural parallax.
-function clearTrees(world,eye,p,radius){
+function clearTrees(world,eye,p,radius,seen=new Set()){
   if(!world?.queryNearbyTrees)return;
-  const seen=new Set();
+  seen.clear();
   const process=(trees)=>{
     for(const tree of trees){
       const key=`${tree.x},${tree.z}`;
@@ -91,6 +91,7 @@ export class DualCameraRig{
     this.time=this.shakeTimer=this.shakeIntensity=0;
     this.shakeDuration=.18;
     this.treeClearTimer=0;
+    this.treeSeen=new Set();
   }
   triggerShake(intensity=.7,duration=.18){
     this.shakeIntensity=Math.max(this.shakeIntensity,intensity);
@@ -198,7 +199,7 @@ export class DualCameraRig{
       // steady 12 Hz so the visual fix does not become a new frame-time cost.
       this.treeClearTimer-=dt;
       if(this.treeClearTimer<=0){
-        clearTrees(world,eye,pos,range);
+        clearTrees(world,eye,pos,range,this.treeSeen);
         this.treeClearTimer=.083;
       }
     }
