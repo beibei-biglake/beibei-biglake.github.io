@@ -134,6 +134,20 @@ assert.equal(autoStanceProbe.grounded, true, 'Auto stance probe should land');
 assert.equal(autoStanceProbe.stanceTarget, -1, 'A backward-facing landing should select switch');
 assert.equal(autoStanceProbe.action.stanceAuto, 1, 'Automatic stance cue should be exposed on touchdown');
 
+const travelStanceProbe = new SkiPhysics(world);
+travelStanceProbe.setBoardType('snowboard');
+travelStanceProbe.resetToSummit();
+travelStanceProbe.grounded = false;
+travelStanceProbe.airTime = .52;
+travelStanceProbe.airSpinAngle = .18;
+travelStanceProbe.heading = 0;
+travelStanceProbe.vel.set(0, -1, -8);
+travelStanceProbe.speed = 8;
+travelStanceProbe.freestyle.stanceAtTakeoff = 1;
+travelStanceProbe.pos.y = world.getHeight(travelStanceProbe.pos.x, travelStanceProbe.pos.z) + .01;
+travelStanceProbe.step(1 / 60, input());
+assert.equal(travelStanceProbe.stanceTarget, -1, 'Travel direction should choose the forward foot on landing');
+
 const landingContact = new SnowContact();
 const flatWorld = {snowHeight: () => 0, supportHeight: () => 0, getHeight: () => 0};
 const landingBody = {

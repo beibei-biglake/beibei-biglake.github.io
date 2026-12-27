@@ -469,7 +469,15 @@ export class SkiPhysics {
         this.grounded = true;
         const landingSpin = this.airSpinAngle;
         const spinAbs = Math.abs(landingSpin);
-        const facingAway = spinAbs > Math.PI * .45 && Math.cos(landingSpin) < -.15;
+        const airSpeed = Math.hypot(this.vel.x, this.vel.z);
+        const boardTravelDot = airSpeed > .25
+          ? (Math.sin(this.heading) * this.vel.x + Math.cos(this.heading) * this.vel.z) / airSpeed
+          : 1;
+        // Prefer the actual downhill travel vector when deciding which foot
+        // leads. This catches a shifty or a manually corrected landing even
+        // when the accumulated spin angle is no longer an exact 180.
+        const facingAway = (spinAbs > Math.PI * .45 && Math.cos(landingSpin) < -.15)
+          || boardTravelDot < -.28;
         if (this.boardType === 'snowboard' && this.airTime > .35) {
           const takeoffStance = this.freestyle.stanceAtTakeoff || this.stanceTarget || 1;
           const desiredStance = facingAway ? -takeoffStance : takeoffStance;
