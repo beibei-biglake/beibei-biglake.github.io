@@ -329,12 +329,12 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
   #hud .trick-toast { top:calc(var(--top) + 113px); left:auto; right:var(--edge); transform:none; gap:7px; padding:5px 8px; }
   #hud .trick-toast strong { font-size:16px; }
   /* Leave a clean lane below the compact toolbar and optional frame meter. */
-  #hud .action-readout { top:calc(var(--top) + 158px); left:auto; right:var(--edge); transform:none; width:188px; }
+  #hud .action-readout { top:calc(var(--top) + 188px); left:auto; right:var(--edge); transform:none; width:188px; }
 }
 @media(max-height:438px){
   #hud .trick-toast { top:calc(var(--top) + 62px); left:auto; right:var(--edge); transform:none; padding:5px; gap:6px; font-size:11px; }
   #hud .trick-toast strong { font-size:15px; }
-  #hud .action-readout { top:calc(var(--top) + 118px); right:var(--edge); width:170px; padding:6px 8px; }
+  #hud .action-readout { top:calc(var(--top) + 142px); right:var(--edge); width:170px; padding:6px 8px; }
   #hud .action-readout>strong { font-size:15px; }
   #hud .action-readout small { font-size:10px; }
 }
