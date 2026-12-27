@@ -482,8 +482,11 @@ export class SkiPhysics {
         // Prefer the actual downhill travel vector when deciding which foot
         // leads. This catches a shifty or a manually corrected landing even
         // when the accumulated spin angle is no longer an exact 180.
-        const facingAway = (spinAbs > Math.PI * .45 && Math.cos(landingSpin) < -.15)
-          || boardTravelDot < -.28;
+        // Only a genuinely reverse landing should change stance. A shallow
+        // diagonal carve can put the deck sideways for a frame, but it should
+        // never make the rider visually unwind through a surprise 180.
+        const facingAway = (spinAbs > Math.PI * .72 && Math.cos(landingSpin) < -.45)
+          || boardTravelDot < -.62;
         if (this.boardType === 'snowboard' && this.airTime > .35) {
           const takeoffStance = this.freestyle.stanceAtTakeoff || this.stanceTarget || 1;
           const desiredStance = facingAway ? -takeoffStance : takeoffStance;

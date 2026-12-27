@@ -150,6 +150,20 @@ travelStanceProbe.pos.y = world.getHeight(travelStanceProbe.pos.x, travelStanceP
 travelStanceProbe.step(1 / 60, input());
 assert.equal(travelStanceProbe.stanceTarget, -1, 'Travel direction should choose the forward foot on landing');
 
+const shallowStanceProbe = new SkiPhysics(world);
+shallowStanceProbe.setBoardType('snowboard');
+shallowStanceProbe.resetToSummit();
+shallowStanceProbe.grounded = false;
+shallowStanceProbe.airTime = .52;
+shallowStanceProbe.airSpinAngle = Math.PI * .52;
+shallowStanceProbe.heading = 0;
+shallowStanceProbe.vel.set(6, -1, 6);
+shallowStanceProbe.speed = Math.hypot(shallowStanceProbe.vel.x, shallowStanceProbe.vel.z);
+shallowStanceProbe.freestyle.stanceAtTakeoff = 1;
+shallowStanceProbe.pos.y = world.getHeight(shallowStanceProbe.pos.x, shallowStanceProbe.pos.z) + .01;
+shallowStanceProbe.step(1 / 60, input());
+assert.equal(shallowStanceProbe.stanceTarget, 1, 'A shallow diagonal landing should keep the current stance');
+
 const landingContact = new SnowContact();
 const flatWorld = {snowHeight: () => 0, supportHeight: () => 0, getHeight: () => 0};
 const landingBody = {
