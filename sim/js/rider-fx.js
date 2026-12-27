@@ -148,6 +148,7 @@ export class RiderVisuals {
     this.actionRingMat = new THREE.MeshBasicMaterial({
       color: 0xffd39a, transparent: true, opacity: 0, depthWrite: false,
       side: THREE.DoubleSide, toneMapped: false,
+      blending: THREE.AdditiveBlending,
     });
     this.actionRing = new THREE.Mesh(new THREE.RingGeometry(.12, .27, 32), this.actionRingMat);
     this.actionRing.rotation.x = -Math.PI * .5;
@@ -163,7 +164,7 @@ export class RiderVisuals {
     this.actionStreakGeometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(18), 3));
     this.actionStreakMaterial = new THREE.LineBasicMaterial({
       color: 0x7dd3fc, transparent: true, opacity: 0, depthWrite: false,
-      depthTest: false, toneMapped: false,
+      depthTest: false, toneMapped: false, blending: THREE.AdditiveBlending,
     });
     this.actionStreaks = new THREE.LineSegments(this.actionStreakGeometry, this.actionStreakMaterial);
     this.actionStreaks.frustumCulled = false;
