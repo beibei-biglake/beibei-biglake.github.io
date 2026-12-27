@@ -454,6 +454,33 @@ export class RiderRigController {
     const spineSplit = 1 / Math.max(1, this.spineBones.length);
     const neckSplit = 1 / Math.max(1, this.neckBones.length);
 
+    // Keep the helmet pointed down the run. The snowboard chest and the
+    // freestyle spine are allowed to counter-rotate for style, so compensate
+    // their accumulated yaw at the head instead of letting the face follow
+    // every body twist or the airborne board spin.
+    const freestyleSpineYaw = freestyle * (
+      trickStyle === 'shifty' ? trickSide * .30
+      : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .10
+      : trickStyle === 'butter-pop' ? flatTurn * .055
+      : isEuroCarve ? trickSide * .20
+      : isRailSaver ? -trickSide * .12
+      : isCarvePop ? trickSide * .15
+      : 0
+    );
+    const freestyleChestYaw = freestyle * (
+      trickStyle === 'shifty' ? trickSide * .23
+      : trickStyle === 'method' ? -trickSide * .11
+      : trickStyle === 'spin-pop' || trickStyle === 'revert' ? (spinCue || flatTurn) * .07
+      : isEuroCarve ? trickSide * .14
+      : isRailSaver ? -trickSide * .08
+      : isCarvePop ? trickSide * .10
+      : 0
+    );
+    const parentHeadYaw = (-this.smLean * .14 + this.smBrake * this.brakeSide * .32 + freestyleSpineYaw)
+      + (-this.smLean * .10 + this.smBrake * this.brakeSide * .20 + freestyleChestYaw)
+      + smLookY * .45;
+    const airSpinComp = phys.grounded ? 0 : -(phys.airSpinAngle || 0);
+
     // 保持 board_root 永远稳稳贴地
     const boardRoot = this.bones.board_root;
     if (boardRoot) {
@@ -583,10 +610,8 @@ export class RiderRigController {
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (name === 'head') {
-        const headShare = this.neckBones.length > 0 ? 0.55 : 1.0;
         const lookX = -this.smTuck * 0.09 + this.smAir * 0.10;
-        const ahead = this.isSki ? 0 : this.winterKit ? .293 : -.57 + .14*this.smAir;
-        _eTmp.set(lookX, ahead+smLookY*headShare, -this.smLean*.16);
+        _eTmp.set(lookX, airSpinComp - parentHeadYaw, -this.smLean*.05);
         _qAdd.setFromEuler(_eTmp);
         _qTmp.multiply(_qAdd);
       } else if (isArm) {

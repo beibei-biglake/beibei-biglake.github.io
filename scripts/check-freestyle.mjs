@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {readWorld} from './terrain/read-world.mjs';
 import {SkiPhysics} from '../sim/js/physics.js';
 import {makeFreestyleAction, makeFreestyleState, beginFreestyle} from '../sim/js/freestyle-motion.js';
+import {SnowContact} from '../sim/js/snow-contact.js';
+import * as THREE from '../sim/vendor/three.module.min.js';
 
 const world = readWorld();
 const input = (patch = {}) => ({
@@ -70,11 +72,12 @@ assert.ok(ski.style === 'edge-pop' || ski.style === 'carve-pop');
 assert.equal(ski.phys.action.grab, 0, 'Ski jump should keep the pole-balanced pose');
 
 const spinProbe = new SkiPhysics(world);
-spinProbe.vel.z = 12;
-spinProbe.speed = 12;
+spinProbe.vel.z = 14;
+spinProbe.speed = 14;
+spinProbe.leanAngle = .68;
 spinProbe.step(1 / 60, input({left: true, jump: true}));
 assert.equal(spinProbe.freestyle.style, 'spin-pop');
-assert.ok(Math.abs(spinProbe.airSpinAngle) > 1, 'Spin cue did not seed the air rotation');
+assert.ok(Math.abs(spinProbe.airSpinAngle) > 2.5, 'Spin cue did not seed the air rotation');
 assert.ok(Math.abs(spinProbe.action.spin) > .5, 'Spin cue did not reach the rider pose');
 assert.ok(['preload','air','land','ride'].includes(spinProbe.action.phase), 'Freestyle phase missing');
 
@@ -105,8 +108,9 @@ assert.equal(methodProbe.freestyle.style, 'method');
 assert.ok(methodProbe.action.grab > .7, 'Method cue did not seed the grab reach');
 
 const nollieProbe = new SkiPhysics(world);
-nollieProbe.vel.z = 12;
-nollieProbe.speed = 12;
+nollieProbe.vel.z = 16;
+nollieProbe.speed = 16;
+nollieProbe.freestyle.sequence = 2;
 nollieProbe.step(1 / 60, input({jump: true}));
 assert.equal(nollieProbe.freestyle.style, 'nollie');
 assert.equal(nollieProbe.action.pressDirection, -1, 'Nollie should load the nose');
@@ -114,6 +118,7 @@ assert.equal(nollieProbe.action.pressDirection, -1, 'Nollie should load the nose
 const revertProbe = new SkiPhysics(world);
 revertProbe.vel.z = 8;
 revertProbe.speed = 8;
+revertProbe.freestyle.sequence = 2;
 revertProbe.step(1 / 60, input({left: true, down: true, jump: true}));
 assert.equal(revertProbe.freestyle.style, 'revert');
 assert.equal(revertProbe.stanceTarget, 1, 'Revert waits for touchdown orientation before changing stance');
@@ -133,13 +138,26 @@ assert.equal(autoStanceProbe.grounded, true, 'Auto stance probe should land');
 assert.equal(autoStanceProbe.stanceTarget, -1, 'A backward-facing landing should select switch');
 assert.equal(autoStanceProbe.action.stanceAuto, 1, 'Automatic stance cue should be exposed on touchdown');
 
+const landingContact = new SnowContact();
+const flatWorld = {snowHeight: () => 0, supportHeight: () => 0, getHeight: () => 0};
+const landingBody = {
+  pos: new THREE.Vector3(0, 0, 0), vel: new THREE.Vector3(0, 0, 8),
+  boardType: 'snowboard', grounded: false, speed: 8, leanAngle: 0,
+  brakeAmount: 0, airSpinAngle: Math.PI, crashTimer: 0, boxSlide: 0,
+};
+landingContact.update(landingBody, flatWorld, 1 / 60);
+landingBody.grounded = true;
+landingBody.airSpinAngle = 0;
+landingContact.update(landingBody, flatWorld, 1 / 60);
+assert.equal(landingContact.spin, 0, 'Landing should not replay a forced 180 rotation');
+
 const shiftyLabel = authoredAction({speed: 12, leanAngle: .2, steer: 1});
 assert.match(shiftyLabel.trickLabel, /Shifty/, 'Shifty variation label missing');
-const spinLabel = authoredAction({speed: 12, leanAngle: .1, steer: 1});
+const spinLabel = authoredAction({speed: 14, leanAngle: .7, steer: 1});
 assert.match(spinLabel.trickLabel, /180/, 'Frontside or backside 180 label missing');
 const pressLabel = authoredAction({speed: 3, leanAngle: 0, brake: .9});
 assert.match(pressLabel.trickLabel, /Press/, 'Press variation label missing');
-const revertLabel = authoredAction({speed: 8, leanAngle: .1, steer: 1, brake: .5});
+const revertLabel = authoredAction({speed: 8, leanAngle: .1, steer: 1, brake: .8, sequence: 2});
 assert.match(revertLabel.trickLabel, /Revert/, 'Revert variation label missing');
 const euroCarveLabel = authoredAction({speed: 1, leanAngle: .2, steer: .3, sequence: 2});
 assert.equal(euroCarveLabel.variation, 'Euro Carve', 'Euro Carve variation missing');

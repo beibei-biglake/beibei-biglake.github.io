@@ -64,8 +64,11 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
   state.stanceAtTakeoff = stanceBefore;
   state.sequence = (state.sequence || 0) + 1;
   const lowSpeedPress = board && brake > .82 && (phys.speed || 0) < 5.2 && steering < .25;
-  const nollieCue = board && (phys.speed || 0) > 9 && lean < .24 && steering < .4 && brake < .3;
-  const revertCue = board && brake > .28 && steering > .82 && (phys.speed || 0) < 12 && lean < .52;
+  // Keep the first neutral jump readable. Nollie and Revert are authored
+  // accents that appear only in their stronger context instead of stealing
+  // every Space press from the basic Ollie / Shifty vocabulary.
+  const nollieCue = board && (phys.speed || 0) > 14 && lean < .18 && steering < .35 && brake < .3 && state.sequence % 3 === 0;
+  const revertCue = board && brake > .68 && steering > .82 && (phys.speed || 0) < 10 && lean < .42 && state.sequence % 3 === 0;
   const pressDirection = lowSpeedPress
     ? ((state.sequence + (stanceBefore < 0 ? 1 : 0)) % 2 ? -1 : 1)
     : nollieCue ? -1 : 1;
@@ -77,14 +80,14 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     ? 'revert'
     : brake > .48 && score > .18
     ? 'butter-pop'
-    : phys.boardType === 'snowboard' && steering > .88 && lean >= .16 && lean < .5 && (phys.speed || 0) > 8 && brake < .25
+    : phys.boardType === 'snowboard' && steering > .78 && lean < .55 && (phys.speed || 0) > 6 && brake < .25
     ? 'shifty'
     : phys.boardType === 'snowboard' && lean > .56 && steering < .75 && (phys.speed || 0) > 11 && brake < .3
     ? 'method'
+    : phys.boardType === 'snowboard' && steering > .9 && lean > .64 && (phys.speed || 0) > 10
+    ? 'spin-pop'
     : score > .59
     ? 'carve-pop'
-    : phys.boardType === 'snowboard' && steering > .88 && lean < .5 && (phys.speed || 0) > 8
-    ? 'spin-pop'
     : score > .22
     ? 'edge-pop'
     : 'ollie';
@@ -117,9 +120,9 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
   state.stanceChanged = trick === 'revert' && board;
   state.stance = board ? (phys.stanceTarget || stanceBefore) : 1;
   state.intensity = clamp(.54 + (phys.speed || 0) / Math.max(1, profile.maxSpeed) * .34 + score * .22, .48, 1);
-  state.spinKick = trick === 'spin-pop' ? state.side * 1.12
+  state.spinKick = trick === 'spin-pop' ? state.side * Math.PI
     : trick === 'shifty' ? state.side * .62
-    : trick === 'revert' ? state.side * .72
+    : trick === 'revert' ? state.side * Math.PI
     : trick === 'butter-pop' ? state.butterTurn
     : 0;
   state.spinRate = trick === 'butter-pop' ? state.butterTurn / .78 : 0;

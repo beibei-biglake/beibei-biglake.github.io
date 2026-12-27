@@ -90,19 +90,15 @@ export class SnowContact {
     const braking = grounded ? p.brakeAmount * pressure : 0;
     const yawTarget = -this.side * braking * (ski ? 0.29 : 0.94);
     this.skid += (yawTarget - this.skid) * filter(10);
-    // The simulation clears spin instantly on landing. Let the visible deck
-    // finish the remaining rotation over a short, damped recovery instead.
+    // The physical board keeps its landing direction. Do not replay the whole
+    // airborne spin after touchdown, because that reads as a forced 180 turn.
     if (fresh) this.spin = this.landingYaw = this.settleTime = 0;
     if (!grounded) {
       this.spin = p.airSpinAngle;
     } else {
-      if (!this.wasGrounded) {
-        this.landingYaw = Math.atan2(Math.sin(this.spin), Math.cos(this.spin));
-        this.settleTime = 0;
-      }
-      this.settleTime += dt;
-      const t = 19 * this.settleTime;
-      this.spin = this.landingYaw * (1 + t) * Math.exp(-t);
+      this.landingYaw = 0;
+      this.settleTime = 0;
+      this.spin = 0;
     }
     this.fall += ((p.crashTimer > 0 ? 1 : 0)-this.fall)*filter(p.crashTimer > 0 ? 17 : 8);
     this.slide+=((p.boxSlide||0)-this.slide)*filter(24);

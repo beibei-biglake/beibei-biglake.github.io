@@ -1559,7 +1559,7 @@ async function init() {
     $('chal-points').textContent=opponent.trickScore??'';
     const touch=touchMode==='on'||(touchMode==='auto'&&isTouchDevice);
     ui.chalDesc.textContent=park
-      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花，空中左右滑屏微调落点，落地会自动识别正反脚。':'按 W 压低加速，Space 会按当前姿态自动做平花，空中 A / D 微调方向，落地会按板面朝向自动识别。')
+      ?'金色身影是对手。'+(touch?'按住加速，Space 会按当前姿态自动做平花，左右滑屏微调落点，落地自动识别正反脚。':'按 W 压低加速，Space 会按当前姿态自动做平花，A / D 微调方向，落地按板面朝向自动识别。')
       :'跟住金色身影，抢先冲线。'+(touch?'按住加速，轻点左右转弯。':'按 W 加速，A / D 转弯。');
     ui.chalOverlay.hidden=false;
     ui.btnChalAccept.focus({preventScroll:true});
