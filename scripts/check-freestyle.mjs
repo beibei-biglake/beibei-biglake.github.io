@@ -162,6 +162,8 @@ const shiftyLabel = authoredAction({speed: 12, leanAngle: .2, steer: 1});
 assert.match(shiftyLabel.trickLabel, /Shifty/, 'Shifty variation label missing');
 const spinLabel = authoredAction({speed: 14, leanAngle: .7, steer: 1});
 assert.match(spinLabel.trickLabel, /180/, 'Frontside or backside 180 label missing');
+const ordinaryTurn = authoredAction({speed: 14, leanAngle: .42, steer: 1});
+assert.notEqual(ordinaryTurn.style, 'spin-pop', 'A normal turn should not force a 180 cue');
 const pressLabel = authoredAction({speed: 3, leanAngle: 0, brake: .9});
 assert.match(pressLabel.trickLabel, /Press/, 'Press variation label missing');
 const revertLabel = authoredAction({speed: 8, leanAngle: .1, steer: 1, brake: .8, sequence: 2});

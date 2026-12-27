@@ -331,6 +331,10 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments,rout
     return entries;
   });
   const near=makeLevel(true),mid=makeLevel(false);
+  // Mid-distance crowns provide depth and snow colour. Their real-time
+  // shadow contribution is negligible at this range, so keep them in the
+  // beauty pass while removing their extra shadow-map pass.
+  for(const b of mid.flat())b.inst.castShadow=false;
   const batches=[...near.flat(),...mid.flat()];
   const backdrop=crowns ? distantForest(world,trees,crowns,light,ranges):null;
   if(backdrop)group.add(backdrop);
