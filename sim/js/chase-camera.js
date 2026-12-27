@@ -55,9 +55,10 @@ function clearTrees(world,eye,p,radius,seen=new Set()){
   seen.clear();
   const process=(trees)=>{
     for(const tree of trees){
-      const key=`${tree.x},${tree.z}`;
-      if(seen.has(key))continue;
-      seen.add(key);
+      // queryNearbyTrees returns pooled hit objects. Use object identity for
+      // the second sightline sample so no coordinate key strings are built.
+      if(seen.has(tree))continue;
+      seen.add(tree);
       const scale=tree.scale||1;
       const threshold=1.02+scale*.22;
       const distance=closestLine(tree.x,tree.z,eye.x,eye.z,p.x,p.z);
