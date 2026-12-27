@@ -266,7 +266,10 @@ export class RiderVisuals {
       const ringActive=this.currentBoard==='snowboard' && this.landingPulse>.015;
       this.actionRing.visible=ringActive;
       if (ringActive) {
-        const grow=1+(.62-this.landingPulse)*3.2;
+        // Expand from the touchdown point instead of allowing a strong
+        // impact to produce a negative scale and an inverted ring.
+        const impact=THREE.MathUtils.clamp(this.landingPulse,0,1);
+        const grow=1+(1-impact)*2.4;
         this.actionRing.scale.setScalar(grow);
         this.actionRing.position.y=-c.lift+.006;
         const style = phys.action?.style;
@@ -276,13 +279,16 @@ export class RiderVisuals {
           : style === 'method' ? 0xffc56b
           : 0xffd39a;
         this.actionRingMat.color.setHex(ringColor);
-        this.actionRingMat.opacity=Math.min(.48,this.landingPulse*.54);
+        this.actionRingMat.opacity=Math.min(.62,impact*.62);
       } else this.actionRingMat.opacity=0;
     }
     if (this.actionStreaks) {
       const action = phys.action || {};
       const flight = this.currentBoard === 'snowboard'
-        ? THREE.MathUtils.clamp((action.flight || 0) * .92 + (action.pop || 0) * .12, 0, 1)
+        ? THREE.MathUtils.clamp(
+          (action.flight || 0) * .92 + (action.landingReach || 0) * .24 + (action.pop || 0) * .12,
+          0, 1
+        )
         : 0;
       const streakPower = flight * THREE.MathUtils.clamp(Math.abs(phys.speed || 0) / 12, .25, 1);
       const active = streakPower > .04;

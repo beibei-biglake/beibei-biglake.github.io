@@ -717,7 +717,13 @@ export class RiderRigController {
     if (this.applyFootLock) {
       this.applyFootLock();
     }
-    this.lockHeadForward(phys, contact, safeDt);
+    // Player and replay actions carry the freestyle contract. NPC actions
+    // retain their small glance response so crowd riders do not all stare at
+    // one heading.
+    if (phys.action && Object.prototype.hasOwnProperty.call(phys.action, 'freestyle') &&
+        Object.prototype.hasOwnProperty.call(phys.action, 'trick')) {
+      this.lockHeadForward(phys, contact, safeDt);
+    }
   }
 
   lockHeadForward(phys, contact, dt) {
