@@ -84,9 +84,9 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
     ? 'shifty'
     : phys.boardType === 'snowboard' && lean > .56 && steering < .75 && (phys.speed || 0) > 11 && brake < .3
     ? 'method'
-    // Reserve the full 180 cue for a genuinely deep carve. A regular fast
-    // turn should stay in the readable edge-pop / grab vocabulary instead of
-    // forcing a rotation the player did not ask for.
+    // A genuinely deep carve gets a small twist accent. A regular fast turn
+    // stays in the readable edge-pop / grab vocabulary instead of forcing a
+    // rotation the player did not ask for.
     : phys.boardType === 'snowboard' && steering > .93 && lean > .82 && (phys.speed || 0) > 10
     ? 'spin-pop'
     : score > .59
