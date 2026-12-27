@@ -167,6 +167,7 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
   const view = new DataView(treeBuf);
   const trees = new Float32Array(treeCount * 5);
   const CELL = 16;
+  const treeCellKey = (i,j) => i * 65536 + j;
   const treeGrid = new Map();
   const treeHitCache=[];
   const treeHitPool=[];
@@ -182,7 +183,7 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     const ti = i * 5;
     trees[ti] = tx; trees[ti + 1] = ty; trees[ti + 2] = tz; trees[ti + 3] = sc; trees[ti + 4] = rot;
 
-    const key = `${Math.floor(tx / CELL)},${Math.floor(tz / CELL)}`;
+    const key = treeCellKey(Math.floor(tx / CELL),Math.floor(tz / CELL));
     let bucket = treeGrid.get(key);
     if (!bucket) { bucket = []; treeGrid.set(key, bucket); }
     bucket.push(i);
@@ -197,7 +198,7 @@ export function assembleWorld({manifest,trailsData,liftsData,treeBuf,hmPixels,no
     let hitCount = 0;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const bucket = treeGrid.get(`${cx + dx},${cz + dz}`);
+        const bucket = treeGrid.get(treeCellKey(cx + dx,cz + dz));
         if (!bucket) continue;
         for (const idx of bucket) {
           const ti = idx * 5;
