@@ -740,7 +740,10 @@ export class RiderRigController {
     const travelSq = vx * vx + vz * vz;
     if (travelSq > 2.25) {
       const inv = 1 / Math.sqrt(travelSq);
-      const travelWeight = phys.grounded ? .72 : .88;
+      // The gaze follows actual travel more strongly than the deck heading.
+      // A board can be briefly counter-rotated during a shifty or a landing,
+      // while the face should continue looking down the run.
+      const travelWeight = phys.grounded ? .92 : .98;
       _vHeadForward.multiplyScalar(1 - travelWeight)
         .addScaledVector(_vTmp.set(vx * inv, 0, vz * inv), travelWeight);
     }

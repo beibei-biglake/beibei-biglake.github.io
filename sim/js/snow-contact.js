@@ -100,7 +100,12 @@ export class SnowContact {
       this.settleTime = 0;
     } else {
       if (!this.wasGrounded) {
-        const wrapped = Math.atan2(Math.sin(p.airSpinAngle || 0), Math.cos(p.airSpinAngle || 0));
+        // Physics clears airSpinAngle in the same fixed step that marks the
+        // landing. Keep the last airborne contact spin as a fallback so a
+        // small twist can settle naturally instead of disappearing in one
+        // frame. Large rotations are still discarded below.
+        const landingAngle = Math.abs(p.airSpinAngle || 0) > .001 ? p.airSpinAngle : this.spin;
+        const wrapped = Math.atan2(Math.sin(landingAngle || 0), Math.cos(landingAngle || 0));
         this.landingYaw = Math.abs(wrapped) < .88 ? wrapped : 0;
         this.settleTime = 0;
       }

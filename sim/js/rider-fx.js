@@ -95,6 +95,11 @@ export class RiderVisuals {
     helmetStripe.position.set(0, 0.94, 0.06);
     const goggles = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.12, 0.14), goggleMat);
     goggles.position.set(0, 0.82, 0.24);
+    // The fallback snowboard body is intentionally rotated into a side-on
+    // stance. Keep the helmet and goggles in their own forward-facing
+    // channel so a missing GLB never makes the rider look across the slope.
+    this.fallbackHead = head;
+    this.fallbackGoggles = goggles;
 
     // 动态平衡双臂（大弯时向外伸展平衡）
     const armGeo = new THREE.CapsuleGeometry(0.08, 0.48, 4, 8);
@@ -256,6 +261,14 @@ export class RiderVisuals {
           + pre * .12 - flight * .08;
         this.armL.rotation.z = phys.leanAngle * 0.75 + side * pop * .18;
         this.armR.rotation.z = phys.leanAngle * 0.75 - side * pop * .18;
+        if (this.currentBoard === 'snowboard' && this.fallbackHead && this.fallbackGoggles) {
+          // bodyGroup carries the snowboarder's side-on stance. Cancel that
+          // local yaw on the head, including the automatic switch blend.
+          const stanceYaw = Math.PI * THREE.MathUtils.clamp(phys.stanceBlend || 0, 0, 1);
+          const forwardYaw = .78 - stanceYaw;
+          this.fallbackHead.rotation.y = forwardYaw;
+          this.fallbackGoggles.rotation.y = forwardYaw;
+        }
       }
       this.leanGroup.rotation.z = THREE.MathUtils.lerp(this.leanGroup.rotation.z,1.15,c.fall);
     }

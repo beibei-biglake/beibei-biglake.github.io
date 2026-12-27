@@ -70,14 +70,23 @@ console.log('OK  snow height, impact, trail breaks and wraparound');
 // A landing after a partial spin must recover without an instantaneous
 // heading reset, and old rotations must not leak into the next run.
 const landing = new SnowContact();
-const turning = {...state(), grounded:false, airSpinAngle:4.5};
+const turning = {...state(), grounded:false, airSpinAngle:.62};
 landing.update(turning,world,dt);
 turning.grounded = true;
 turning.airSpinAngle = 0;
 landing.update(turning,world,dt);
-assert.ok(Math.cos(landing.spin-4.5)>.99);
+assert.ok(landing.spin>.4);
 for (let i=0; i<50; i++) landing.update(turning,world,dt);
 close(landing.spin,0);
+// A full or near-full rotation is intentionally absorbed on touchdown. It
+// must not turn a harmless landing into a forced 180-degree heading snap.
+const largeLanding = new SnowContact();
+const largeTurning = {...state(), grounded:false, airSpinAngle:4.5};
+largeLanding.update(largeTurning,world,dt);
+largeTurning.grounded = true;
+largeTurning.airSpinAngle = 0;
+largeLanding.update(largeTurning,world,dt);
+close(largeLanding.spin,0);
 landing.reset();
 turning.brakeAmount = 1;
 landing.update(turning,world,dt);
