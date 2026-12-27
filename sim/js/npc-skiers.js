@@ -270,6 +270,8 @@ export class NpcSkiersSystem {
         const posed=makeNpcPoses(parts,isSki,modelSlots);
         if(level===2&&!posed)return;
         const meshes=[],dress=[];
+        const colorState={dirty:false,last:new Int32Array(list.length)};
+        colorState.last.fill(-1);
         for(const part of posed||parts){
           const mat=part.material?part.material.clone():new THREE.MeshStandardMaterial({roughness:.68});
           if(part.geometry.attributes.color){
@@ -289,15 +291,18 @@ export class NpcSkiersSystem {
           }else if(mat.name==='NPC_Jacket'){
             const tint=new THREE.Color();
             dress.push((i,look)=>{
-              inst.setColorAt(i,tint.setHex(look.palette[0]));
-              inst.instanceColor.needsUpdate=true;
+              const hex=look.palette[0]>>>0;
+              if(colorState.last[i]===hex)return;
+              colorState.last[i]=hex;
+              inst.setColorAt(i,tint.setHex(hex));
+              colorState.dirty=true;
             });
           }else dress.push(null);
           inst.visible=false;
           this.group.add(inst);
           meshes.push(inst);
         }
-        this.instancedBatches.push({list,meshes,dress,level,isSki,animated:!!posed});
+        this.instancedBatches.push({list,meshes,dress,level,isSki,animated:!!posed,colorState});
       };
       buildBatch(false,modelSlots.npcSnowboardParts,1);
       buildBatch(true,modelSlots.npcSkiParts,1);

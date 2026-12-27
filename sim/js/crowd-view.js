@@ -101,5 +101,12 @@ export class CrowdView {
         if(animated)mesh.morphTexture.needsUpdate=true;
       }
     }
+    // Low-detail fallback jackets use InstancedMesh colors. The color array
+    // is stable between assignments, so upload it once only when a visible
+    // slot actually changes rider palette.
+    if(batch.colorState?.dirty){
+      for(const mesh of meshes)if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+      batch.colorState.dirty=false;
+    }
   }
 }
