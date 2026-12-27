@@ -89,6 +89,7 @@ export class DualCameraRig{
     this.padView=v();
     this.time=this.shakeTimer=this.shakeIntensity=0;
     this.shakeDuration=.18;
+    this.treeClearTimer=0;
   }
   triggerShake(intensity=.7,duration=.18){
     this.shakeIntensity=Math.max(this.shakeIntensity,intensity);
@@ -124,6 +125,7 @@ export class DualCameraRig{
     this.initialized=false;
     this.time=this.curRoll=this.landing=this.shakeTimer=this.shakeIntensity=0;
     this.lastVy=0;
+    this.treeClearTimer=0;
     this.onSnow=p.grounded;
     this.lastRider.copy(p.pos);
     this.update(0,p,world);
@@ -191,7 +193,13 @@ export class DualCameraRig{
     // to be readable.
     if(lens!==overhead&&range<12){
       clearFence(world,eye,pos,range);
-      clearTrees(world,eye,pos,range);
+      // The tree grid returns small objects for each hit. Sample it at a
+      // steady 12 Hz so the visual fix does not become a new frame-time cost.
+      this.treeClearTimer-=dt;
+      if(this.treeClearTimer<=0){
+        clearTrees(world,eye,pos,range);
+        this.treeClearTimer=.083;
+      }
     }
     const floor=sample?sample(eye.x,eye.z):ground;
     const height=lens.height+lens.rise*velocity+actionAir*.14;

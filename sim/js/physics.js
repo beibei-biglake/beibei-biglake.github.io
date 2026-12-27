@@ -255,7 +255,9 @@ export class SkiPhysics {
     if (this.stanceAutoTimer > 0) this.stanceAutoTimer = Math.max(0, this.stanceAutoTimer - dt);
     this.action.stanceAuto = this.stanceAutoTimer > 0 ? 1 : 0;
     const stanceBlendTarget = this.boardType === 'snowboard' && this.stanceTarget < 0 ? 1 : 0;
-    this.stanceBlend += (stanceBlendTarget - this.stanceBlend) * (1 - Math.exp(-7.5 * dt));
+    // A switch landing is a weight transfer, not a snap-turn. Give the hips
+    // and boots roughly half a second to settle onto the new leading foot.
+    this.stanceBlend += (stanceBlendTarget - this.stanceBlend) * (1 - Math.exp(-4.8 * dt));
     this.action.stance = this.stanceTarget || 1;
     this.action.stanceBlend = this.stanceBlend;
     this.action.switch = this.stanceTarget < 0 ? 1 : 0;
