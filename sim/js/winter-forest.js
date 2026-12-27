@@ -331,10 +331,12 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments,rout
     return entries;
   });
   const near=makeLevel(true),mid=makeLevel(false);
-  // Mid-distance crowns provide depth and snow colour. Their real-time
-  // shadow contribution is negligible at this range, so keep them in the
-  // beauty pass while removing their extra shadow-map pass.
-  for(const b of mid.flat())b.inst.castShadow=false;
+  const midBatches=mid.flat();
+  // Mid-distance crowns provide depth and snow colour. Keep their shadow
+  // pass on the extreme quality tier, and drop it at lower tiers where the
+  // extra map draw costs more than it contributes visually.
+  for(const b of midBatches)b.inst.castShadow=false;
+  let midShadowState=false;
   const batches=[...near.flat(),...mid.flat()];
   const backdrop=crowns ? distantForest(world,trees,crowns,light,ranges):null;
   if(backdrop)group.add(backdrop);
@@ -348,6 +350,11 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments,rout
   const stats={near:0,mid:0,remote:tiles?.stats.total||0,shown:0};
   function select(camera,shadows){
     const segs=getSegments();
+    const allowMidShadows=Boolean(shadows&&segs>=128);
+    if(allowMidShadows!==midShadowState){
+      for(const b of midBatches)b.inst.castShadow=allowMidShadows;
+      midShadowState=allowMidShadows;
+    }
     eye.setFromMatrixPosition(camera.matrixWorld);
     const moved=hasSelection?eye.distanceTo(lastSelectEye):Infinity;
     const turned=hasSelection?2*Math.acos(Math.min(1,Math.abs(camera.quaternion.dot(lastSelectQuat)))):Infinity;
