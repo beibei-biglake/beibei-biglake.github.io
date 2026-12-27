@@ -321,6 +321,11 @@ async function init() {
     const cap=pacing.step===1?64:pacing.step===2?48:32;
     return Math.min(base,cap);
   }
+  function effectiveParticleScale(){
+    const base=QUALITY_TIERS[qualityIdx].particleScale;
+    if(!adaptive||pacing.step===0)return base;
+    return base*[1,.86,.70,.54][pacing.step];
+  }
   let measuredTime=0,measuredFrames=0;
   function trackFrame(delta){
     const step=pacing.step;
@@ -2266,7 +2271,7 @@ async function init() {
       floodlights.updateNearestLights(phys.pos.x, phys.pos.z);
       imprints.advance(rawDt,atmosphere.precipitation);
       ribbon.update(phys);
-      spray.update(rawDt, phys, QUALITY_TIERS[qualityIdx].particleScale);
+      spray.update(rawDt, phys, effectiveParticleScale());
       if(!phys.practiceGate)ghost.update(rawDt, phys, phys.runDistanceM);
       npcSkiers.update(rawDt, phys);
       if(!phys.practiceGate)passport.update(rawDt,phys,atmosphere.getCurrent().id);
@@ -2293,14 +2298,14 @@ async function init() {
     if(riding)ride.step(rawDt);
     let timedRun=state==='playing'||state==='inspect'?phys:null;
     if(state==='finished'){
-      timedRun=resultScreen.frame(rawDt,QUALITY_TIERS[qualityIdx].particleScale)||phys;
+      timedRun=resultScreen.frame(rawDt,effectiveParticleScale())||phys;
       const focus=timedRun.pos;
       updateSunFollow(focus.x,focus.y,focus.z);
       floodlights.updateNearestLights(focus.x,focus.z);
     }
     const touring=state==='tour';
     if(touring&&tour.paused&&atmosphere.transition)atmosphere.setWeather(atmosphere.weather.id,true);
-    const environmentDt=touring?tourUI.step(rawDt,QUALITY_TIERS[qualityIdx].particleScale)
+    const environmentDt=touring?tourUI.step(rawDt,effectiveParticleScale())
       :timedRun?.replay?timedRun.deltaTime
       :state==='passport'?0:rawDt;
     elapsedAnim+=environmentDt;
