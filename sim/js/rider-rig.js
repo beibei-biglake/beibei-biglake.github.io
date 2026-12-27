@@ -730,7 +730,20 @@ export class RiderRigController {
     const head = this.bones.head;
     if (!head?.parent || !phys) return;
     _vHeadUp.copy(contact?.normal || _vWorldUp).normalize();
+    // During an air spin the board can rotate ahead of the actual travel
+    // vector. Let the gaze follow movement first, with the board heading as
+    // a stabilizing reference on snow, so the head never briefly looks back
+    // while the body is still moving downhill.
     _vHeadForward.set(Math.sin(phys.heading || 0), 0, Math.cos(phys.heading || 0));
+    const vx = phys.vel?.x || 0;
+    const vz = phys.vel?.z || 0;
+    const travelSq = vx * vx + vz * vz;
+    if (travelSq > 2.25) {
+      const inv = 1 / Math.sqrt(travelSq);
+      const travelWeight = phys.grounded ? .72 : .88;
+      _vHeadForward.multiplyScalar(1 - travelWeight)
+        .addScaledVector(_vTmp.set(vx * inv, 0, vz * inv), travelWeight);
+    }
     _vHeadForward.addScaledVector(_vHeadUp, -_vHeadForward.dot(_vHeadUp));
     if (_vHeadForward.lengthSq() < 1e-6) return;
     _vHeadForward.normalize();
@@ -742,7 +755,7 @@ export class RiderRigController {
     _qHeadLocal.copy(_qHeadParent).invert().multiply(_qHeadWorld).normalize();
     // The head is a deliberate priority channel. It follows a sharp board
     // correction faster than the torso while retaining a single-frame blend.
-    head.quaternion.slerp(_qHeadLocal, 1 - Math.exp(-64 * dt));
+    head.quaternion.slerp(_qHeadLocal, 1 - Math.exp(-180 * dt));
     head.updateMatrixWorld(true);
   }
 }

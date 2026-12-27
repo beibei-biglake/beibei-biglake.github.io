@@ -183,7 +183,7 @@ const headBone = headRider.snowboardRig.bones.head;
 const headForward = new THREE.Vector3(0, 0, 1)
   .applyQuaternion(headBone.getWorldQuaternion(new THREE.Quaternion()))
   .normalize();
-const headTarget = new THREE.Vector3(Math.sin(headPhys.heading), 0, Math.cos(headPhys.heading));
+const headTarget = new THREE.Vector3(headPhys.vel.x, 0, headPhys.vel.z).normalize();
 headTarget.addScaledVector(headPhys.normal, -headTarget.dot(headPhys.normal)).normalize();
 assert.ok(headForward.dot(headTarget) > .96, `Head drifted from travel heading: ${headForward.dot(headTarget)}`);
 
