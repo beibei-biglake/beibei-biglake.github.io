@@ -312,6 +312,15 @@ async function init() {
     renderer.domElement.style.width=w+'px';
     renderer.domElement.style.height=h+'px';
   }
+  function effectiveRenderSegments(){
+    const base=QUALITY_TIERS[qualityIdx].terrainSegs;
+    if(!adaptive||pacing.step===0)return base;
+    // The governor already lowers physical pixels. Trim secondary LODs at
+    // the same time so snow, rider shadows and crowd detail do not keep the
+    // GPU busy after the canvas has been downscaled.
+    const cap=pacing.step===1?64:pacing.step===2?48:32;
+    return Math.min(base,cap);
+  }
   let measuredTime=0,measuredFrames=0;
   function trackFrame(delta){
     const step=pacing.step;
@@ -424,13 +433,14 @@ async function init() {
   function renderScene(dt=0){
     if(state!=='playing'&&state!=='inspect'&&guides.group.visible)guides.hide(false);
     const snow=atmosphere.updateWeather(dt,camera);
-    snowfall.update(dt,camera,QUALITY_TIERS[qualityIdx].terrainSegs,snow,!!ride.car&&ride.mode===1);
+    const renderSegments=effectiveRenderSegments();
+    snowfall.update(dt,camera,renderSegments,snow,!!ride.car&&ride.mode===1);
     sceneAnim.snow.pools.follow(camera.position);
     sceneAnim.snow.setRider(riderVis.contact,riderVis.currentBoard,riderVis.root.visible);
     const snowFocus=state==='tour'||state==='photo' ? tour.guest?.skier.contact.center??riderVis.contact.center : phys.pos;
     imprints.draw(renderer,snowFocus);
-    npcSkiers.proximity?.sync(camera,QUALITY_TIERS[qualityIdx].terrainSegs);
-    riderShadow.draw(renderer,camera,QUALITY_TIERS[qualityIdx].terrainSegs);
+    npcSkiers.proximity?.sync(camera,renderSegments);
+    riderShadow.draw(renderer,camera,renderSegments);
     renderer.render(scene,camera);
     if(!ui.loading.hidden){
       setProgress(100,'准备就绪');
