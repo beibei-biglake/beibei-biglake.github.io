@@ -707,7 +707,7 @@ export class RiderRigController {
     // 全部 37 骨融合完毕后执行脚部防漂移锁定，确保过渡全周期雪鞋与雪板严丝合缝零穿地
     // A guest can anticipate its upcoming turn before the arm / leg
     // constraints. The player and replay keep their own authored poses.
-    this.guestBalance?.(phys,smUnweight);
+    this.guestBalance?.(phys,smUnweight,safeDt);
     if (boardRoot && !this.isSki && phys.action?.freestyle) {
       // A short nose-up tail press on takeoff and the opposite rebound on
       // touchdown give the board a readable pop without detaching boots.

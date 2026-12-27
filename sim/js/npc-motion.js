@@ -142,7 +142,7 @@ export function fitSkierBalance(rig){
   const arms=ski?null:[boardArm(b,true),boardArm(b,false)];
   const desired=new THREE.Quaternion(),parent=new THREE.Quaternion();
   const roll=new THREE.Quaternion(),rotation=new THREE.Euler();
-  rig.guestBalance=(phys,unweight)=>{
+  rig.guestBalance=(phys,unweight,dt=1/60)=>{
     const v=phys.action;
     if(!v)return;
     const air=rig.smAir,ground=1-air;
@@ -160,6 +160,10 @@ export function fitSkierBalance(rig){
     const flatRotation=v.flatRotation||0;
     const rebound=clamp(v.rebound||0,0,1);
     const trickSide=v.side||1;
+    // Keep the balance overlay frame-rate independent. These rates are fast
+    // enough to hold the boots to the deck while easing a new trick pose over
+    // several render frames instead of applying a fixed per-frame snap.
+    const easeGround=1-Math.exp(-20*Math.max(.001,Math.min(.05,dt)));
     const low=.031*v.expert+.012*v.park;
     const flex=weight*(.032+.021*v.expert)+.083*v.preload;
     const angle=ski?0:v.bank;
@@ -176,10 +180,10 @@ export function fitSkierBalance(rig){
       const z=.027+.026*toe+.019*heel+.015*v.aim+.021*fill
         +(.032*press*pressDirection-.022*rebound)*freestyle
         -.022*pop*freestyle*air;
-      hips.x=lerp(hips.x,x,ground*.94);
-      hips.y=lerp(hips.y,y,ground*.89);
+      hips.x=lerp(hips.x,x,ground*easeGround);
+      hips.y=lerp(hips.y,y,ground*easeGround*.94);
       hips.y+=.053*v.landingReach-.173*v.impact;
-      hips.z=lerp(hips.z,z,ground*.78)+.038*v.impact;
+      hips.z=lerp(hips.z,z,ground*easeGround*.82)+.038*v.impact;
     }else{
       placeSkis(v,turn,fold,ground);
       hips.x-=turn*(.018+.066*v.expert)*ground;
@@ -210,7 +214,7 @@ export function fitSkierBalance(rig){
     const look=-.36*v.aim-.089*v.anticipation+.47*v.glance+.64*v.wind;
     rotation.set(.061+.057*v.slip+.035*fold+.13*air,look,turn*.076+.023*v.wave,'YXZ');
     desired.setFromEuler(rotation).premultiply(roll).premultiply(parent.invert());
-    b.head.quaternion.slerp(desired,.935-.24*air);
+    b.head.quaternion.slerp(desired,1-Math.exp(-(air?150:118)*Math.max(.001,Math.min(.05,dt))));
     if(arms)for(const solve of arms)solve(v,rig,turn,angle,energy,fold);
   };
 }
