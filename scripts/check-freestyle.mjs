@@ -74,7 +74,7 @@ assert.equal(ski.phys.action.grab, 0, 'Ski jump should keep the pole-balanced po
 
 const spinProbe = authoredAction({speed: 14, leanAngle: .68, steer: 1});
 assert.equal(spinProbe.style, 'spin-pop');
-assert.ok(Math.abs(spinProbe.spin) > 2.5, 'Spin cue did not seed the air rotation');
+assert.ok(Math.abs(spinProbe.spin) > .6 && Math.abs(spinProbe.spin) < 1.0, 'Carve twist should stay below a forced half-turn');
 
 const airSteerProbe = new SkiPhysics(world);
 airSteerProbe.vel.z = 12;
@@ -191,7 +191,7 @@ assert.ok(softLandingContact.spin > .1 && softLandingContact.spin < .42, 'Small 
 const shiftyLabel = authoredAction({speed: 12, leanAngle: .2, steer: 1});
 assert.match(shiftyLabel.trickLabel, /Shifty/, 'Shifty variation label missing');
 const spinLabel = authoredAction({speed: 14, leanAngle: .7, steer: 1});
-assert.match(spinLabel.trickLabel, /180/, 'Frontside or backside 180 label missing');
+assert.match(spinLabel.trickLabel, /Carve Twist/, 'Carve twist variation label missing');
 const ordinaryTurn = authoredAction({speed: 14, leanAngle: .42, steer: 1});
 assert.notEqual(ordinaryTurn.style, 'spin-pop', 'A normal turn should not force a 180 cue');
 const pressLabel = authoredAction({speed: 3, leanAngle: 0, brake: .9});

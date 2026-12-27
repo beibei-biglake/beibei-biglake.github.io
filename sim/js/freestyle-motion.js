@@ -123,7 +123,10 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
   state.stanceChanged = trick === 'revert' && board;
   state.stance = board ? (phys.stanceTarget || stanceBefore) : 1;
   state.intensity = clamp(.54 + (phys.speed || 0) / Math.max(1, profile.maxSpeed) * .34 + score * .22, .48, 1);
-  state.spinKick = trick === 'spin-pop' ? state.side * Math.PI
+  // A deep carve can add a stylish twist, but it must not commandeer the
+  // landing line with an automatic 180. Full turns remain available only to
+  // the explicitly authored revert cue at low speed.
+  state.spinKick = trick === 'spin-pop' ? state.side * .82
     : trick === 'shifty' ? state.side * .62
     : trick === 'revert' ? state.side * Math.PI
     : trick === 'butter-pop' ? state.butterTurn
@@ -135,7 +138,7 @@ export function beginFreestyle(phys, state, action, steer = 0, brakeOverride = n
   const variation = trick === 'shifty'
     ? (state.sequence % 2 ? 'Frontside Shifty' : 'Backside Shifty')
     : trick === 'spin-pop'
-    ? (state.side < 0 ? 'Backside 180' : 'Frontside 180')
+    ? (state.side < 0 ? 'Backside Carve Twist' : 'Frontside Carve Twist')
     : trick === 'method'
     ? (state.sequence % 2 ? 'Method' : 'Melon Grab')
     : board && ['edge-pop','carve-pop','spin-pop'].includes(trick) && state.intensity > .66
