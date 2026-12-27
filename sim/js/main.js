@@ -2104,7 +2104,7 @@ async function init() {
         : action.phase==='air' ? Math.max(.34,Math.min(1,.55+(action.flight||0)*.45))
         : action.phase==='land' ? Math.max(.12,Math.min(1,action.impact||0)) : .12;
       ui.hudActionName.textContent=action.trickLabel||'Ollie';
-      ui.hudActionStance.textContent=action.switch?'SWITCH':'REGULAR';
+      ui.hudActionStance.textContent=action.switch?'换脚':'正脚';
       ui.hudActionPhase.textContent=phaseLabels[action.phase]||'滑行 · 收势';
       ui.hudActionMeter.style.transform=`scaleX(${meter.toFixed(3)})`;
       ui.hudActionReadout.dataset.phase=action.phase||'ride';
