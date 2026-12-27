@@ -122,6 +122,7 @@ const ui = {
   hudHeroMeta: $('hud-hero-meta'),
   minimapCanvas: $('minimap-canvas'),
   cinematicGrade: $('cinematic-grade'),
+  cinematicSun: $('cinematic-sun'),
 
   hudTrailDot: $('hud-trail-dot'),
   hudTrailName: $('hud-trail-name'),
@@ -2079,11 +2080,27 @@ async function init() {
       const live = (state === 'playing' || state === 'inspect') && !ui.hud.hidden;
       const speedGrade = THREE.MathUtils.clamp((phys.speed - 8) / 18, 0, 1);
       const impactGrade = THREE.MathUtils.clamp(phys.action?.impact || 0, 0, 1);
+      const atmosphereId = atmosphere.getCurrent().id;
       ui.cinematicGrade.classList.toggle('is-live', live);
-      ui.cinematicGrade.dataset.atmo = atmosphere.getCurrent().id;
+      ui.cinematicGrade.dataset.atmo = atmosphereId;
       ui.cinematicGrade.style.setProperty('--grade-speed', speedGrade.toFixed(3));
       ui.cinematicGrade.style.setProperty('--grade-impact', impactGrade.toFixed(3));
       ui.cinematicGrade.style.setProperty('--grade-snow', THREE.MathUtils.clamp(atmosphere.precipitation || 0, 0, 1).toFixed(3));
+      if (ui.cinematicSun) {
+        // Keep the screen-space disc aligned with each authored sun direction
+        // while allowing snow and speed to soften it naturally.
+        const sun = atmosphere.getCurrent().sunDir;
+        const sunX = THREE.MathUtils.clamp(.5 + sun.x * .27, .18, .86);
+        const sunY = THREE.MathUtils.clamp(.34 - sun.y * .34, .08, .38);
+        const alpha = atmosphereId === 'night' ? .075 : atmosphereId === 'morning' ? .46 : .31;
+        const veil = THREE.MathUtils.clamp(1 - (atmosphere.precipitation || 0) * .72, .16, 1);
+        ui.cinematicSun.classList.toggle('is-live', live);
+        ui.cinematicSun.dataset.atmo = atmosphereId;
+        ui.cinematicSun.style.setProperty('--sun-x', `${(sunX * 100).toFixed(2)}%`);
+        ui.cinematicSun.style.setProperty('--sun-y', `${(sunY * 100).toFixed(2)}%`);
+        ui.cinematicSun.style.setProperty('--sun-alpha', (alpha * veil).toFixed(3));
+        ui.cinematicSun.style.setProperty('--sun-speed', speedGrade.toFixed(3));
+      }
     }
 
     const approach=updateBoarding();
