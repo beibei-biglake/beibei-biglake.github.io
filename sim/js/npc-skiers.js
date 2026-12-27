@@ -257,6 +257,7 @@ export class NpcSkiersSystem {
         contact: new SnowContact(),
         pitch: 0, hop: 0, tuck: 0, emit: 0, landing: 0,
         detail: false,
+        normalAcc: 0,
       });
     }
 
@@ -530,12 +531,21 @@ export class NpcSkiersSystem {
         rider.boardType=ag.isSki ? 'ski' : 'snowboard';
         rider.speed=ag.speed;
         c.update(rider,this.world,safeDt,this.useInstancedGlb);
+        ag.normalAcc=0;
         this.imprints?.skier(ag,fresh||!wasNear,px,pz);
         this.wake.follow(ag,safeDt,Math.hypot(wx-px,wz-pz),landed);
       } else {
         // Only one height sample for distant silhouettes.
         c.center.set(wx,height(wx,wz),wz);
-        this.world.getNormal(wx,wz,c.normal);
+        // Distant riders retain a smooth cached support normal. Updating it
+        // at 20Hz is enough for a silhouette while avoiding forty terrain
+        // normal probes on every render frame. Close riders use full contact
+        // precision above.
+        ag.normalAcc+=safeDt;
+        if (fresh || ag.normalAcc>=.05) {
+          this.world.getNormal(wx,wz,c.normal);
+          ag.normalAcc=0;
+        }
         const sin=Math.sin(ag.yaw), cos=Math.cos(ag.yaw);
         c.forward.set(sin,-(c.normal.x*sin+c.normal.z*cos)/c.normal.y,cos).normalize();
         c.left.crossVectors(c.normal,c.forward).normalize();
