@@ -233,7 +233,10 @@ const shine=porticoShader+`
   vec3 snowHalf=normalize(viewSnowDir+uSunVector);
   vec3 snowN=normalize((vec4(normal,0.)*viewMatrix).xyz);
   float sparkles=crystals*snowDetail*pow(clamp(dot(snowHalf,snowN)*.72+.28,0.,1.),12.);
-  outgoingLight+=vec3(1.,.982,.98)*sparkles*.52*(1.-uNight);
+  // A restrained grazing sheen sells compressed ice on low camera angles.
+  // It stays below the crystal glints so groomed ribs keep their shape.
+  float grazing=pow(1.-clamp(dot(viewSnowDir,snowN),0.,1.),3.)*snowDetail;
+  outgoingLight+=vec3(1.,.982,.98)*(sparkles*.52+grazing*.055)*(1.-uNight);
 `;
 
 export function createSnowSurface(turnMap) {
