@@ -91,6 +91,7 @@ const xBeforeAirSteer = airSteerProbe.vel.x;
 airSteerProbe.step(1 / 60, input({left: true}));
 assert.ok(airSteerProbe.heading > headingBeforeAirSteer, 'Air steering should nudge board heading');
 assert.ok(airSteerProbe.vel.x > xBeforeAirSteer, 'Air steering should bend the landing line');
+assert.ok(airSteerProbe.heading - headingBeforeAirSteer > .008, 'Air steering should remain readable on a short jump');
 
 const shiftyProbe = new SkiPhysics(world);
 shiftyProbe.vel.z = 12;
@@ -151,6 +152,17 @@ landingBody.grounded = true;
 landingBody.airSpinAngle = 0;
 landingContact.update(landingBody, flatWorld, 1 / 60);
 assert.equal(landingContact.spin, 0, 'Landing should not replay a forced 180 rotation');
+
+const softLandingContact = new SnowContact();
+const softLandingBody = {
+  pos: new THREE.Vector3(0, 0, 0), vel: new THREE.Vector3(0, 0, 8),
+  boardType: 'snowboard', grounded: false, speed: 8, leanAngle: 0,
+  brakeAmount: 0, airSpinAngle: .42, crashTimer: 0, boxSlide: 0,
+};
+softLandingContact.update(softLandingBody, flatWorld, 1 / 60);
+softLandingBody.grounded = true;
+softLandingContact.update(softLandingBody, flatWorld, 1 / 60);
+assert.ok(softLandingContact.spin > .1 && softLandingContact.spin < .42, 'Small landing twist should settle instead of snapping');
 
 const shiftyLabel = authoredAction({speed: 12, leanAngle: .2, steer: 1});
 assert.match(shiftyLabel.trickLabel, /Shifty/, 'Shifty variation label missing');

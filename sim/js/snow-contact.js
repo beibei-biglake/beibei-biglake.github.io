@@ -90,15 +90,23 @@ export class SnowContact {
     const braking = grounded ? p.brakeAmount * pressure : 0;
     const yawTarget = -this.side * braking * (ski ? 0.29 : 0.94);
     this.skid += (yawTarget - this.skid) * filter(10);
-    // The physical board keeps its landing direction. Do not replay the whole
-    // airborne spin after touchdown, because that reads as a forced 180 turn.
+    // The physical board keeps its landing direction. Small residual twists
+    // are absorbed over a short settling window, while a deliberate 180° or
+    // larger airborne rotation is discarded instead of being replayed on the
+    // snow as a forced turn.
     if (fresh) this.spin = this.landingYaw = this.settleTime = 0;
     if (!grounded) {
       this.spin = p.airSpinAngle;
-    } else {
-      this.landingYaw = 0;
       this.settleTime = 0;
-      this.spin = 0;
+    } else {
+      if (!this.wasGrounded) {
+        const wrapped = Math.atan2(Math.sin(p.airSpinAngle || 0), Math.cos(p.airSpinAngle || 0));
+        this.landingYaw = Math.abs(wrapped) < .88 ? wrapped : 0;
+        this.settleTime = 0;
+      }
+      this.settleTime += dt;
+      this.landingYaw *= Math.exp(-14 * dt);
+      this.spin = this.landingYaw;
     }
     this.fall += ((p.crashTimer > 0 ? 1 : 0)-this.fall)*filter(p.crashTimer > 0 ? 17 : 8);
     this.slide+=((p.boxSlide||0)-this.slide)*filter(24);

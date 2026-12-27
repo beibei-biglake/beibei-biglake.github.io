@@ -444,13 +444,16 @@ export class SkiPhysics {
       // Air steering is deliberately lighter than snow steering. The rider can
       // nudge the landing line with A/D without turning every jump into a spin.
       if (input.airSteer !== false) {
-        const airTurn = this.boardType === 'snowboard' ? .16 : .12;
+        // Give a snowboard roughly two fifths of a turn per second at full
+        // input. The old value was too timid to correct a landing line on a
+        // short jump, while this remains far below the grounded turn rate.
+        const airTurn = this.boardType === 'snowboard' ? .30 : .20;
         this.heading += steer * p.turnRate * airTurn * dt;
         const airSpeed = Math.hypot(this.vel.x, this.vel.z);
         if (airSpeed > .15 && Math.abs(steer) > .01) {
           const airFwdX = Math.sin(this.heading);
           const airFwdZ = Math.cos(this.heading);
-          const blend = Math.min(1, dt * (this.boardType === 'snowboard' ? 1.6 : 1.3));
+          const blend = Math.min(1, dt * (this.boardType === 'snowboard' ? 2.25 : 1.7));
           this.vel.x += (airFwdX * airSpeed - this.vel.x) * blend;
           this.vel.z += (airFwdZ * airSpeed - this.vel.z) * blend;
         }

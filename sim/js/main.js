@@ -2079,7 +2079,12 @@ async function init() {
     const actionLive=phys.boardType==='snowboard' && (action.freestyle>.08 || action.impact>.08 || action.preload>.08);
     ui.hudActionReadout.hidden=!actionLive;
     if(actionLive){
-      const phaseLabels={preload:'压板 · 准备',air:'空中 · 动作展开',land:'落地 · 吸震',ride:'滑行 · 收势'};
+      const phaseLabels={
+        preload:'压板 · 准备',
+        air:(touchMode==='on'||(touchMode==='auto'&&isTouchDevice))?'空中 · 左右微调':'空中 · A / D 微调',
+        land:'落地 · 吸震',
+        ride:'滑行 · 收势',
+      };
       const meter=action.phase==='preload' ? Math.max(.18,Math.min(1,action.preload||0))
         : action.phase==='air' ? Math.max(.34,Math.min(1,.55+(action.flight||0)*.45))
         : action.phase==='land' ? Math.max(.12,Math.min(1,action.impact||0)) : .12;

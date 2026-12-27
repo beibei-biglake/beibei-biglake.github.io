@@ -289,8 +289,25 @@ export class DualCameraRig{
     const xBias=behind?-this.side*(low?.223:.241)*(1-.89*tall)*(1-.53*fly):0;
     const lateral=Math.atan(xBias*Math.min(camera.aspect,1.8)*tan*Math.cos(pitch));
     const aimYaw=Math.atan2(dx,dz)+lateral;
-    aim.set(camera.position.x+Math.sin(aimYaw)*horizontal,
-      camera.position.y+Math.tan(pitch)*horizontal,camera.position.z+Math.cos(aimYaw)*horizontal);
+    // A small look-ahead opens the line of travel without changing the
+    // camera distance. It is strongest on standard/wide lenses and fades in
+    // during acceleration, so a slow carve still keeps the rider as the
+    // visual anchor.
+    const speedLead = clamp(p.speed / 24, 0, 1);
+    const leadMax = lens.id === 'wide' ? 1.65 : lens.id === 'standard' ? 1.15 : lens.id === 'close' ? .35 : .52;
+    const lead = leadMax * speedLead * (1 - .42 * fly);
+    let leadX = Math.sin(this.yaw), leadZ = Math.cos(this.yaw);
+    const horizontalSpeed = Math.hypot(vel.x, vel.z);
+    if (horizontalSpeed > 1.5) {
+      const velocityWeight = .62;
+      leadX = lerp(leadX, vel.x / horizontalSpeed, velocityWeight);
+      leadZ = lerp(leadZ, vel.z / horizontalSpeed, velocityWeight);
+      const leadLength = Math.hypot(leadX, leadZ) || 1;
+      leadX /= leadLength; leadZ /= leadLength;
+    }
+    aim.set(camera.position.x+Math.sin(aimYaw)*horizontal+leadX*lead,
+      camera.position.y+Math.tan(pitch)*horizontal+air*lead*.08,
+      camera.position.z+Math.cos(aimYaw)*horizontal+leadZ*lead);
     camera.lookAt(aim);
     this.curRoll=follow(this.curRoll,lens===overhead?0:-lean*(low?.119:.095),6.5);
     if(Math.abs(this.curRoll)>.0005)camera.rotateZ(this.curRoll);
