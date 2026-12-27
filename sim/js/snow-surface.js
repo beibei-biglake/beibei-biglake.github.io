@@ -236,7 +236,10 @@ const shine=porticoShader+`
   // A restrained grazing sheen sells compressed ice on low camera angles.
   // It stays below the crystal glints so groomed ribs keep their shape.
   float grazing=pow(1.-clamp(dot(viewSnowDir,snowN),0.,1.),3.)*snowDetail;
-  outgoingLight+=vec3(1.,.982,.98)*(sparkles*.52+grazing*.055)*(1.-uNight);
+  float sunGlint=pow(max(0.,dot(reflect(-uSunVector,snowN),viewSnowDir)),18.)
+    *snowDetail*(1.-.62*uSnowfall);
+  vec3 iceLight=mix(vec3(1.,.982,.98),vec3(1.,.84,.72),uDawn);
+  outgoingLight+=iceLight*(sparkles*.52+grazing*.055+sunGlint*.045)*(1.-uNight);
 `;
 
 export function createSnowSurface(turnMap) {
