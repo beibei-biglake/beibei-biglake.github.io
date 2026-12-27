@@ -473,6 +473,7 @@ export function buildSafetyNetting(scene, world, plan=pisteBoundaries(world)) {
 
   // 32m 空间网格哈希碰撞（仅对真实 B-Net 网段生效，标杆段保留柔和道外粉雪阻力）
   const CELL = 32;
+  const netCellKey = (i,j) => i * 65536 + j;
   const grid = new Map();
   for (let i = 0; i < colliders.length; i++) {
     const seg = colliders[i];
@@ -482,7 +483,7 @@ export function buildSafetyNetting(scene, world, plan=pisteBoundaries(world)) {
     const z1 = Math.floor(Math.max(seg.z1, seg.z2) / CELL);
     for (let cz = z0; cz <= z1; cz++) {
       for (let cx = x0; cx <= x1; cx++) {
-        const key = `${cx},${cz}`;
+        const key = netCellKey(cx,cz);
         let list = grid.get(key);
         if (!list) { list = []; grid.set(key, list); }
         list.push(i);
@@ -504,7 +505,7 @@ export function buildSafetyNetting(scene, world, plan=pisteBoundaries(world)) {
     netHitCache.length=0;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {
-        const list = grid.get(`${cx + dx},${cz + dz}`);
+        const list = grid.get(netCellKey(cx + dx,cz + dz));
         if (!list) continue;
         for (const idx of list) {
           if (netSeenStamp[idx]===netQueryStamp) continue;
