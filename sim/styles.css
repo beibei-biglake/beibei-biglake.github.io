@@ -107,7 +107,7 @@ html, body {
   z-index: 7;
   pointer-events: none;
   opacity: 0;
-  transform: translate(-50%, -50%) scale(calc(.86 + var(--sun-speed, 0) * .06));
+  transform: translate(-50%, -50%);
   background:
     radial-gradient(circle, rgba(255,252,229,.84) 0 2.4%, rgba(255,238,190,.42) 7%, rgba(255,215,169,.17) 19%, transparent 54%),
     radial-gradient(ellipse, rgba(255,202,168,.13), transparent 67%);
