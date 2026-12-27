@@ -337,10 +337,26 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments,rout
   scene.add(group);
   const vp=new THREE.Matrix4(),frustum=new THREE.Frustum(),bound=new THREE.Sphere();
   const eye=new THREE.Vector3();
+  const lastSelectEye=new THREE.Vector3(Infinity,Infinity,Infinity);
+  const lastSelectQuat=new THREE.Quaternion();
+  let lastSelectSegments=-1,lastSelectShadows=false,hasSelection=false;
   const tiles=backdrop?.userData.tiles;
   const stats={near:0,mid:0,remote:tiles?.stats.total||0,shown:0};
   function select(camera,shadows){
-    const segs=getSegments(), r=ranges.value;
+    const segs=getSegments();
+    eye.setFromMatrixPosition(camera.matrixWorld);
+    const moved=hasSelection?eye.distanceTo(lastSelectEye):Infinity;
+    const turned=hasSelection?2*Math.acos(Math.min(1,Math.abs(camera.quaternion.dot(lastSelectQuat)))):Infinity;
+    // Tree instances are expensive to repack. A small camera move or a tiny
+    // turn does not change the visible forest enough to justify another full
+    // frustum scan, so keep the last selection for a short visual hysteresis.
+    if(hasSelection && segs===lastSelectSegments && shadows===lastSelectShadows && moved<1.45 && turned<.035)return;
+    const r=ranges.value;
+    lastSelectEye.copy(eye);
+    lastSelectQuat.copy(camera.quaternion);
+    lastSelectSegments=segs;
+    lastSelectShadows=shadows;
+    hasSelection=true;
     if(segs>=128)r.set(46,58,158,189);
     else if(segs>=64)r.set(37,49,127,152);
     else if(segs>=48)r.set(24,34,103,121);
@@ -348,7 +364,6 @@ export function createWinterForest(scene,world,modelSlots,light,getSegments,rout
     floor.begin();
     for(const b of batches)b.inst.count=0;
     stats.near=stats.mid=0;
-    eye.setFromMatrixPosition(camera.matrixWorld);
     vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(vp);
     if(tiles){
