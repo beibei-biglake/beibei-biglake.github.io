@@ -229,6 +229,9 @@ const DIFF_LABELS = {
 
 async function init() {
   const params = new URLSearchParams(window.location.search);
+  const modelAssetRoot = params.get('assetRoot')
+    ? new URL(params.get('assetRoot'), window.location.href).href.replace(/\/$/, '')
+    : './models';
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: params.get('quality')!=='low', powerPreference: 'high-performance' });
@@ -401,7 +404,7 @@ async function init() {
     const land=loadBeidahuWorld('../data/sim/beidahu',ratio=>mark(0,ratio));
     const hasRing=land.then(w=>!!(w.range&&w.rangeNormal));
     [world,modelSlots,initialCyclesTex]=await Promise.all([
-      land,loadOptionalModelSlots('./models',hasRing,ratio=>mark(1,ratio)),
+      land,loadOptionalModelSlots(modelAssetRoot,hasRing,ratio=>mark(1,ratio)),
       loadCyclesTerrainTextures('../data/sim/beidahu',initQ.texRes,maxAniso).then(complete(2)),
       Promise.resolve(atmosphere.sky.ready).then(complete(3)),
     ]);

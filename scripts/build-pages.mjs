@@ -45,6 +45,20 @@ const page=readFileSync(entry,'utf8')
   .replace(/src="\.\/js\/main\.js[^"]*"/,'src="'+imports['./js/main.js']+'"');
 writeFileSync(entry,page);
 
+// A direct mobile entry keeps the complete game markup on /mobile/ while
+// reusing the already published low-level modules, models and data. It opens
+// in low quality with touch controls and does not redirect through another
+// page. The assetRoot parameter points model loading back to /sim/models.
+const mobileDir=path.join(OUT,'mobile');
+mkdirSync(mobileDir,{recursive:true});
+const mobileBoot=`<script>(function(){const p=new URLSearchParams(location.search);const d={quality:'low',touch:'1',autostart:'1',trail:'d14-qingyun',atmo:'morning',assetRoot:'../sim/models'};let c=false;for(const [k,v] of Object.entries(d)){if(!p.has(k)){p.set(k,v);c=true}}if(c)history.replaceState(null,'',location.pathname+'?'+p)})();</script>`;
+const mobilePage=readFileSync(path.join(ROOT,'sim','index.html'),'utf8')
+  .replace('<head>','<head>'+mobileBoot)
+  .replaceAll('href="./','href="../sim/')
+  .replaceAll('src="./models/','src="../sim/models/')
+  .replace('src="./js/main.js','src="../sim/js/main.js');
+writeFileSync(path.join(mobileDir,'index.html'),mobilePage);
+
 // 避免 Pages 把 .git 等无关内容扫进去；同时生成一个占位 404 页
 writeFileSync(
   path.join(OUT, '404.html'),
