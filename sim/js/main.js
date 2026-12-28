@@ -309,6 +309,8 @@ async function init() {
   const reqQuality = params.get('quality');
   const reqIdx = reqQuality ? QUALITY_TIERS.findIndex((q) => q.id === reqQuality) : -1;
   const defaultQuality=isTouchDevice?2:1;
+  // Keep mobile low settings while using a denser mesh to avoid large color triangles.
+  const terrainSegmentsFor = (tier) => liteMode && tier.id === 'low' ? 48 : tier.terrainSegs;
   const pacing=new FramePacing();
   let adaptive=reqIdx<0;
   qualityIdx=adaptive?defaultQuality:reqIdx;
@@ -322,7 +324,7 @@ async function init() {
     renderer.domElement.style.height=h+'px';
   }
   function effectiveRenderSegments(){
-    const base=QUALITY_TIERS[qualityIdx].terrainSegs;
+    const base=terrainSegmentsFor(QUALITY_TIERS[qualityIdx]);
     if(!adaptive||pacing.step===0)return base;
     // The governor already lowers physical pixels. Trim secondary LODs at
     // the same time so snow, rider shadows and crowd detail do not keep the
@@ -374,14 +376,14 @@ async function init() {
     const q = QUALITY_TIERS[qualityIdx];
     resizeScene();
     atmosphere.syncFogDensity();
-    atmosphere.sky.quality(q.terrainSegs);
+    atmosphere.sky.quality(terrainSegmentsFor(q));
     atmosphere.floodlights?.air.setDetail(q.shadows);
     syncShadowActive();
-    imprints?.setQuality(q.terrainSegs);
+    imprints?.setQuality(terrainSegmentsFor(q));
     const label='画质 · '+(adaptive?'自动':q.label);
     ui.sbQualityBtn.textContent=ui.btnQuality.textContent=label;
     if (sceneAnim?.setTerrainQuality) {
-      const result=sceneAnim.setTerrainQuality(q.terrainSegs,q.texRes);
+      const result=sceneAnim.setTerrainQuality(terrainSegmentsFor(q),q.texRes);
       if(state==='tour'&&tour.run)tour.last=-1;
       return result;
     }
@@ -423,7 +425,7 @@ async function init() {
   ui.hudAttr.textContent=world.manifest.attribution;
   await new Promise(requestAnimationFrame);
   sceneAnim = buildBeidahuSceneObjects(scene, world, setProgress, modelSlots, {
-    terrainSegs: initQ.terrainSegs,
+    terrainSegs: terrainSegmentsFor(initQ),
     weather: atmosphere.sky.uniforms,
     cyclesTextures: initialCyclesTex,
     maxAniso,
@@ -441,7 +443,7 @@ async function init() {
   const riderVis = new RiderVisuals(scene, modelSlots, sceneAnim.mountainLight.uniforms, atmosphere.sky.uniforms);
   const floodlights = buildNightFloodlightSystem(scene, world, modelSlots, sceneAnim.mountainLight);
   const riderShadow=createRiderShadow(riderVis,sceneAnim.snow.uniforms,sceneAnim.mountainLight.uniforms,floodlights.lamps);
-  imprints=new SnowImprints(sceneAnim.snow,initQ.terrainSegs);
+  imprints=new SnowImprints(sceneAnim.snow,terrainSegmentsFor(initQ));
   const ride=new LiftRide(camera,world);
   const skierFX=new THREE.Group();
   scene.add(skierFX);

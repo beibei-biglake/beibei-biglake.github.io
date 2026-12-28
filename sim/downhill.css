@@ -431,3 +431,27 @@ body:not(.hud-minimal) #hud .minimap-box { display:none; }
 @media(min-height:500px) {
   #hud.has-touch .passport-toast { bottom:calc(var(--low) + 118px); }
 }
+
+/* Narrow portrait phones. Keep the route readable while leaving more of the
+   piste visible for thumb controls and the trail entrance title. */
+@media (max-width: 430px) {
+  #hud { --edge: 7px; --top: max(6px, env(safe-area-inset-top)); --low: max(24px, env(safe-area-inset-bottom)); }
+  #hud-trail-hero { padding: 6px 10px; }
+  #hud .tw-code { font-size: 14px; }
+  #hud .tw-title { font-size: 14px; }
+  #hud .tw-center-sub { font-size: 9.5px; }
+  #hud .hud-compact-bar { gap: 1px; padding: 2px; }
+  #hud .tool-btn { min-height: 29px; padding: 4px 5px; gap: 3px; font-size: 10px; }
+  #hud .tool-btn .glyph { width: 14px; height: 14px; }
+  #hud .touch-fab { width: 52px; height: 52px; font-size: 10px; }
+  #hud .touch-fab--tuck { left: 8px; }
+  #hud .touch-fab--jump { right: 8px; }
+  #hud.has-touch .hud-minimal-pill { padding: 6px 9px 7px; gap: 4px; }
+  #hud.has-touch .minipill-speed strong { font-size: 27px; }
+  #hud.has-touch .minipill-speed span { font-size: 10px; }
+  #hud.has-touch .minipill-stance { font-size: 10px; }
+  #hud.has-touch .minipill-sub { font-size: 9.5px; gap: 4px; }
+  #hud .touch-brake-pill { bottom: 100px; padding: 4px 10px; font-size: 10px; }
+  .trail-arrival { --size: min(7vw, 3.4vh); --space: 88vw; }
+  .arrival-name { letter-spacing: .38em; margin-right: -.38em; }
+}
