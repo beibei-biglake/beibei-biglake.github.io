@@ -1305,6 +1305,7 @@ async function init() {
       e.preventDefault();
       audio.unlock();
       pointers.add(e.pointerId);
+      if (el.setPointerCapture) el.setPointerCapture(e.pointerId);
       sync();
       if(touchState.leftCount&&touchState.rightCount)guides.nav.tap=null;
       else if(state==='playing')guides.tapEdge(sideKey==='leftCount'?'left':'right');
@@ -1315,27 +1316,48 @@ async function init() {
       if(pointers.has(e.pointerId))guides.nav.tap=null;
       end(e);
     });
-    el.addEventListener('pointerleave', end);
+    el.addEventListener('lostpointercapture', end);
   }
   bindTouchZone(ui.touchLeft, 'leftCount');
   bindTouchZone(ui.touchRight, 'rightCount');
 
+  const tuckPointers = new Set();
   ui.touchBtnTuck.addEventListener('pointerdown', (e) => {
-    e.preventDefault(); touchState.tuck = true; ui.touchBtnTuck.classList.add('is-pressed');
+    e.preventDefault();
+    audio.unlock();
+    if (ui.touchBtnTuck.setPointerCapture) ui.touchBtnTuck.setPointerCapture(e.pointerId);
+    tuckPointers.add(e.pointerId);
+    touchState.tuck = tuckPointers.size > 0; ui.touchBtnTuck.classList.add('is-pressed');
   });
-  const endTuck = () => { touchState.tuck = false; ui.touchBtnTuck.classList.remove('is-pressed'); };
+  const endTuck = (e) => {
+    if (e?.pointerId != null) tuckPointers.delete(e.pointerId);
+    else tuckPointers.clear();
+    touchState.tuck = tuckPointers.size > 0;
+    ui.touchBtnTuck.classList.toggle('is-pressed', touchState.tuck);
+  };
   ui.touchBtnTuck.addEventListener('pointerup', endTuck);
   ui.touchBtnTuck.addEventListener('pointercancel', endTuck);
+  ui.touchBtnTuck.addEventListener('lostpointercapture', endTuck);
 
+  const jumpPointers = new Set();
   ui.touchBtnJump.addEventListener('pointerdown', (e) => {
     e.preventDefault();
-    touchState.jump = true;
+    audio.unlock();
+    if (ui.touchBtnJump.setPointerCapture) ui.touchBtnJump.setPointerCapture(e.pointerId);
+    jumpPointers.add(e.pointerId);
+    touchState.jump = jumpPointers.size > 0;
     if (phys.grounded) jumpQueued = true;
     ui.touchBtnJump.classList.add('is-pressed');
   });
-  const endJump = () => { touchState.jump = false; ui.touchBtnJump.classList.remove('is-pressed'); };
+  const endJump = (e) => {
+    if (e?.pointerId != null) jumpPointers.delete(e.pointerId);
+    else jumpPointers.clear();
+    touchState.jump = jumpPointers.size > 0;
+    ui.touchBtnJump.classList.toggle('is-pressed', touchState.jump);
+  };
   ui.touchBtnJump.addEventListener('pointerup', endJump);
   ui.touchBtnJump.addEventListener('pointercancel', endJump);
+  ui.touchBtnJump.addEventListener('lostpointercapture', endJump);
 
   function resetContact() {
     finishTape.reset();

@@ -57,7 +57,7 @@ const mobileModelFiles=['rider-snowboard.glb','rig-spec.json'];
 for(const file of mobileModelFiles)cpSync(path.join(sim,'models',file),path.join(mobileModelDir,file));
 const mobileSlots={riderSnowboard:'rider-snowboard.glb',riderSki:null,pine1:null,pine2:null,birch1:null,birch2:null,deciduous1:null,ledges:null,liftStation:null,propSnowgun:null,propGroomer:null,landmarkFox:null,landmarkSummitGate:null,landmarkChalet:null,landmarkLodge:null,landmarkQingyunStone:null,distantMountains:null,guestSnowboard:null,guestSki:null,npcSnowboard:null,npcSki:null,landmarkNanlouMonument:null,propFloodlight:null,rigSpec:'rig-spec.json'};
 writeFileSync(path.join(mobileModelDir,'slots.json'),JSON.stringify(mobileSlots,null,2)+'\n');
-const mobileBoot=`<script>(function(){const p=new URLSearchParams(location.search);const d={quality:'low',touch:'1',autostart:'1',trail:'d14-qingyun',atmo:'morning',assetRoot:'./models',dataRoot:'../data/sim/beidahu-mobile',lite:'1'};let c=false;for(const [k,v] of Object.entries(d)){if(!p.has(k)){p.set(k,v);c=true}}if(c)history.replaceState(null,'',location.pathname+'?'+p)})();</script>`;
+const mobileBoot=`<script>(function(){const p=new URLSearchParams(location.search);const d={quality:'low',touch:'1',autostart:'1',trail:'d14-qingyun',atmo:'morning',assetRoot:'./models',dataRoot:'../data/sim/beidahu-mobile',lite:'1'};let c=false;for(const [k,v] of Object.entries(d)){if(!p.has(k)){p.set(k,v);c=true}}if(c)history.replaceState(null,'',location.pathname+'?'+p+location.hash)})();</script>`;
 const mobilePage=readFileSync(path.join(ROOT,'sim','index.html'),'utf8')
   .replace('<head>','<head>'+mobileBoot)
   .replaceAll('href="./','href="../sim/')

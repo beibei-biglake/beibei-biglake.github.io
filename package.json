@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "node scripts/serve.mjs",
     "validate": "node scripts/validate-data.mjs",
-    "build": "node scripts/build-pages.mjs"
+    "build": "node scripts/build-pages.mjs",
+    "check:mobile": "node scripts/check-mobile.mjs",
+    "package:mobile": "node scripts/build-mobile-package.mjs"
   },
   "engines": {
     "node": ">=18"
