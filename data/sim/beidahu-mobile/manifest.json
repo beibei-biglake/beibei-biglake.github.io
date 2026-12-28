@@ -17,9 +17,9 @@
   ],
   "demSource": "mobile downsampled terrain",
   "worldSizeM": 8192,
-  "heightmapSize": 1025,
-  "splatmapSize": 512,
-  "normalmapSize": 512,
+  "heightmapSize": 513,
+  "splatmapSize": 256,
+  "normalmapSize": 256,
   "minElevM": 400,
   "maxElevM": 1440,
   "centerLatLon": [
@@ -271,4 +271,4 @@
     }
   ],
   "attribution": "Terrain: AWS Terrain Tiles z14/z12 (Terrarium) · Trails & Lifts: © OpenStreetMap contributors / OpenSkiMap (ODbL)"
-}\n
+}

@@ -409,7 +409,10 @@ async function init() {
     const hasRing=land.then(w=>!!(w.range&&w.rangeNormal));
     [world,modelSlots,initialCyclesTex]=await Promise.all([
       land,loadOptionalModelSlots(modelAssetRoot,hasRing,ratio=>mark(1,ratio),{lite:liteMode}),
-      loadCyclesTerrainTextures(dataRoot,initQ.texRes,maxAniso).then(complete(2)),
+      (liteMode
+        ? Promise.resolve({resTag:'mobile',normalTex:null,lightmapTex:null,albedoTex:null})
+        : loadCyclesTerrainTextures(dataRoot,initQ.texRes,maxAniso)
+      ).then(complete(2)),
       Promise.resolve(atmosphere.sky.ready).then(complete(3)),
     ]);
   }catch(err){
