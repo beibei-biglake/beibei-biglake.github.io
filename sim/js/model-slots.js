@@ -145,13 +145,14 @@ function prepareDistantMountainsScene(root) {
   return root;
 }
 
-export async function loadOptionalModelSlots(basePath='./models',surveyedRange=false,progress=()=>{}){
+export async function loadOptionalModelSlots(basePath='./models',surveyedRange=false,progress=()=>{},options={}){
+  const lite = Boolean(options.lite);
   // Start GLBs and the ski rig without waiting for the elevation tiles.
   // Only the legacy mountain ring depends on the available height data.
   const needsRing=Promise.resolve(surveyedRange).then(v=>!v,()=>false);
-  const textures=loadForestTextures();
-  const granite=loadGranite();
-  const turns=loadTurnMap(basePath);
+  const textures=lite ? Promise.resolve({crowns:null,needles:null}) : loadForestTextures();
+  const granite=lite ? Promise.resolve(null) : loadGranite();
+  const turns=lite ? Promise.resolve(null) : loadTurnMap(basePath);
   let manifest = {};
   try {
     const response=await fetch(basePath+'/slots.json',{cache:'no-cache'});

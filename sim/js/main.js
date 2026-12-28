@@ -232,6 +232,10 @@ async function init() {
   const modelAssetRoot = params.get('assetRoot')
     ? new URL(params.get('assetRoot'), window.location.href).href.replace(/\/$/, '')
     : './models';
+  const dataRoot = params.get('dataRoot')
+    ? new URL(params.get('dataRoot'), window.location.href).href.replace(/\/$/, '')
+    : '../data/sim/beidahu';
+  const liteMode = params.get('lite') === '1';
   let renderer;
   try {
     renderer = new THREE.WebGLRenderer({ antialias: params.get('quality')!=='low', powerPreference: 'high-performance' });
@@ -401,11 +405,11 @@ async function init() {
   const complete=k=>v=>{mark(k,1);return v};
   let world,modelSlots,initialCyclesTex;
   try{
-    const land=loadBeidahuWorld('../data/sim/beidahu',ratio=>mark(0,ratio));
+    const land=loadBeidahuWorld(dataRoot,ratio=>mark(0,ratio),{lite:liteMode});
     const hasRing=land.then(w=>!!(w.range&&w.rangeNormal));
     [world,modelSlots,initialCyclesTex]=await Promise.all([
-      land,loadOptionalModelSlots(modelAssetRoot,hasRing,ratio=>mark(1,ratio)),
-      loadCyclesTerrainTextures('../data/sim/beidahu',initQ.texRes,maxAniso).then(complete(2)),
+      land,loadOptionalModelSlots(modelAssetRoot,hasRing,ratio=>mark(1,ratio),{lite:liteMode}),
+      loadCyclesTerrainTextures(dataRoot,initQ.texRes,maxAniso).then(complete(2)),
       Promise.resolve(atmosphere.sky.ready).then(complete(3)),
     ]);
   }catch(err){

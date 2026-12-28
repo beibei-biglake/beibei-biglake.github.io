@@ -55,7 +55,8 @@ function getImagePixels(img) {
   return ctx.getImageData(0, 0, img.width, img.height);
 }
 
-export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
+export async function loadBeidahuWorld(baseUrl, onProgress = () => {}, options = {}) {
+  const lite = Boolean(options.lite);
   let loaded=0;
   onProgress(0);
   const mark=item=>item.then(value=>{onProgress(++loaded/12);return value});
@@ -67,11 +68,11 @@ export async function loadBeidahuWorld(baseUrl, onProgress = () => {}) {
     loadImage(`${baseUrl}/heightmap.png`),
     loadImage(`${baseUrl}/normalmap.png`),
     loadImage(`${baseUrl}/splatmap.png`),
-    loadImage(`${baseUrl}/relief.png`).catch(()=>null),
-    loadImage(`${baseUrl}/woods.png`).catch(()=>null),
-    loadImage(`${baseUrl}/horizon.webp`).catch(()=>null),
-    loadImage(`${baseUrl}/range.png`).catch(()=>null),
-    loadImage(`${baseUrl}/range-normal.webp`).catch(()=>null),
+    lite ? Promise.resolve(null) : loadImage(`${baseUrl}/relief.png`).catch(()=>null),
+    lite ? Promise.resolve(null) : loadImage(`${baseUrl}/woods.png`).catch(()=>null),
+    lite ? Promise.resolve(null) : loadImage(`${baseUrl}/horizon.webp`).catch(()=>null),
+    lite ? Promise.resolve(null) : loadImage(`${baseUrl}/range.png`).catch(()=>null),
+    lite ? Promise.resolve(null) : loadImage(`${baseUrl}/range-normal.webp`).catch(()=>null),
   ].map(mark));
 
   const hmPixels = getImagePixels(hmImg);
